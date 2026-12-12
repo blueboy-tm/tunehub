@@ -12,16 +12,8 @@ extension DiscoveryCacheControl on Discovery {
     return counts;
   }
 
-  Future<void> clearCached(CacheSelection selection) {
-    final previous = _maintenance;
-    final task = previous == null
-        ? _clearCached(selection)
-        : previous.then((_) => _clearCached(selection));
-    _maintenance = task;
-    return task.whenComplete(() {
-      if (identical(_maintenance, task)) _maintenance = null;
-    });
-  }
+  Future<void> clearCached(CacheSelection selection) =>
+      _maintenanceQueue.run(() => _clearCached(selection));
 
   Future<void> _clearCached(CacheSelection selection) async {
     final categories = selection.categories;

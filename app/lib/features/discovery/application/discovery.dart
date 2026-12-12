@@ -16,6 +16,7 @@ import 'package:tunehub_app/features/cache/data/cache_storage_service.dart';
 
 import 'package:tunehub_app/features/discovery/domain/canonical_repository.dart';
 import 'detail_registry.dart';
+import 'package:tunehub_app/core/storage/maintenance_queue.dart';
 import '../domain/catalog_limits.dart';
 
 export 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart' show preserveFields, reconcileRows;
@@ -89,7 +90,8 @@ class Discovery extends ChangeNotifier {
 
   Timer? _timer;
   CancellationToken? _searchToken;
-  Future<void>? _maintenance;
+  final _maintenanceQueue = MaintenanceQueue();
+  Future<void>? get _maintenance => _maintenanceQueue.pending;
   int _queryGeneration = 0;
   int _identityEpoch = 0;
   int get _viewRevision => _canonical.revision;
