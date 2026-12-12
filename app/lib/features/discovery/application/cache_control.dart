@@ -51,7 +51,7 @@ extension DiscoveryCacheControl on Discovery {
     final target = selection.item;
     if (categories.contains(CacheCategory.identity)) {
       _identityEpoch++;
-      _viewRevision++;
+      _canonical.invalidateProjection();
     }
     final provider = selection.provider;
     // Capture all known source and bounded CDN URLs before metadata removal.
@@ -63,18 +63,18 @@ extension DiscoveryCacheControl on Discovery {
           if (image['url'] is String) image['url'] as String,
       for (final link in target.links.entries)
         for (final image in rowArtworkVariants(
-          _directArtwork[(target.kind, link.key, link.value)]?.$2 ?? [],
+          _canonical.artworkFor(target.kind, link.key, link.value),
         ))
           if (image['url'] is String) image['url'] as String,
     };
     if (categories.any({CacheCategory.catalog, CacheCategory.identity,
         CacheCategory.metadata}.contains)) {
-      _directArtwork.removeWhere((key, value) =>
+      _canonical.clearArtworkWhere((key, value) =>
           (target == null || (target.kind == key.$1 &&
               target.links.containsValue(key.$3))) &&
           (provider == null || provider == key.$2) &&
           selection.stale(value.$1, DetailEntry.freshness));
-      _viewRevision++;
+      _canonical.invalidateProjection();
     }
     Json? remainingIdentity(Json row) {
       if (provider == null) return null;
@@ -87,13 +87,12 @@ extension DiscoveryCacheControl on Discovery {
     }
 
     if (categories.contains(CacheCategory.identity)) {
-      for (final e in _verified.entries.toList()) {
+      for (final e in _canonical.verifiedEntries) {
         if (!selection.matches(e.value['links'] as Map?) ||
             !selection.stale(e.value['saved_ms'], const Duration(hours: 24))) {
           continue;
         }
-        _verified.remove(e.key);
-        _identityKeys.removeWhere((_, v) => v == e.key);
+        _canonical.forgetVerified(e.key);
         final reduced = remainingIdentity(e.value);
         if (reduced != null) _restoreVerified(e.key, reduced);
       }

@@ -1,132 +1,29 @@
 part of 'discovery.dart';
 
 extension CatalogIdentities on Discovery {
-  /// Remember artwork only from an existing proven direct page, keyed by the
-  /// precise kind, provider and URL. Never use artwork to assert equivalence.
-  void _rememberArtworkSample(Json sample) {
-    final raw = sample['root'];
-    final saved = sample['saved_ms'];
-    if (sample['proven'] != true || raw is! Map || saved is! int ||
-        saved <= 0 ||
-        DateTime.now().millisecondsSinceEpoch - saved >
-            const Duration(hours: 24).inMilliseconds ||
-        raw['artwork'] is! List) {
-      return;
-    }
-    final kind = MusicKind.values.where((k) => k.plural == raw['kind']).firstOrNull;
-    if (kind == null || raw['platform'] is! String || raw['url'] is! String) return;
-    // Read only the fields needed for artwork, not a cached release's children.
-    final root = Hit(
-      kind: kind.plural,
-      platform: raw['platform'] as String,
-      url: raw['url'] as String,
-      id: raw['id']?.toString() ?? '',
-      title: raw['title']?.toString() ?? '',
-      videoType: raw['video_type']?.toString() ?? '',
-      artwork: artworkList(raw['artwork']),
-    );
-    final images = observedArtwork(root).where((image) =>
-        image['provider'] == root.platform && image['entity_url'] == root.url);
-    final key = (kind, root.platform, root.url);
-    final prior = _directArtwork[key];
-    final merged = mergeArtwork([...?prior?.$2, ...images]);
-    if (merged.isEmpty) return;
-    final stamp = prior != null && prior.$1 > saved ? prior.$1 : saved;
-    if (prior != null && prior.$1 == stamp &&
-        jsonEncode(prior.$2) == jsonEncode(merged)) {
-      return;
-    }
-    _directArtwork.remove(key);
-    _directArtwork[key] = (stamp, merged);
-    if (_directArtwork.length > 256) {
-      _directArtwork.remove(_directArtwork.keys.first);
-    }
-    _viewRevision++;
-  }
+  void _rememberArtworkSample(Json sample) => _canonical.rememberArtworkSample(sample);
 
-  void _restoreVerified(String key, Json row) {
-    final kind = row['kind'];
-    if (kind is! String || row['links'] is! Map) return;
-    _viewRevision++;
-    _verified[key] = row;
-    for (final url in rowUrls(row)) {
-      _identityKeys['$kind:$url'] = key;
-    }
-  }
+  void _restoreVerified(String key, Json row) =>
+      _canonical.restoreVerified(key, row);
 
-  /// Admit only page-proven relationships or explicit ID-linked search evidence.
   void _rememberVerified(
     MusicKind kind,
     List<Json> sources,
     String reason, {
     String? anchor,
   }) {
-    if (sources.length < 2) return;
-    final knownKeys = <String>{
-      for (final s in sources)
-        if (_identityKeys['${kind.name}:${s['url']}'] case final k?)
-          if ((_verified[k]?['links'] as Map?)?.containsValue(s['url']) == true)
-            k,
-    };
-    final key =
-        knownKeys.firstOrNull ??
-        anchor ??
-        '${kind.name}:${sources.first['url']}';
-    final links = <String, String>{}, metadata = <String, Json>{};
-    for (final prior in knownKeys) {
-      for (final link in Map<String, String>.from(
-        _verified[prior]!['links'] as Map,
-      ).entries) {
-        if (links.containsKey(link.key) && links[link.key] != link.value) {
-          return;
-        }
-        links[link.key] = link.value;
-      }
-      metadata.addAll({
-        for (final e in (_verified[prior]!['source_rows'] as Map).entries)
-          e.key as String: Json.from(e.value as Map),
-      });
-    }
-    for (final s in sources) {
-      final provider = s['platform'] as String, url = s['url'] as String;
-      if (links.containsKey(provider) && links[provider] != url) return;
-      links[provider] = url;
-      metadata[url] = preserveFields(metadata[url], s)
-        ..remove('linked_recordings');
-    }
-    final row = <String, dynamic>{
-      'kind': kind.name,
-      'name': sources.first['name'],
-      'links': links,
-      'source_rows': metadata,
-      'canonical_id': key,
-      'evidence': reason,
-      'saved_ms': DateTime.now().millisecondsSinceEpoch,
-    };
-    if (knownKeys.length == 1 &&
-        jsonEncode(_verified[key]?['source_rows']) == jsonEncode(metadata)) {
-      return;
-    }
-    for (final old in knownKeys.where((old) => old != key)) {
-      _verified.remove(old);
-    }
-    _restoreVerified(key, row);
-    // The disk record and URL index describe the same validated component.
-    _persist(
-      repository.editCache((records) {
-        for (final old in knownKeys) {
-          records.remove('v1:verified:$old');
-        }
-        records['v1:verified:$key'] = row;
-      }),
+    final change = _canonical.rememberVerified(
+      kind, sources, reason,
+      anchor: anchor,
+      hasOpenEntry: _entries.containsKey,
     );
-    while (_verified.length > 128) {
-      final evicted = _verified.keys.first;
-      _verified.remove(evicted);
-      _identityKeys.removeWhere(
-        (_, v) => v == evicted && !_entries.containsKey(v),
-      );
-    }
+    if (change == null) return;
+    _persist(repository.editCache((records) {
+      for (final old in change.replacedKeys) {
+        records.remove('v1:verified:$old');
+      }
+      records['v1:verified:${change.key}'] = change.row;
+    }));
   }
 
   void _forgetContradictions(ResolvedIdentity identity) {
@@ -135,8 +32,8 @@ extension CatalogIdentities on Discovery {
     final kind = identity.selected.kind;
     final valid = identity.links.values.toSet();
     for (final url in bad) {
-      final id = _identityKeys['${kind.name}:$url'];
-      final old = _verified[id];
+      final id = _canonical.verifiedKey(kind, url);
+      final old = _canonical.verifiedRow(id);
       if (old == null || !(old['links'] as Map).values.any(valid.contains)) {
         continue;
       }
@@ -145,9 +42,8 @@ extension CatalogIdentities on Discovery {
           .key;
       final remaining = omitProvider(old, provider);
       (remaining['source_rows'] as Map).remove(url);
-      _identityKeys.removeWhere((_, v) => v == id);
-      _verified.remove(id);
-      _viewRevision++;
+      _canonical.forgetVerified(id);
+      _canonical.invalidateProjection();
       _identityEpoch++;
       if (enrichment != null && !searching) _searchToken?.cancel();
       _proofSamples.remove(url);
@@ -274,21 +170,16 @@ extension CatalogIdentities on Discovery {
 
   MusicItem? projectItem(MusicItem item) => _project(item.kind, item.toJson());
 
-  CanonicalProjector get _projector => CanonicalProjector(
-    policy: providerSelection,
-    identityKeys: _identityKeys,
-    verified: _verified,
-    directArtwork: _directArtwork,
-  );
-
   MusicItem? _project(MusicKind kind, Json input) =>
-      _projector.project(kind, input);
+      _canonical.projector(providerSelection).project(kind, input);
 
   List<MusicItem> _visible(
     MusicKind kind,
     List<Json> rows, {
     bool preserveSlots = false,
-  }) => _projector.visible(kind, rows, preserveSlots: preserveSlots);
+  }) => _canonical.projector(providerSelection).visible(
+    kind, rows, preserveSlots: preserveSlots,
+  );
 
   Future<void> _enrichSearch(
     SearchSnapshot result,

@@ -13,11 +13,12 @@ import 'package:tunehub_app/core/diagnostics/diagnostics_log.dart';
 import 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart';
 import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
 
+import 'package:tunehub_app/features/discovery/domain/canonical_repository.dart';
+
 export 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart' show preserveFields, reconcileRows;
 export 'package:tunehub_app/features/cache/domain/cache_selection.dart' show CacheSelection;
 
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
-import 'package:tunehub_app/features/discovery/domain/canonical_projector.dart';
 
 export 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 
@@ -40,12 +41,8 @@ class Discovery extends ChangeNotifier {
   final Future<String> Function(String json)? saveReport;
   final _entries = <String, DetailEntry>{};
   final _proofSamples = <String, (DateTime, SourceDetail)>{};
-  final _verified = <String, Json>{};
-  // Exact provider page artwork only, not a new cross-provider identity index.
-  // Restored from the existing proven source samples on disk.
-  final _directArtwork = <(MusicKind, String, String), (int, List<Json>)>{};
+  final _canonical = CanonicalRepository();
   bool searchOrderLocked = false;
-  final _identityKeys = <String, String>{};
   final _diagnostics = DiagnosticsLog();
   late UnifiedMusicSearch _engine;
   ProviderSelection _providerSelection = ProviderSelection();
@@ -85,7 +82,7 @@ class Discovery extends ChangeNotifier {
   Future<void>? _maintenance;
   int _queryGeneration = 0;
   int _identityEpoch = 0;
-  int _viewRevision = 0;
+  int get _viewRevision => _canonical.revision;
   int _policyGeneration = 0;
   bool _disposed = false;
   String query = '';
@@ -324,24 +321,10 @@ class Discovery extends ChangeNotifier {
     });
   }
 
-  void _indexLinks(String key, String kind, Iterable<String> urls) {
-    for (final url in urls) {
-      _identityKeys.putIfAbsent('$kind:$url', () => key);
-    }
-  }
+  void _indexLinks(String key, String kind, Iterable<String> urls) =>
+      _canonical.indexLinks(key, kind, urls);
 
-  String keyFor(MusicItem item) {
-    final urls = item.links.values
-        .map((link) => '${item.kind.name}:$link')
-        .toList();
-    final key =
-        urls.map((url) => _identityKeys[url]).nonNulls.firstOrNull ??
-        (urls.isEmpty
-            ? '${item.kind.name}:${item.name}:${item.artists.join(',')}'
-            : urls.first);
-    if (urls.isNotEmpty) _identityKeys.putIfAbsent(urls.first, () => key);
-    return key;
-  }
+  String keyFor(MusicItem item) => _canonical.keyFor(item);
 
   DetailEntry entryFor(MusicItem item) {
     final key = keyFor(item);
@@ -353,9 +336,7 @@ class Discovery extends ChangeNotifier {
           .firstOrNull;
       if (evictable != null) {
         _entries.remove(evictable.key);
-        _identityKeys.removeWhere(
-          (_, value) => value == evictable.key && !_verified.containsKey(value),
-        );
+        _canonical.releaseUnverifiedKey(evictable.key);
         evictable.value.dispose();
       }
     }
