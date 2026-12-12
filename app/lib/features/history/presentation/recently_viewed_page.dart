@@ -1,4 +1,9 @@
-part of '../../discovery/presentation/screens.dart';
+import 'package:flutter/material.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_app/core/storage/local_repository.dart';
 
 class RecentlyViewed extends StatelessWidget {
   final Discovery discovery;

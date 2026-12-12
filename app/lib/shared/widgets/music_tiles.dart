@@ -1,4 +1,10 @@
-part of '../../features/discovery/presentation/screens.dart';
+import 'package:flutter/material.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 class ProviderStatus extends StatelessWidget {
   final Discovery discovery;

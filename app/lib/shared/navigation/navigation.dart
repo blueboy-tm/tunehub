@@ -1,0 +1,29 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+
+enum AppPage { settings, storage, recentlyViewed, diagnostics }
+
+/// Routing contract. The composition root supplies page builders; shared
+/// widgets and feature pages do not import each other's presentation code.
+abstract interface class AppNavigation {
+  void openPage(BuildContext context, AppPage page);
+  void openDetail(BuildContext context, DetailEntry entry);
+}
+
+final navigationProvider = Provider<AppNavigation>((ref) {
+  throw StateError('AppNavigation must be supplied by the composition root');
+});
+
+AppNavigation _navigation(BuildContext context) =>
+    ProviderScope.containerOf(context, listen: false).read(navigationProvider);
+
+void openAppPage(BuildContext context, AppPage page) =>
+    _navigation(context).openPage(context, page);
+
+void openDetailEntry(BuildContext context, DetailEntry entry) =>
+    _navigation(context).openDetail(context, entry);
+
+void showDetail(BuildContext context, Discovery discovery, MusicItem item) =>
+    openDetailEntry(context, discovery.open(item));

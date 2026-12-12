@@ -1,4 +1,7 @@
-part of '../../discovery/presentation/screens.dart';
+import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 class SettingsScreen extends StatelessWidget {
   final Discovery discovery;
@@ -56,11 +59,7 @@ class SettingsScreen extends StatelessWidget {
                   title: Text(
                     tr(context, 'Storage & Cache', 'فضای ذخیره‌سازی و حافظه'),
                   ),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => StorageScreen(discovery: discovery),
-                    ),
-                  ),
+                  onTap: () => openAppPage(context, AppPage.storage),
                 ),
                 ListTile(
                   title: Text(tr(context, 'Theme', 'پوسته')),
@@ -92,11 +91,7 @@ class SettingsScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.bookmark_outline),
                   title: Text(tr(context, 'Recently viewed', 'بازدیدهای اخیر')),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => RecentlyViewed(discovery: discovery),
-                    ),
-                  ),
+                  onTap: () => openAppPage(context, AppPage.recentlyViewed),
                 ),
                 ListTile(
                   leading: const Icon(Icons.monitor_heart_outlined),
@@ -108,11 +103,7 @@ class SettingsScreen extends StatelessWidget {
                     ),
                   ),
                   trailing: const Icon(Icons.chevron_right),
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => DiagnosticsScreen(discovery: discovery),
-                    ),
-                  ),
+                  onTap: () => openAppPage(context, AppPage.diagnostics),
                 ),
               ],
             ),

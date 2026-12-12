@@ -1,4 +1,12 @@
-part of '../../discovery/presentation/screens.dart';
+import 'package:flutter/material.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/features/search/application/search_controller.dart';
+import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   final Discovery discovery;
@@ -72,11 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           IconButton(
             tooltip: tr(context, 'Settings', 'تنظیمات'),
             icon: const Icon(Icons.tune),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => SettingsScreen(discovery: d),
-              ),
-            ),
+            onPressed: () => openAppPage(context, AppPage.settings),
           ),
           const SizedBox(width: 8),
         ],

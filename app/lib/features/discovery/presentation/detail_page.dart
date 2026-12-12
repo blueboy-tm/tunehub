@@ -1,4 +1,11 @@
-part of 'screens.dart';
+import 'package:flutter/material.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/shared/widgets/item_actions.dart';
 
 class DetailScreen extends StatefulWidget {
   final Discovery discovery;

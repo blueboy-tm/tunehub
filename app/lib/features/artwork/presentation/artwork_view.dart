@@ -1,4 +1,8 @@
-part of '../../discovery/presentation/screens.dart';
+import 'package:flutter/material.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:flutter/services.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/shared/localization/music_labels.dart';
 
 class Artwork extends StatefulWidget {
   const Artwork({
