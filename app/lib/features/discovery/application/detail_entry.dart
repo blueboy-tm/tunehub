@@ -10,6 +10,7 @@ import '../domain/canonical_repository.dart';
 import '../domain/catalog_limits.dart';
 import '../domain/row_reconciliation.dart';
 import 'detail_session.dart';
+import 'possible_source_view.dart';
 
 class DetailEntry extends ChangeNotifier {
   static const freshness = Duration(minutes: 15);
@@ -28,6 +29,47 @@ class DetailEntry extends ChangeNotifier {
   bool _disposed = false;
   String? error;
   final _savedSamples = <String, Json>{};
+  List<PossibleSourceView> _possibleSources = const [];
+
+  List<PossibleSourceView> get possibleSources {
+    if (_possibleSources.isEmpty) return const [];
+    final verified = visibleItem?.links ?? item.links;
+    return [
+      for (final candidate in _possibleSources)
+        if (discovery.enabled.contains(candidate.provider) &&
+            !verified.containsKey(candidate.provider))
+          candidate,
+    ];
+  }
+
+  void _updatePossibleSources(ResolvedIdentity identity, {String? target}) {
+    if (seed.kind != MusicKind.track) return;
+    final candidates = identity.possibleSources
+        .map(PossibleSourceView.fromCandidate)
+        .where((source) => target == null || source.provider == target)
+        .toList();
+    final replaced = {
+      ...identity.links.keys,
+      ...candidates.map((source) => source.provider),
+      for (final report in identity.providers.entries)
+        if ((target == null || report.key == target) &&
+            (report.value['identity_queries'] as List? ?? [])
+                .whereType<Map>()
+                .any((query) => query['error'] == null &&
+                    (query['warnings'] as Map? ?? {}).isEmpty))
+          report.key,
+    };
+    _possibleSources = [
+      for (final source in _possibleSources)
+        if (!replaced.contains(source.provider) &&
+            !(identity.unresolved[source.provider] ?? []).any(
+              (entry) => entry['url'] == source.url && entry['reason'] != 'page_unavailable',
+            ))
+          source,
+      ...candidates,
+    ];
+  }
+
   Map<String, SourceDetail> _freshSamples({bool activeOnly = true}) {
     final now = DateTime.now().millisecondsSinceEpoch;
     return {
@@ -296,6 +338,7 @@ class DetailEntry extends ChangeNotifier {
         ? discovery.engineFor()
         : discovery.engineFor(only: target);
     final policy = _policy;
+    final generation = discovery.policyGeneration;
     loading = true;
     error = null;
     notifyListeners();
@@ -559,7 +602,11 @@ class DetailEntry extends ChangeNotifier {
           refreshIdentity: force,
           cancellation: token,
         );
-        if (token.isCancelled) return;
+        if (token.isCancelled || _disposed ||
+            generation != discovery.policyGeneration) {
+          return;
+        }
+        _updatePossibleSources(identity, target: target);
         final now = DateTime.now().millisecondsSinceEpoch;
         _negativeUntil.removeWhere((_, expiry) => expiry <= now);
         for (final entry in identity.providers.entries) {
@@ -756,9 +803,13 @@ class DetailEntry extends ChangeNotifier {
   void applyCacheSelection(CacheSelection selection) {
     final categories = selection.categories;
     final provider = selection.provider;
+    final clearsSources = categories.any(
+      {CacheCategory.catalog, CacheCategory.identity, CacheCategory.metadata}.contains,
+    );
     if (!selection.itemMatches(item.links) ||
         provider != null &&
             !item.links.containsKey(provider) &&
+            !(clearsSources && _possibleSources.any((source) => source.provider == provider)) &&
             _pending == null &&
             !(categories.contains(CacheCategory.negative) &&
                 _negativeUntil.keys.any(
@@ -774,16 +825,12 @@ class DetailEntry extends ChangeNotifier {
       return;
     }
     invalidate();
-    if (categories.any(
-      {
-        CacheCategory.catalog,
-        CacheCategory.identity,
-        CacheCategory.metadata,
-      }.contains,
-    )) {
+    if (clearsSources) {
       _savedSamples.removeWhere(
         (_, row) => provider == null || row['root']['platform'] == provider,
       );
+      _possibleSources = provider == null ? const [] :
+          _possibleSources.where((source) => source.provider != provider).toList();
     }
     if (categories.contains(CacheCategory.negative)) {
       _evidenceBackoff.clear();
