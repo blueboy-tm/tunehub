@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
-import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 
 typedef CacheInspection = ({
@@ -24,7 +23,10 @@ class CacheController {
     counts[CacheCategory.artwork]!
       ..entries = files
       ..bytes = size;
-    return (usage: Map.unmodifiable(counts), fileBytes: bytes);
+    return (
+      usage: Map<CacheCategory, CacheUsage>.unmodifiable(counts),
+      fileBytes: bytes,
+    );
   }
 
   Future<void> clear(CacheSelection selection) => _session.clearCached(selection);
