@@ -5,6 +5,8 @@ import 'package:tunehub_core/src/domain/matching.dart' show cleanTrackTitle;
 import 'package:tunehub_core/src/infrastructure/providers/providers.dart'
     show parseYtMusicWatchCounterpart;
 import 'package:tunehub_core/tunehub_core.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart'
+    show TransientFailureException;
 
 import 'identity_catalog_test.dart' show PageMock, selected;
 
@@ -70,7 +72,298 @@ class ControlledPageMock extends PageMock {
   }
 }
 
+class UnavailableTrackProvider extends PageMock {
+  final String unavailableUrl;
+  final Object failure;
+
+  UnavailableTrackProvider(
+    List<Hit> cards,
+    Hit available,
+    Hit unavailable,
+    this.failure,
+  ) : unavailableUrl = unavailable.url,
+      super(available.platform, {
+        available.url: SourceDetail(available),
+      }, candidates: cards);
+
+  @override
+  Future<SourceDetail> fetchDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+  ) async {
+    if (url == unavailableUrl) {
+      fetched.add(url);
+      throw failure;
+    }
+    return super.fetchDetail(item, url, options);
+  }
+}
+
 void main() {
+  test('an unread eligible edition blocks a metadata-only winner', () async {
+    final seed = recording('Spotify', 'studio');
+    for (final platform in ['Y', 'YM']) {
+      final older = recording(platform, 'abcdefghijk');
+      final newer = recording(platform, 'lmnopqrstuv', duration: 213000);
+      for (final reverseCards in [false, true]) {
+        for (final reverseProviders in [false, true]) {
+          final cards = reverseCards ? [newer, older] : [older, newer];
+          final editions = UnavailableTrackProvider(
+            cards,
+            newer,
+            older,
+            platform == 'Y'
+                ? TransientFailureException('unavailable')
+                : TimeoutException('unavailable'),
+          );
+          final spotify = provider(seed);
+          final y = PageMock('Y', {});
+          final adapters = [spotify, editions, if (platform == 'YM') y];
+          final result = await IdentityResolver(
+            reverseProviders ? adapters.reversed.toList() : adapters,
+          ).resolve(selected(seed));
+          expect(result.links, {'Spotify': seed.url});
+          expect(result.pages.map((page) => page.root), [seed]);
+          expect(result.contradictedUrls, isEmpty);
+          expect(result.possibleSources.single.track, same(newer));
+          expect(
+            result.possibleSources.single.toJson()['reason'],
+            'incomplete_candidate_verification',
+          );
+          expect(
+            result.providers[platform]!['edition_resolution']['status'],
+            'incomplete_candidate_verification',
+          );
+          expect(result.providers[platform]!['incomplete_candidates'], [
+            {'id': older.id, 'url': older.url, 'reason': 'page_unavailable'},
+          ]);
+          expect(
+            result.unresolved[platform]!,
+            unorderedEquals([
+              {'url': older.url, 'reason': 'page_unavailable'},
+              {
+                'url': newer.url,
+                'reason': 'incomplete_candidate_verification',
+                'name': newer.title,
+              },
+            ]),
+          );
+          expect(editions.queries, [MusicKind.track]);
+          expect(editions.fetched, cards.map((card) => card.url));
+          expect(spotify.fetched, [seed.url]);
+          expect(y.fetched, isEmpty);
+          if (platform == 'YM') {
+            expect(result.providers['Y']!['exact_youtube_lookup'], {
+              'status': 'not_scheduled',
+              'reason': 'incomplete_ym_verification',
+            });
+          }
+        }
+      }
+    }
+  });
+
+  test(
+    'a fetched incompatible edition still leaves a unique metadata match',
+    () async {
+      final seed = recording('Spotify', 'studio');
+      final olderCard = recording('Y', 'abcdefghijk');
+      final newer = recording('Y', 'lmnopqrstuv');
+      final older = olderCard.copyWith(durationMs: 213501);
+      final y = PageMock(
+        'Y',
+        {older.url: SourceDetail(older), newer.url: SourceDetail(newer)},
+        candidates: [olderCard, newer],
+      );
+      final result = await IdentityResolver([
+        y,
+        provider(seed),
+      ]).resolve(selected(seed));
+      expect(result.links, {'Spotify': seed.url, 'Y': newer.url});
+      expect(result.possibleSources, isEmpty);
+      expect(result.providers['Y']!['incomplete_candidates'], isNull);
+      expect(
+        result.unresolved['Y']!.single['reason'],
+        'insufficient_page_evidence',
+      );
+      expect(y.fetched, [older.url, newer.url]);
+    },
+  );
+
+  test(
+    'exact video ID and matching ISRC still settle incomplete comparisons',
+    () async {
+      const isrc = 'AAA001234567';
+      final older = recording('YM', 'abcdefghijk');
+      final newer = recording('YM', 'lmnopqrstuv', isrc: isrc);
+      final youtube = recording('Y', newer.id);
+      final spotify = recording('Spotify', 'studio', isrc: isrc);
+      for (final (seed, proof) in [
+        (youtube, 'shared_youtube_resource'),
+        (spotify, 'recording_isrc'),
+      ]) {
+        final ym = UnavailableTrackProvider(
+          [older, newer],
+          newer,
+          older,
+          TimeoutException('unavailable'),
+        );
+        final y = provider(youtube);
+        final result = await IdentityResolver([
+          if (seed.platform == 'Spotify') provider(seed),
+          ym,
+          y,
+        ]).resolve(selected(seed));
+        expect(result.links, {
+          seed.platform: seed.url,
+          'YM': newer.url,
+          'Y': youtube.url,
+        });
+        expect(
+          result.pages
+              .singleWhere((page) => page.root.platform == 'YM')
+              .evidence,
+          proof,
+        );
+        expect(result.possibleSources, isEmpty);
+        expect(result.unresolved['YM']!.single['reason'], 'page_unavailable');
+        expect(ym.fetched, [older.url, newer.url]);
+        expect(y.fetched, [youtube.url]);
+      }
+    },
+  );
+
+  test(
+    'convergence cannot promote metadata after an eligible read failed',
+    () async {
+      final youtube = recording('Y', 'abcdefghijk', artists: ['Publisher']);
+      final music = recording('YM', youtube.id);
+      final older = recording('Spotify', 'older');
+      final newer = recording('Spotify', 'newer');
+      final spotify = UnavailableTrackProvider(
+        [newer, older],
+        newer,
+        older,
+        TimeoutException('unavailable'),
+      );
+      final result = await IdentityResolver([
+        spotify,
+        provider(music),
+        provider(youtube),
+      ]).resolve(_selectedWithCredits(youtube));
+      expect(result.links, {'Y': youtube.url, 'YM': music.url});
+      expect(result.possibleSources.single.track, same(newer));
+      expect(
+        result.possibleSources.single.reason,
+        'incomplete_candidate_verification',
+      );
+      expect(spotify.fetched, [newer.url, older.url]);
+    },
+  );
+
+  test(
+    'an exact sibling already read can settle an incomplete Y comparison',
+    () async {
+      final seed = recording('Spotify', 'studio');
+      final older = recording('Y', 'abcdefghijk');
+      final newer = recording('Y', 'lmnopqrstuv');
+      for (final musicId in [newer.id, '12345678901']) {
+        final music = recording('YM', musicId);
+        final youtube = UnavailableTrackProvider(
+          [older, newer],
+          newer,
+          older,
+          TimeoutException('unavailable'),
+        );
+        final result = await IdentityResolver([
+          provider(seed),
+          youtube,
+          provider(music),
+        ]).resolve(selected(seed));
+        expect(result.links, {
+          'Spotify': seed.url,
+          'YM': music.url,
+          if (musicId == newer.id) 'Y': newer.url,
+        });
+        if (musicId == newer.id) {
+          expect(
+            result.pages
+                .singleWhere((page) => page.root.platform == 'Y')
+                .evidence,
+            'shared_youtube_resource',
+          );
+          expect(result.possibleSources, isEmpty);
+        } else {
+          expect(result.possibleSources.single.track, same(newer));
+        }
+        expect(
+          result.providers['Y']!['exact_youtube_lookup']['reason'],
+          'incomplete_y_verification',
+        );
+        expect(youtube.fetched, [older.url, newer.url]);
+      }
+    },
+  );
+
+  test(
+    'a failed selected read also counts when its card is eligible',
+    () async {
+      final seed = recording('Spotify', 'studio');
+      final older = recording('Y', 'abcdefghijk');
+      final newer = recording('Y', 'lmnopqrstuv');
+      final youtube = UnavailableTrackProvider(
+        [older, newer],
+        newer,
+        older,
+        TimeoutException('unavailable'),
+      );
+      final result = await IdentityResolver([provider(seed), youtube]).resolve(
+        MusicItem(
+          kind: MusicKind.track,
+          name: seed.title,
+          artists: seed.artists,
+          links: {'Spotify': seed.url, 'Y': older.url},
+        ),
+        revalidate: true,
+      );
+      expect(result.links, {'Spotify': seed.url});
+      expect(result.contradictedUrls, isEmpty);
+      expect(result.possibleSources.single.track, same(newer));
+      expect(youtube.fetched, [older.url, newer.url]);
+    },
+  );
+
+  test(
+    'incomplete verification leaves existing cross-provider ISRC conflicts intact',
+    () async {
+      final seed = recording('Spotify', 'studio');
+      final music = recording('YM', 'abcdefghijk', isrc: 'AAA001234567');
+      final older = recording('SC', 'older');
+      final newer = recording('SC', 'newer', isrc: 'AAA001234568');
+      final sc = UnavailableTrackProvider(
+        [older, newer],
+        newer,
+        older,
+        TimeoutException('unavailable'),
+      );
+      final y = PageMock('Y', {});
+      final result = await IdentityResolver([
+        y,
+        sc,
+        provider(seed),
+        provider(music),
+      ]).resolve(selected(seed));
+      expect(result.links, {'Spotify': seed.url});
+      expect(
+        result.unresolved['YM']!.single['reason'],
+        'conflicting_candidate_isrcs',
+      );
+      expect(result.possibleSources, isEmpty);
+      expect(y.fetched, isEmpty);
+    },
+  );
+
   test('watch counterpart is an observation about a distinct native video', () {
     const audio = 'abcdefghijk';
     const video = 'lmnopqrstuv';
@@ -574,6 +867,15 @@ void main() {
         everyElement('multiple_proven_candidates'),
       );
       expect(result.unresolved['YM'], hasLength(2));
+      expect(
+        result.possibleSources.map((source) => source.reason),
+        everyElement('multiple_proven_candidates'),
+      );
+      expect(
+        result.providers['YM']!['edition_resolution']['status'],
+        'insufficient_edition_evidence',
+      );
+      expect(result.providers['YM']!['incomplete_candidates'], isNull);
     },
   );
 

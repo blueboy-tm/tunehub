@@ -20,16 +20,16 @@ class ResolvedPage {
   Json toJson()=>{'platform':root.platform,'id':root.id,'url':root.url,'name':root.title,'evidence':evidence,'shared_works':sharedWorks,'sample_items':sample.children.length,'direct_catalog':hasCatalog,'page_fetched':!sampleReused,if(sampleReused)'sample_reused':true,'warnings':sample.warnings};
 }
 
-/// A directly fetched, compatible track withheld because its edition is tied.
+/// A directly fetched, compatible track withheld while its edition is uncertain.
 /// The sample is offered for inspection outside the verified identity pages.
 class PossibleTrackSource {
   final SourceDetail sample;
   final String? searchVideoType;
+  final String reason;
 
-  const PossibleTrackSource._(this.sample, this.searchVideoType);
+  const PossibleTrackSource._(this.sample, this.searchVideoType, this.reason);
 
   Hit get track => sample.root;
-  String get reason => 'multiple_proven_candidates';
 
   Json toJson() {
     final releases = sample.children.where((hit) =>
@@ -165,11 +165,14 @@ List<SourceDetail> _survivingTrackGroup(List<SourceDetail> samples) {
       : [];
 }
 
+const _incompleteCandidateVerification = 'incomplete_candidate_verification';
+
 ({List<ResolvedPage> pages, Map<SourceDetail, String> rejected}) _proveTrackCandidates(
   MusicItem item,
   Iterable<SourceDetail> samples,
   List<ResolvedPage> anchors,
-  Set<SourceDetail> reused, {
+  Set<SourceDetail> reused,
+  Map<String, Set<String>> unavailableTrackIds, {
   bool requireConsensus = false,
 }) {
   final rejected = <SourceDetail, String>{};
@@ -209,6 +212,11 @@ List<SourceDetail> _survivingTrackGroup(List<SourceDetail> samples) {
   for (final page in candidates) {
     if (candidates.any((peer) => conflictingRecordingCodes(peer.root, page.root))) {
       rejected[page.sample] = 'conflicting_candidate_isrcs';
+    } else if (page.evidence == 'recording_metadata' &&
+        unavailableTrackIds[page.root.platform]?.any((id) => id != page.root.id) == true) {
+      // A failed read leaves a competing native edition unevaluated. Exact
+      // evidence can establish the winner independently of that alternative.
+      rejected[page.sample] = _incompleteCandidateVerification;
     } else {
       accepted.add(page);
     }
@@ -387,6 +395,8 @@ class IdentityResolver {
     final attempts=<String,List<Json>>{};
     final reused = <SourceDetail>{};
     final trackSamples = <SourceDetail>[];
+    final unavailableTrackIds = <String, Set<String>>{};
+    final preliminaryIncompleteTracks = <SourceDetail>[];
     final directTrackCounterparts = <SourceDetail>[];
     final searchVideoTypes = <(String, String, String), String>{};
     final possibleSources = <PossibleTrackSource>[];
@@ -749,14 +759,33 @@ class IdentityResolver {
             trackCandidateId:item.kind == MusicKind.track ? idsByUrl[u] : null);
       }));
       if (item.kind == MusicKind.track) {
+        // The URL may also have failed before search, for example during a
+        // selected-page read. Reuse its outcome without repeating the read.
+        final unavailableUrls = unresolved[p.platform]
+            ?.where((entry) => entry['reason'] == 'page_unavailable')
+            .map((entry) => entry['url']).toSet() ?? const {};
+        final unavailable = candidates.entries
+            .where((entry) => unavailableUrls.contains(entry.value)).toList()
+          ..sort((a, b) => a.key.compareTo(b.key));
+        if (unavailable.isNotEmpty) {
+          unavailableTrackIds[p.platform] = unavailable.map((entry) => entry.key).toSet();
+          reports[p.platform]!['incomplete_candidates'] = [
+            for (final entry in unavailable)
+              {'id': entry.key, 'url': entry.value, 'reason': 'page_unavailable'},
+          ];
+        }
         final fetchedTracks = samples.whereType<SourceDetail>().where((sample) =>
             !existing.any((page) => page.root.id == sample.root.id));
         trackSamples.addAll(fetchedTracks);
         // The preliminary result schedules the existing exact Y lookup.
         // A newly eligible sample has no effect on the request budget.
-        return _proveTrackCandidates(item,
+        final proof = _proveTrackCandidates(item,
             fetchedTracks.where((sample) => _validRoot(item, sample.root)),
-            proofAnchors, reused).pages;
+            proofAnchors, reused, unavailableTrackIds);
+        preliminaryIncompleteTracks.addAll(proof.rejected.entries
+            .where((entry) => entry.value == _incompleteCandidateVerification)
+            .map((entry) => entry.key));
+        return proof.pages;
       }
       for(final d in samples.whereType<SourceDetail>()){
         if(existing.any((x)=>x.root.id==d.root.id))continue;
@@ -811,13 +840,22 @@ class IdentityResolver {
     for(final page in discovered) {
       if (exactYouTube != null && conflictingRecordingCodes(exactYouTube.root, page.root)) {
         reject(page.root.platform, page.root.url, 'conflicting_isrc', name: page.root.title);
-      } else if(discovered.any((peer)=>conflictingRecordingCodes(peer.root,page.root))) {
+      } else if(discovered.any((peer)=>conflictingRecordingCodes(peer.root,page.root)) ||
+          preliminaryIncompleteTracks.any((peer) => conflictingRecordingCodes(peer.root, page.root))) {
         reject(page.root.platform,page.root.url,'conflicting_candidate_isrcs',name:page.root.title);
       } else { pages.add(page); }
     }
     if (ym == null && item.kind != MusicKind.artist) {
       final discoveredYm = pages.where((page) => page.root.platform == 'YM').firstOrNull;
-      if (discoveredYm != null) await addSharedYouTubePage(discoveredYm.root);
+      if (discoveredYm != null) {
+        // Withholding a provisional Y metadata match must not add a new Y
+        // read. Final proof can still use an exact sibling already fetched.
+        if (preliminaryIncompleteTracks.any((sample) => sample.root.platform == 'Y')) {
+          exactTrackLookup = {'status':'not_scheduled','reason':'incomplete_y_verification'};
+        } else {
+          await addSharedYouTubePage(discoveredYm.root);
+        }
+      }
     }
     cancellation?.check();
     if (item.kind == MusicKind.track) {
@@ -866,7 +904,7 @@ class IdentityResolver {
         ])
           (sample.root.platform, sample.root.id): sample,
       }.values.where((sample) => !protectedPlatforms.contains(sample.root.platform)).toList();
-      final first = _proveTrackCandidates(item, candidates, proofRoots, reused,
+      final first = _proveTrackCandidates(item, candidates, proofRoots, reused, unavailableTrackIds,
           requireConsensus: useFallback);
       // Only a unique, already accepted exact counterpart can provide new
       // proof. Its native resource was anchored before this round.
@@ -877,6 +915,7 @@ class IdentityResolver {
         candidates.where((sample) => sample.root.platform != counterpart.root.platform),
         [...proofRoots, counterpart],
         reused,
+        unavailableTrackIds,
         requireConsensus: useFallback,
       );
       pages
@@ -918,14 +957,15 @@ class IdentityResolver {
             conflictingRecordingCodes(page.root, root)) ? 'conflicting_isrc' : null);
         reject(root.platform, root.url, reason ??
             (fixed.isEmpty && preferredUnavailable ? 'missing_seed' : 'insufficient_page_evidence'), name: root.title);
-        if (reason == 'multiple_proven_candidates' &&
+        if ((reason == 'multiple_proven_candidates' ||
+                reason == _incompleteCandidateVerification) &&
             !reused.contains(sample) &&
             !pages.any((page) => page.root.platform == root.platform) &&
             !finalEvidence.any((page) => conflictingRecordingCodes(page.root, root)) &&
             finalEvidence.any((page) => page.root.platform != root.platform &&
                 (sameResource(page.root, root) || _trackMetadata(page.root, root)))) {
           possibleSources.add(PossibleTrackSource._(
-            sample, searchVideoTypes[(root.platform, root.id, root.url)],
+            sample, searchVideoTypes[(root.platform, root.id, root.url)], reason!,
           ));
         }
       }
@@ -934,12 +974,18 @@ class IdentityResolver {
         return provider != 0 ? provider : a.track.id.compareTo(b.track.id);
       });
       final editionCounts = <String, int>{};
+      final incompleteEditions = <String>{};
       for (final source in possibleSources) {
         editionCounts.update(source.track.platform, (count) => count + 1, ifAbsent: () => 1);
+        if (source.reason == _incompleteCandidateVerification) {
+          incompleteEditions.add(source.track.platform);
+        }
       }
       for (final entry in editionCounts.entries) {
         (reports[entry.key] ??= {})['edition_resolution'] = {
-          'status':'insufficient_edition_evidence','possible_sources':entry.value,
+          'status': incompleteEditions.contains(entry.key)
+              ? _incompleteCandidateVerification : 'insufficient_edition_evidence',
+          'possible_sources':entry.value,
         };
       }
       if (active.any((provider) => provider.platform == 'Y')) {
@@ -947,6 +993,7 @@ class IdentityResolver {
           'status':'not_scheduled',
           'reason': !resolveMissing ? 'missing_resolution_disabled'
               : skipIdentitySearchFor.contains('Y') ? 'provider_skipped'
+              : incompleteEditions.contains('YM') ? 'incomplete_ym_verification'
               : editionCounts.containsKey('YM') ? 'ambiguous_ym'
               : 'no_accepted_ym_at_scheduling',
         };
