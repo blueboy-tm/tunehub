@@ -38,10 +38,8 @@ class LocalRepository {
     return store.read(scoped);
   }
 
-  Future<void> write(Collection collection, String key, Json value) {
-    final operation = _writes.then(
-      (_) => _store(collection).write(_key(collection, key), value),
-    );
+  Future<void> _enqueue(Future<void> Function() action) {
+    final operation = _writes.then((_) => action());
     _writes = operation.then<void>(
       (_) {},
       onError: (Object _, StackTrace _) {},
@@ -49,10 +47,13 @@ class LocalRepository {
     return operation;
   }
 
+  Future<void> write(Collection collection, String key, Json value) =>
+      _enqueue(() => _store(collection).write(_key(collection, key), value));
+
   Future<void> remember(Collection collection, Json value, String field) {
     final key = _key(collection, 'list');
     final store = _store(collection);
-    final operation = _writes.then((_) async {
+    return _enqueue(() async {
       final previous = (await store.read(key))?['rows'] as List? ?? [];
       await store.write(key, {
         'rows': [
@@ -63,11 +64,6 @@ class LocalRepository {
         ].take(30).toList(),
       });
     });
-    _writes = operation.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return operation;
   }
 
   Future<List<Json>> list(Collection collection) async =>
@@ -172,13 +168,6 @@ extension CacheMaintenance on LocalRepository {
   Future<void> get settled => _writes;
 
   Future<void> editCache(void Function(Map<String, Json>) edit) {
-    final operation = _writes.then(
-      (_) => (store as ManagedCacheStore).edit(edit),
-    );
-    _writes = operation.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    return operation;
+    return _enqueue(() => (store as ManagedCacheStore).edit(edit));
   }
 }

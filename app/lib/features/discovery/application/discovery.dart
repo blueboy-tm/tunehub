@@ -4,9 +4,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
-import 'artwork_cache.dart';
-import 'provider_policy.dart';
-import 'repository.dart';
+import '../../artwork/data/artwork_cache.dart';
+import '../../../core/provider_policy/provider_policy.dart';
+import '../../../core/storage/local_repository.dart';
+
+import 'package:tunehub_app/core/diagnostics/diagnostics_log.dart';
 
 part 'cache_control.dart';
 part 'canonical.dart';
@@ -39,7 +41,7 @@ class Discovery extends ChangeNotifier {
   final _directArtwork = <(MusicKind, String, String), (int, List<Json>)>{};
   bool searchOrderLocked = false;
   final _identityKeys = <String, String>{};
-  final _diagnostics = <Json>[];
+  final _diagnostics = DiagnosticsLog();
   late UnifiedMusicSearch _engine;
   List<String> priority = providerNames.keys.toList();
   Set<String> enabled = providerNames.keys.toSet();
@@ -251,15 +253,8 @@ class Discovery extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  List<Json> get diagnostics => List.unmodifiable(_diagnostics);
-  void record(String stage, Json data) {
-    _diagnostics.add({
-      'stage': stage,
-      'at': DateTime.now().toUtc().toIso8601String(),
-      ...data,
-    });
-    if (_diagnostics.length > 150) _diagnostics.removeAt(0);
-  }
+  List<Json> get diagnostics => _diagnostics.events;
+  void record(String stage, Json data) => _diagnostics.record(stage, data);
 
   String exportDiagnostics() => const JsonEncoder.withIndent('  ').convert({
     'schema': 1,

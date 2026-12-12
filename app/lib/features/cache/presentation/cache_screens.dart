@@ -1,4 +1,4 @@
-part of 'screens.dart';
+part of '../../discovery/presentation/screens.dart';
 
 class ItemActions extends StatelessWidget {
   final Discovery discovery;
