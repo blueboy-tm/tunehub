@@ -185,7 +185,15 @@ bool _validRoot(MusicItem item,Hit root){
   }
   final seed=Hit(kind:item.kind.plural,platform:'',id:'',title:item.name,url:'',artists:item.artists);
   final (a,x)=metadata(seed);final (b,y)=metadata(root.kind=='albums'&&root.platform=='Y'?root.copyWith(title:root.title.replaceFirst(RegExp(r'^Album - ',caseSensitive:false),'')):root);
+  if (root.kind == 'tracks' && root.platform == 'Y' && y.isEmpty &&
+      _isMarkedTrackCandidate(item, root)) return true;
   return _name(a,b)&&(x.isEmpty||y.isEmpty||x.any((n)=>y.any((m)=>_name(n,m))));
+}
+
+bool _isMarkedTrackCandidate(MusicItem item, Hit hit) {
+  final title = hit.rawTitle.isEmpty ? hit.title : hit.rawTitle;
+  return officialLabel.hasMatch(title) &&
+      _name(cleanTrackTitle(item.name, item.artists), cleanTrackTitle(title, item.artists));
 }
 
 // A video listed on the directly fetched YM artist page is eligible for an
@@ -227,13 +235,13 @@ class IdentityResolver {
     final attempts=<String,List<Json>>{};
     final reused = <SourceDetail>{};
     void reject(String p,String url,String reason,{String? name}){(unresolved[p]??=[]).add({'url':url,'reason':reason,if(name!=null)'name':name});}
-    Future<SourceDetail?> read(DetailProvider p,String url,{String? provenOwnerId})async{
+    Future<SourceDetail?> read(DetailProvider p,String url,{String? provenOwnerId,String? exactVideoId})async{
       if(!(queried[p.platform]??=<String>{}).add(url))return null;
       cancellation?.check();final timer=Stopwatch()..start();
       // A host can supply an exact, still-fresh release expansion previously
       // returned by this engine. Reuse only the selected provider URL.
       final sample = knownSamples[url];
-      if (sample != null && sample.root.url==url && item.links[p.platform]==url &&
+      if (exactVideoId == null && sample != null && sample.root.url==url && item.links[p.platform]==url &&
           sample.root.platform==p.platform && _validRoot(item,sample.root)) {
         reused.add(sample);
         (attempts[p.platform]??=[]).add({'url':url,'status':'reused',
@@ -298,7 +306,11 @@ class IdentityResolver {
         }
         cancellation?.check();
         final provenVevo=item.kind==MusicKind.artist&&p.platform=='Y'&&d.root.kind=='artists'&&d.root.id==provenOwnerId&&matchesVevoLabel(d.root.title,item.name);
-        if(d.root.platform!=p.platform||!(_validRoot(item,d.root)||provenVevo)){(attempts[p.platform]??=[]).add({'url':url,'status':'rejected','name':d.root.title,'reason':'page_identity_metadata_mismatch'});reject(p.platform,url,'page_identity_metadata_mismatch',name:d.root.title);return null;}
+        final valid = exactVideoId == null
+            ? _validRoot(item,d.root) || provenVevo
+            : d.root.kind == 'tracks' && d.root.id == exactVideoId &&
+                d.root.youtubeId == exactVideoId && d.root.url == url;
+        if(d.root.platform!=p.platform||!valid){(attempts[p.platform]??=[]).add({'url':url,'status':'rejected','name':d.root.title,'reason':'page_identity_metadata_mismatch'});reject(p.platform,url,'page_identity_metadata_mismatch',name:d.root.title);return null;}
         (attempts[p.platform]??=[]).add({'url':url,'id':d.root.id,'status':'fetched','items':d.children.length,'elapsed_ms':timer.elapsedMilliseconds,...metrics.toJson()});return d;
       }on SearchCancelled{rethrow;}catch(e){(attempts[p.platform]??=[]).add({'url':url,'status':'error','error':safeError(e),'elapsed_ms':timer.elapsedMilliseconds,...metrics.toJson()});reject(p.platform,url,'page_unavailable');return null;}
     }
@@ -402,13 +414,19 @@ class IdentityResolver {
       final path = switch (item.kind) {
         MusicKind.artist when RegExp(r'^UC[\w-]{22}$').hasMatch(id) => 'channel/$id',
         MusicKind.album when id.startsWith('OLAK5uy_') => 'playlist?list=$id',
-        MusicKind.track when RegExp(r'^[\w-]{11}$').hasMatch(id) => 'watch?v=$id',
+        MusicKind.track when root.kind == 'tracks' && root.id == id &&
+            RegExp(r'^[\w-]{11}$').hasMatch(id) => 'watch?v=$id',
         _ => null,
       };
       final youtube = active.where((provider) => provider.platform == 'Y').firstOrNull;
       if (youtube == null || path == null) return;
-      final detail = await read(youtube, 'https://www.youtube.com/$path');
+      final detail = await read(youtube, 'https://www.youtube.com/$path',
+          exactVideoId: item.kind == MusicKind.track ? id : null);
       if (detail != null && sameResource(root, detail.root)) {
+        if (pages.any((page) => conflictingRecordingCodes(page.root, detail.root))) {
+          reject('Y', detail.root.url, 'conflicting_isrc', name: detail.root.title);
+          return;
+        }
         pages.add(ResolvedPage(detail, 'shared_youtube_resource'));
       }
     }
@@ -477,8 +495,11 @@ class IdentityResolver {
         cancellation?.check();
         for(final (original,actual,error,metrics) in results){
           if(actual==null){ownerReports.add({'video_id':original.youtubeId,'error':error,...metrics});continue;}
-          final authorMatches=actual.artists.any((n)=>_name(n,item.name)||matchesVevoLabel(n,item.name));
-          ownerReports.add({'video_id':original.youtubeId,'channel_id':actual.channelId,'author':actual.artists,'author_matches':authorMatches,...metrics});
+          final authors = actual.profileName.isEmpty
+              ? actual.artists
+              : [actual.profileName.replaceFirst(RegExp(r'\s+-\s+Topic$', caseSensitive: false), '')];
+          final authorMatches=authors.any((n)=>_name(n,item.name)||matchesVevoLabel(n,item.name));
+          ownerReports.add({'video_id':original.youtubeId,'channel_id':actual.channelId,'author':authors,'author_matches':authorMatches,...metrics});
           if(actual.id!=original.youtubeId||actual.kind!='tracks'||actual.platform!='Y'||!RegExp(r'^UC[\w-]{22}$').hasMatch(actual.channelId)||!authorMatches)continue;
           (ownerEvidence[actual.channelId]??=<String>{}).add(actual.id);
         }
@@ -589,8 +610,12 @@ class IdentityResolver {
     }
     final extra=await Future.wait(active.map(discover));cancellation?.check();
     final discovered=extra.expand((x)=>x).toList();
+    final exactYouTube = pages.where((page) => page.root.platform == 'Y' &&
+        page.evidence == 'shared_youtube_resource').firstOrNull;
     for(final page in discovered) {
-      if(discovered.any((peer)=>conflictingRecordingCodes(peer.root,page.root))) {
+      if (exactYouTube != null && conflictingRecordingCodes(exactYouTube.root, page.root)) {
+        reject(page.root.platform, page.root.url, 'conflicting_isrc', name: page.root.title);
+      } else if(discovered.any((peer)=>conflictingRecordingCodes(peer.root,page.root))) {
         reject(page.root.platform,page.root.url,'conflicting_candidate_isrcs',name:page.root.title);
       } else { pages.add(page); }
     }

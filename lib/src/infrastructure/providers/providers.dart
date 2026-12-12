@@ -216,7 +216,7 @@ class YouTubeProvider implements IncrementalDetailProvider, TrackSearchProvider,
 
   @override Future<Hit> lookupVideo(String videoId)async{
     if(!RegExp(r'^[\w-]{11}$').hasMatch(videoId))throw ArgumentError('Invalid video ID');
-    final client=_youtubeClient();try{return _ytVideo(await client.videos.get(videoId),0,tentative:false);}finally{client.close();}
+    final client=_youtubeClient();try{return _ytVideo(await client.videos.get(videoId),0,tentative:false).copyWith(artists:const []);}finally{client.close();}
   }
   @override Future<SourceDetail> fetchDetail(MusicItem item,String url,DetailOptions options)=>_ytDetail(this,item,url,options);
   @override Future<SourceDetail> extendDetail(MusicItem item,String url,DetailOptions options,SourceDetail previous)=>_ytDetail(this,item,url,options,previous:previous);
@@ -249,10 +249,10 @@ class YouTubeProvider implements IncrementalDetailProvider, TrackSearchProvider,
         final topic=RegExp(r'\s+-\s+Topic$',caseSensitive:false);final isTopic=topic.hasMatch(author)||topic.hasMatch(title);
         final artist=author.replaceFirst(topic,'');final rawTitle=title;var path='';
         if(k=='artists'&&RegExp(r'^UC[\w-]{22}$').hasMatch(id)){path='channel/$id';title=title.replaceFirst(topic,'');}
-        if(k=='tracks'&&RegExp(r'^[\w-]{11}$').hasMatch(id)){path='watch?v=$id';title=cleanTrackTitle(title,[artist]);}
+        if(k=='tracks'&&RegExp(r'^[\w-]{11}$').hasMatch(id)){path='watch?v=$id';title=cleanTrackTitle(title,const []);}
         if(k=='albums'&&validYouTubePlaylistId(id)){path='playlist?list=$id';}
         if(path.isEmpty)continue;
-        out.add(Hit(kind:k,platform:platform,id:id,title:title,url:'https://www.youtube.com/$path',artists:k=='artists'||artist.isEmpty?[]:[artist],durationMs:duration,youtubeId:id,rank:out.length,tentative:!isTopic&&k!='albums',rawTitle:rawTitle,channelId:channelId,
+        out.add(Hit(kind:k,platform:platform,id:id,title:title,url:'https://www.youtube.com/$path',artists:k=='albums'&&artist.isNotEmpty?[artist]:[],durationMs:duration,youtubeId:id,rank:out.length,tentative:k=='tracks'||(!isTopic&&k!='albums'),rawTitle:rawTitle,channelId:channelId,profileName:k=='tracks'?author:'',
           rawReleaseType:k=='albums'&&!id.startsWith('OLAK5uy_')?'playlist':'',
           artwork:[if(k=='tracks')...youtubeVideoArtwork(id),...googleArtworkVariants(_artwork([for(final thumbnail in (x as yt.SearchResult).thumbnails)
             {'url':thumbnail.url.toString(),'width':thumbnail.width,'height':thumbnail.height}]))]));

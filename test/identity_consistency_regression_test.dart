@@ -76,7 +76,6 @@ void main() {
         ['Signals', 'Signals'],
       );
     },
-    tags: 'investigation-red',
   );
 
   test(
@@ -100,8 +99,102 @@ void main() {
         result.pages.singleWhere((page) => page.root.platform == 'Y').evidence,
         'shared_youtube_resource',
       );
+      final page = result.pages.singleWhere(
+        (page) => page.root.platform == 'Y',
+      );
+      expect(page.root, same(youtube));
+      expect(page.toJson()['page_fetched'], true);
+      expect(y.queries, isEmpty);
     },
-    tags: 'investigation-red',
+  );
+
+  test(
+    'title cleanup preserves versions, translations and unsupported credits',
+    () {
+      expect(
+        cleanTrackTitle(
+          'Nava × Mina - Signals سیگنال (Live) [Official Visualizer]',
+          _credits,
+        ),
+        'Signals سیگنال (Live)',
+      );
+      expect(
+        cleanTrackTitle(
+          'Nava x Unknown - Signals | Official Music Video',
+          _credits,
+        ),
+        'Nava x Unknown - Signals',
+      );
+      expect(
+        cleanTrackTitle('Signals | Official Music Video (Remix)', _credits),
+        'Signals | Official Music Video (Remix)',
+      );
+    },
+  );
+
+  test(
+    'direct exact track lookup requires matching native resource and ISRC',
+    () async {
+      final music = recording('YM', 'abcdefghijk', isrc: 'AAA001234567');
+      final youtube = recording('Y', music.id);
+      final other = recording('Y', 'lmnopqrstuv');
+      final wrongKind = Hit(
+        kind: 'albums',
+        platform: 'Y',
+        id: music.id,
+        youtubeId: music.id,
+        title: music.title,
+        url: youtube.url,
+        artists: music.artists,
+      );
+      final responses = {
+        other.copyWith(url: youtube.url, youtubeId: music.id):
+            'page_identity_metadata_mismatch',
+        youtube.copyWith(youtubeId: other.id):
+            'page_identity_metadata_mismatch',
+        youtube.copyWith(url: other.url): 'page_identity_metadata_mismatch',
+        youtube.copyWith(platform: 'YM'): 'page_identity_metadata_mismatch',
+        wrongKind: 'page_identity_metadata_mismatch',
+        youtube.copyWith(isrc: 'AAA001234568'): 'conflicting_isrc',
+      };
+      for (final entry in responses.entries) {
+        final y = PageMock('Y', {youtube.url: SourceDetail(entry.key)});
+        final result = await IdentityResolver([
+          provider(music),
+          y,
+        ]).resolve(selected(music));
+        expect(y.fetched, [youtube.url]);
+        expect(result.links, {'YM': music.url});
+        expect(result.unresolved['Y']!.single['reason'], entry.value);
+      }
+    },
+  );
+
+  test(
+    'publisher search card with a credited prefix is eligible without proof',
+    () async {
+      final music = recording('YM', 'abcdefghijk');
+      final upload = recording(
+        'Y',
+        'lmnopqrstuv',
+        title: 'Nava x June Park x Mina - Signals | Official Visualizer',
+        artists: [],
+      );
+      final y = provider(upload);
+      final result = await IdentityResolver([
+        provider(music),
+        y,
+      ]).resolve(selected(music));
+      expect(y.fetched, [
+        'https://www.youtube.com/watch?v=${music.id}',
+        upload.url,
+      ]);
+      expect(result.links, {'YM': music.url});
+      expect(
+        result.unresolved['Y']!.last['reason'],
+        'insufficient_page_evidence',
+      );
+    },
   );
 
   test(

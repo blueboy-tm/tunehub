@@ -10,31 +10,41 @@ String norm(String s) => unorm.nfd(s.toLowerCase().replaceAll('ي','ی')
 Set<String> credits(List<String> xs) => xs.expand((x)=>x.split(RegExp(r'[,;]')))
   .map(norm).where((x)=>x.isNotEmpty).toSet();
 // Only remove explicit promotional suffixes and credited artist prefixes.
-final officialLabel=RegExp(r'\b(?:official (?:music video|music track|track|audio|video|lyric video|lyrics video)|original audio)\b',caseSensitive:false);
+final officialLabel=RegExp(r'\b(?:official (?:music video|music track|track|audio|video|lyrics? video|visualizer)|original audio)\b',caseSensitive:false);
+final _presentationSuffix = RegExp(
+  r'\s*(?:[|–—-]\s*' + officialLabel.pattern +
+      r'(?:\s*(?:\([^()]*[\u0600-\u06ff][^()]*\)|[\u0600-\u06ff][\u0600-\u06ff\s|–—\-۰-۹0-9]*))?'
+      r'|[\[(](?:' + officialLabel.pattern + r'|audio)[\])])'
+      r'(?:\s*\[(?:4k|8k|hd)(?: upgrade)?\])?\s*$',
+  caseSensitive: false,
+);
+final _collaborationSeparator = RegExp(r'\s+[x&+]\s+|\s*[,;×]\s*', caseSensitive: false);
 String cleanTrackTitle(String title,List<String> artists){
-  var t=title.trim();
-  // A trailing Arabic/Persian duplicate is stripped only after an explicit label.
-  // Leave suffixes with version words intact, including remix/live/freestyle.
-  final suffix=RegExp(r'\s*[|–—-]\s*(?:'+officialLabel.pattern+r')\s*(?:\([^()]*[\u0600-\u06ff][^()]*\)|[\u0600-\u06ff][\u0600-\u06ff\s|–—\-۰-۹0-9]*)?\s*$',caseSensitive:false);
-  final match=suffix.firstMatch(t);
-  if(match!=null&&!_modified.hasMatch(norm(match.group(0)!)))t=t.substring(0,match.start);
-  final marker=RegExp(r'\s*\|\s*(?:'+officialLabel.pattern+r')',caseSensitive:false).firstMatch(t);
-  if(marker!=null){final tail=t.substring(marker.end);if(!RegExp(r'[a-zA-Z]').hasMatch(tail)&&!_modified.hasMatch(norm(tail)))t=t.substring(0,marker.start);}
-  t=t.replaceFirst(RegExp(r'\s*[\[(](?:official (?:music video|music track|track|audio|video|lyric video)|original audio|audio)[\])]\s*$',caseSensitive:false),'');
+  // Keep the provider's raw title for localized text in a promotional suffix.
+  String stripPresentation(String value) {
+    final suffix = _presentationSuffix.firstMatch(value);
+    return suffix == null || _modified.hasMatch(norm(suffix.group(0)!))
+        ? value
+        : value.substring(0, suffix.start);
+  }
+  var t=stripPresentation(title.trim());
   final a=credits(artists);
   for(final m in RegExp(r'[-–—]').allMatches(t)){
-    final k=norm(t.substring(0,m.start));
-    if(a.contains(k)||(a.length==1&&k.length>=4&&!k.contains(' ')&&a.single.endsWith(' $k'))){t=t.substring(m.end);break;}
+    final prefix = t.substring(0, m.start);
+    final k = norm(prefix);
+    final collaborators = prefix.split(_collaborationSeparator).map(norm).toList();
+    if (a.contains(k) ||
+        (collaborators.length > 1 && collaborators.every(a.contains)) ||
+        (a.length==1&&k.length>=4&&!k.contains(' ')&&a.single.endsWith(' $k'))) {
+      t = t.substring(m.end);
+      break;
+    }
   }
   for(final m in RegExp(r'[-–—]').allMatches(t)){
     final k=norm(t.substring(m.end));
     if(a.contains(k)&&t.substring(0,m.start).trim().isNotEmpty){t=t.substring(0,m.start);break;}
   }
-  // Search cards may place the uploader after an explicitly marked music
-  // video. Strip a display-resolution label only next to that marker.
-  t=t.replaceFirst(RegExp(r'\s*[\[(]official (?:music video|audio|video)[\])]'
-      r'(?:\s*\[(?:4k|8k|hd)(?: upgrade)?\])?\s*$',caseSensitive:false),'');
-  return t.trim();
+  return stripPresentation(t).trim();
 }
 String titleKey(Hit h)=>norm(h.kind=='tracks'?cleanTrackTitle(h.title,h.artists):h.title);
 final _featured=RegExp(r'\s*[\[(]\s*(?:feat\.?|ft\.?|featuring)\s+([^\])]+)[\])]\s*$',caseSensitive:false);
@@ -57,7 +67,8 @@ bool equalSet(Set<String> a,Set<String>b)=>a.length==b.length&&a.containsAll(b);
 bool conflictingRecordingCodes(Hit a, Hit b) => a.kind == 'tracks' && b.kind == 'tracks' &&
     a.isrc.isNotEmpty && b.isrc.isNotEmpty && a.isrc.toUpperCase() != b.isrc.toUpperCase();
 bool sameResource(Hit a,Hit b)=>a.kind==b.kind&&((a.platform==b.platform&&a.id==b.id)||
-  (a.youtubeId.isNotEmpty&&a.youtubeId==b.youtubeId&&['Y','YM'].contains(a.platform)&&['Y','YM'].contains(b.platform)));
+  (a.youtubeId.isNotEmpty&&a.youtubeId==b.youtubeId&&['Y','YM'].contains(a.platform)&&['Y','YM'].contains(b.platform)&&
+    (a.kind!='tracks'||(a.id==a.youtubeId&&b.id==b.youtubeId))));
 bool _compatibleReleaseTypes(Hit a, Hit b) =>
     a.releaseType != ReleaseType.playlist && b.releaseType != ReleaseType.playlist &&
     (a.releaseType == ReleaseType.unknown || b.releaseType == ReleaseType.unknown ||
@@ -353,10 +364,13 @@ Map<String,List<Json>> mergeHits(List<Hit> input,String q,{bool strictRecordings
         h.channelId.isEmpty || !officialLabel.hasMatch(h.rawTitle)) return false;
     // Show a specifically queried video as a candidate. This does not
     // establish uploader ownership or promote it for catalog evidence.
-    final title=norm(cleanTrackTitle(h.title,h.artists));
+    final names = h.artists.isEmpty && h.profileName.isNotEmpty
+        ? [h.profileName.replaceFirst(RegExp(r'\s+-\s+Topic$', caseSensitive: false), '')]
+        : h.artists;
+    final title=norm(cleanTrackTitle(h.title,names));
     final requested=norm(q);
     return title.isNotEmpty && (title==requested ||
-        h.artists.any((name)=>norm('$name $title')==requested || norm('$title $name')==requested));
+        names.any((name)=>norm('$name $title')==requested || norm('$title $name')==requested));
   }
   final visible=groups.where((g)=>includeCandidates||!g.candidate||
       (showDirectProfiles&&g.hits.any(directSearchCandidate))).toList();
