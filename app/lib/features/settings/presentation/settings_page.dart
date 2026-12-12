@@ -1,16 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
+import 'package:tunehub_app/features/settings/application/preferences_controller.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 
-class SettingsScreen extends StatelessWidget {
-  final Discovery discovery;
-  const SettingsScreen({super.key, required this.discovery});
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: discovery,
-    builder: (context, _) => Scaffold(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final policy = ref.watch(providerPolicyControllerProvider);
+    final preferences = ref.watch(preferencesControllerProvider);
+    final policyController = ref.read(providerPolicyControllerProvider.notifier);
+    final preferencesController = ref.read(preferencesControllerProvider.notifier);
+    return Scaffold(
       appBar: AppBar(title: Text(tr(context, 'Settings', 'تنظیمات'))),
       body: SafeArea(
         child: Center(
@@ -26,13 +31,9 @@ class SettingsScreen extends StatelessWidget {
                 ReorderableListView(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  onReorderItem: (old, next) {
-                    final order = discovery.priority.toList();
-                    order.insert(next, order.removeAt(old));
-                    discovery.updateSettings(order: order);
-                  },
+                  onReorderItem: policyController.reorder,
                   children: [
-                    for (final provider in discovery.priority)
+                    for (final provider in policy.priority)
                       SwitchListTile(
                         key: ValueKey(provider),
                         contentPadding: const EdgeInsetsDirectional.only(
@@ -40,16 +41,9 @@ class SettingsScreen extends StatelessWidget {
                           end: 44,
                         ),
                         title: Text(providerNames[provider]!),
-                        value: discovery.enabled.contains(provider),
-                        onChanged: (value) {
-                          final next = {...discovery.enabled};
-                          if (value) {
-                            next.add(provider);
-                          } else {
-                            next.remove(provider);
-                          }
-                          discovery.updateSettings(active: next);
-                        },
+                        value: policy.enabled.contains(provider),
+                        onChanged: (value) =>
+                            policyController.setEnabled(provider, value),
                       ),
                   ],
                 ),
@@ -64,7 +58,7 @@ class SettingsScreen extends StatelessWidget {
                 ListTile(
                   title: Text(tr(context, 'Theme', 'پوسته')),
                   trailing: DropdownButton<ThemeMode>(
-                    value: discovery.theme,
+                    value: preferences.theme,
                     items: [
                       DropdownMenuItem(
                         value: ThemeMode.system,
@@ -79,14 +73,14 @@ class SettingsScreen extends StatelessWidget {
                         child: Text(tr(context, 'Dark', 'تیره')),
                       ),
                     ],
-                    onChanged: (mode) => discovery.updateSettings(mode: mode),
+                    onChanged: (mode) => preferencesController.update(theme: mode),
                   ),
                 ),
                 SwitchListTile(
                   title: const Text('فارسی'),
-                  value: discovery.persian,
+                  value: preferences.persian,
                   onChanged: (value) =>
-                      discovery.updateSettings(usePersian: value),
+                      preferencesController.update(persian: value),
                 ),
                 ListTile(
                   leading: const Icon(Icons.bookmark_outline),
@@ -110,6 +104,6 @@ class SettingsScreen extends StatelessWidget {
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

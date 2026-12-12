@@ -15,7 +15,7 @@ class TuneHubRouter implements AppNavigation {
   void openPage(BuildContext context, AppPage page) {
     Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => switch (page) {
-        AppPage.settings => SettingsScreen(discovery: discovery),
+        AppPage.settings => const SettingsScreen(),
         AppPage.storage => StorageScreen(discovery: discovery),
         AppPage.recentlyViewed => RecentlyViewed(discovery: discovery),
         AppPage.diagnostics => DiagnosticsScreen(discovery: discovery),

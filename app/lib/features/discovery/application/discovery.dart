@@ -16,16 +16,14 @@ import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
 export 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart' show preserveFields, reconcileRows;
 export 'package:tunehub_app/features/cache/domain/cache_selection.dart' show CacheSelection;
 
+import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+import 'package:tunehub_app/features/discovery/domain/canonical_projector.dart';
+
+export 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+
 part 'detail_entry.dart';
 part 'cache_control.dart';
 part 'canonical.dart';
-
-const providerNames = {
-  'YM': 'YouTube Music',
-  'Y': 'YouTube',
-  'Spotify': 'Spotify',
-  'SC': 'SoundCloud',
-};
 
 class Discovery extends ChangeNotifier {
   final LocalRepository repository;
@@ -50,8 +48,10 @@ class Discovery extends ChangeNotifier {
   final _identityKeys = <String, String>{};
   final _diagnostics = DiagnosticsLog();
   late UnifiedMusicSearch _engine;
-  List<String> priority = providerNames.keys.toList();
-  Set<String> enabled = providerNames.keys.toSet();
+  ProviderSelection _providerSelection = ProviderSelection();
+  ProviderSelection get providerSelection => _providerSelection;
+  List<String> get priority => _providerSelection.priority;
+  Set<String> get enabled => _providerSelection.enabled;
   ThemeMode theme = ThemeMode.system;
   bool persian = false;
   List<String> history = [];
@@ -110,14 +110,10 @@ class Discovery extends ChangeNotifier {
   Future<void> restore() async {
     final saved = await repository.read(Collection.settings, 'providers');
     if (saved != null) {
-      final order = (saved['order'] as List? ?? []).whereType<String>().where(
-        providerNames.containsKey,
+      _providerSelection = ProviderSelection(
+        order: (saved['order'] as List? ?? []).whereType<String>(),
+        active: (saved['enabled'] as List?)?.whereType<String>(),
       );
-      priority = {...order, ...providerNames.keys}.toList();
-      enabled = (saved['enabled'] as List? ?? priority)
-          .whereType<String>()
-          .where(providerNames.containsKey)
-          .toSet();
       theme = ThemeMode.values.firstWhere(
         (mode) => mode.name == saved['theme'],
         orElse: () => ThemeMode.system,
@@ -198,19 +194,10 @@ class Discovery extends ChangeNotifier {
     bool? usePersian,
   }) {
     if (order != null || active != null) {
-      final nextOrder = {
-        ...(order ?? priority).where(providerNames.containsKey),
-        ...providerNames.keys,
-      }.toList();
-      final nextEnabled = (active ?? enabled)
-          .where(providerNames.containsKey)
-          .toSet();
-      final changed =
-          enabled.length != nextEnabled.length ||
-          !enabled.containsAll(nextEnabled);
+      final next = _providerSelection.update(order: order, active: active);
+      final changed = !_providerSelection.sameEnabledAs(next);
       final rerun = changed || searching;
-      priority = nextOrder;
-      enabled = nextEnabled;
+      _providerSelection = next;
       _policyGeneration++;
       final old = _engine;
       _buildEngine();
@@ -237,8 +224,7 @@ class Discovery extends ChangeNotifier {
     persian = usePersian ?? persian;
     _persist(
       repository.write(Collection.settings, 'providers', {
-        'order': priority,
-        'enabled': enabled.toList(),
+        ..._providerSelection.toJson(),
         'theme': theme.name,
         'persian': persian,
       }),
