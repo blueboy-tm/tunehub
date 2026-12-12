@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "yt_dlp_version": "2026.12.06",
+  "deno_version": "2.9.9",
+  "targets": {
+    "linux-x64": {
+      "yt_dlp": {"asset": "yt-dlp_linux", "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046"},
+      "deno": {"asset": "deno-x86_64-unknown-linux-gnu.zip", "sha256": "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909"}
+    },
+    "linux-arm64": {
+      "yt_dlp": {"asset": "yt-dlp_linux_aarch64", "sha256": "08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31"},
+      "deno": {"asset": "deno-aarch64-unknown-linux-gnu.zip", "sha256": "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1"}
+    }
+  }
+}

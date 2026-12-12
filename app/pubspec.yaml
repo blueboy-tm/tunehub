@@ -12,6 +12,8 @@ dependencies:
     sdk: flutter
   tunehub_core:
     path: ..
+  tunehub_ytdlp:
+    path: ../packages/tunehub_ytdlp
   path_provider: ^2.1.6
   url_launcher: ^6.3.2
   cached_network_image: ^4.1.1
