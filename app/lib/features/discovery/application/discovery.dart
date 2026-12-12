@@ -15,6 +15,8 @@ import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
 import 'package:tunehub_app/features/cache/data/cache_storage_service.dart';
 
 import 'package:tunehub_app/features/discovery/domain/canonical_repository.dart';
+import 'detail_registry.dart';
+import '../domain/catalog_limits.dart';
 
 export 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart' show preserveFields, reconcileRows;
 export 'package:tunehub_app/features/cache/domain/cache_selection.dart' show CacheSelection;
@@ -41,7 +43,13 @@ class Discovery extends ChangeNotifier {
   Future<void>? enrichment;
   final _evidenceAttempts = <String, DateTime>{};
   final Future<String> Function(String json)? saveReport;
-  final _entries = <String, DetailEntry>{};
+  late final _entries = DetailRegistry<DetailEntry>(
+    canEvict: (entry) => entry.canEvict,
+    onEvict: (key, entry) {
+      _canonical.releaseUnverifiedKey(key);
+      entry.dispose();
+    },
+  );
   final _proofSamples = <String, (DateTime, SourceDetail)>{};
   final _canonical = CanonicalRepository();
   bool searchOrderLocked = false;
@@ -330,18 +338,7 @@ class Discovery extends ChangeNotifier {
 
   DetailEntry entryFor(MusicItem item) {
     final key = keyFor(item);
-    final entry = _entries.remove(key) ?? DetailEntry(this, key, item);
-    _entries[key] = entry;
-    if (_entries.length > 60) {
-      final evictable = _entries.entries
-          .where((entry) => entry.key != key && entry.value.canEvict)
-          .firstOrNull;
-      if (evictable != null) {
-        _entries.remove(evictable.key);
-        _canonical.releaseUnverifiedKey(evictable.key);
-        evictable.value.dispose();
-      }
-    }
+    final entry = _entries.obtain(key, () => DetailEntry(this, key, item));
     entry.rememberSelection(item);
     return entry;
   }

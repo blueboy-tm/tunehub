@@ -67,30 +67,17 @@ class DetailEntry extends ChangeNotifier {
   }
 
   String get _policy => (discovery.enabled.toList()..sort()).join(',');
-  DetailOptions get _savedOptions {
-    final limits = snapshot?['catalog_limits'] as Map? ?? {};
-    return DetailOptions(
-      trackLimit: limits['tracks'] as int? ?? 100,
-      albumLimit: limits['albums'] as int? ?? 30,
-      expandAlbums: limits['expand_albums'] as int? ?? 5,
-    );
-  }
+  DetailOptions get _savedOptions => CatalogLimits.restore(snapshot);
 
-  DetailOptions _expanded(DetailOptions options) => DetailOptions(
-    trackLimit: (options.trackLimit + 100).clamp(1, 500),
-    albumLimit: (options.albumLimit + 30).clamp(1, 200),
-    expandAlbums: (options.expandAlbums + 5).clamp(0, 100),
+  DetailOptions _expanded(DetailOptions options) => CatalogLimits.expand(options);
+
+  bool get canExpand => CatalogLimits.canExpand(
+    kind: seed.kind,
+    limits: _savedOptions,
+    hasSnapshot: snapshot != null,
+    hasEnabledProviders: discovery.enabled.isNotEmpty,
+    trackCount: () => rows(MusicKind.track).length,
   );
-  bool get canExpand {
-    if (snapshot == null || discovery.enabled.isEmpty) return false;
-    final limits = _savedOptions;
-    if (seed.kind == MusicKind.artist) {
-      return limits.trackLimit < 500 || limits.albumLimit < 200;
-    }
-    return seed.kind == MusicKind.album &&
-        limits.trackLimit < 500 &&
-        rows(MusicKind.track).length >= limits.trackLimit;
-  }
 
   bool get observed => hasListeners;
   bool get canEvict => !hasListeners && _pending == null;

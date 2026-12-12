@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/features/discovery/application/detail_controller.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
@@ -7,42 +9,40 @@ import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
 
-class DetailScreen extends StatefulWidget {
+class DetailScreen extends ConsumerStatefulWidget {
   final Discovery discovery;
   final DetailEntry entry;
   const DetailScreen({super.key, required this.discovery, required this.entry});
 
   @override
-  State<DetailScreen> createState() => _DetailScreenState();
+  ConsumerState<DetailScreen> createState() => _DetailScreenState();
 }
 
-class _DetailScreenState extends State<DetailScreen> {
+class _DetailScreenState extends ConsumerState<DetailScreen> {
   ReleaseType _catalogType = ReleaseType.track;
   Discovery get discovery => widget.discovery;
   DetailEntry get entry => widget.entry;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([entry, discovery]),
-    builder: (context, _) {
-      final item =
-          entry.visibleItem ??
-          MusicItem(kind: entry.seed.kind, name: entry.seed.name);
+  Widget build(BuildContext context) {
+      final view = ref.watch(detailControllerProvider(entry));
+      final controller = ref.read(detailControllerProvider(entry).notifier);
+      final item = view.item;
       final isArtist = item.kind == MusicKind.artist;
       final sections = isArtist
           ? const <MusicKind, List<MusicItem>>{}
-          : {for (final kind in MusicKind.values) kind: entry.rows(kind)};
+          : {for (final kind in MusicKind.values) kind: view.rows(kind)};
       final artistKind = _catalogType == ReleaseType.track
           ? MusicKind.track
           : MusicKind.album;
       final artistRows = isArtist
-          ? entry
+          ? view
                 .rows(artistKind)
                 .where((row) => row.releaseType == _catalogType)
                 .toList()
           : const <MusicItem>[];
       final statuses = {
-        for (final e in (entry.snapshot?['providers'] as Map? ?? {}).entries)
+        for (final e in (view.snapshot?['providers'] as Map? ?? {}).entries)
           if (discovery.enabled.contains(e.key)) e.key: e.value,
       };
       return Scaffold(
@@ -50,9 +50,9 @@ class _DetailScreenState extends State<DetailScreen> {
           title: Text(item.name),
           actions: [
             IconButton(
-              onPressed: entry.loading
+              onPressed: view.loading
                   ? null
-                  : () => entry.load(mode: IdentityResolutionMode.knownOnly),
+                  : controller.refresh,
               icon: const Icon(Icons.refresh),
               tooltip: tr(context, 'Refresh details', 'به‌روزرسانی جزئیات'),
             ),
@@ -81,15 +81,15 @@ class _DetailScreenState extends State<DetailScreen> {
                       children: [
                         SizedBox(
                           height: 4,
-                          child: entry.loading
+                          child: view.loading
                               ? const LinearProgressIndicator()
                               : null,
                         ),
-                        if (entry.cached)
+                        if (view.cached)
                           ListTile(
                             leading: const Icon(Icons.offline_pin_outlined),
                             title: Text(
-                              entry.isStale
+                              view.isStale
                                   ? tr(
                                       context,
                                       'Saved details · needs refresh',
@@ -102,26 +102,23 @@ class _DetailScreenState extends State<DetailScreen> {
                                     ),
                             ),
                           ),
-                        if (entry.error != null)
+                        if (view.error != null)
                           ListTile(
                             leading: const Icon(Icons.info_outline),
-                            title: Text(entry.error!),
+                            title: Text(view.error!),
                             trailing: TextButton(
-                              onPressed: () => entry.load(force: true),
+                              onPressed: controller.retry,
                               child: Text(tr(context, 'Retry', 'تلاش دوباره')),
                             ),
                           ),
-                        for (final provider in entry.retryableProviders)
+                        for (final provider in view.retryableProviders)
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: TextButton.icon(
                               icon: const Icon(Icons.refresh),
-                              onPressed: entry.loading
+                              onPressed: view.loading
                                   ? null
-                                  : () => entry.load(
-                                      force: true,
-                                      target: provider,
-                                    ),
+                                  : () => controller.retry(provider: provider),
                               label: Text(
                                 '${tr(context, 'Retry', 'تلاش دوباره')} · ${providerNames[provider]}',
                               ),
@@ -152,7 +149,7 @@ class _DetailScreenState extends State<DetailScreen> {
                                   ),
                                   if (item.artists.isNotEmpty)
                                     Text(item.artists.join(', ')),
-                                  if (_metadataLine()
+                                  if (_metadataLine(view)
                                       case final String metadata)
                                     Text(metadata),
                                 ],
@@ -169,7 +166,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         _links(context, item.links),
                         if (item.kind == MusicKind.album &&
                             sections[MusicKind.track]!.length <
-                                (entry.snapshot?['tracks'] as List? ?? [])
+                                (view.snapshot?['tracks'] as List? ?? [])
                                     .length)
                           Text(
                             tr(
@@ -266,7 +263,7 @@ class _DetailScreenState extends State<DetailScreen> {
                         ),
                         sliver: _section(context, section.key, section.value),
                       ),
-                  if (entry.alternateTracks.isNotEmpty)
+                  if (view.alternateTracks.isNotEmpty)
                     SliverPadding(
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         20,
@@ -277,7 +274,7 @@ class _DetailScreenState extends State<DetailScreen> {
                       sliver: _section(
                         context,
                         MusicKind.track,
-                        entry.alternateTracks,
+                        view.alternateTracks,
                         title: tr(
                           context,
                           'Other edition tracks',
@@ -293,12 +290,12 @@ class _DetailScreenState extends State<DetailScreen> {
                       32,
                     ),
                     sliver: SliverToBoxAdapter(
-                      child: entry.canExpand
+                      child: view.canExpand
                           ? Align(
                               child: FilledButton.tonal(
-                                onPressed: entry.loading
+                                onPressed: view.loading
                                     ? null
-                                    : () => entry.load(more: true),
+                                    : controller.loadMore,
                                 child: Text(
                                   tr(context, 'Load more', 'نمایش بیشتر'),
                                 ),
@@ -313,8 +310,7 @@ class _DetailScreenState extends State<DetailScreen> {
           ),
         ),
       );
-    },
-  );
+  }
 
   Widget _section(
     BuildContext context,
@@ -361,8 +357,8 @@ class _DetailScreenState extends State<DetailScreen> {
     );
   }
 
-  String? _metadataLine() {
-    final sources = entry.snapshot?['sources'];
+  String? _metadataLine(DetailViewState view) {
+    final sources = view.snapshot?['sources'];
     if (sources is! Map) return null;
     for (final provider in discovery.priority.where(
       discovery.enabled.contains,
