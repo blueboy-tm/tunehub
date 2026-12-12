@@ -1,6 +1,8 @@
 import 'dart:convert';
 import '../../domain/model.dart';
 import '../../domain/matching.dart';
+import '../../domain/video_metadata.dart';
+export '../../domain/video_metadata.dart' show hasVideoMetadata;
 
 /// Public playlist links emitted by YouTube's playlist search, including
 /// user-curated PL lists and release OLAK lists.
@@ -160,7 +162,6 @@ List<Hit> _parseCards(List<dynamic> cards,String channelId,String artist,{requir
 
 bool isExcludedMusicUpload(String raw)=>RegExp(r'\b(live|cover|reaction|interview|teaser|preview|snippet|trailer|behind the scenes|karaoke|tutorial|vlog)\b',caseSensitive:false).hasMatch(raw);
 bool isExplicitMusicUpload(String raw)=>officialLabel.hasMatch(raw)&&!isExcludedMusicUpload(raw);
-bool hasVideoMetadata(Hit h)=>h.title.trim().isNotEmpty&&(h.durationMs??0)>0;
 
 /// Modern public playlist tabs use video lockups. Only immediate playlist
 /// slots whose navigation endpoint names this exact list are eligible.

@@ -13,6 +13,8 @@ import '../../domain/catalog_paging.dart';
 import '../../domain/matching.dart';
 import 'youtube_page.dart';
 import '../network/request_telemetry.dart';
+import '../../common/provider_errors.dart';
+export '../../common/provider_errors.dart' show safeError;
 part 'provider_details.dart';
 
 Json map(dynamic x)=>x is Map?Map<String,dynamic>.from(x):{};
@@ -89,7 +91,6 @@ Future<http.Response> checkedGet(http.Client c,Uri url,{Map<String,String>? head
   final r=await c.get(url,headers:headers??_headers).timeout(const Duration(seconds:12));
   if(r.statusCode!=200)throw _ProviderHttpError(r.statusCode, url.host);return r;
 }
-String safeError(Object e)=>e is StateError?e.message.toString():e is TimeoutException?'timeout':e.runtimeType.toString();
 Future<ProviderResult> sections(Future<List<Hit>> Function(String) search,{List<String> selected=kinds})async{
   final warnings=<String,String>{};final results=await Future.wait(selected.map((k)async{try{return await search(k);}catch(e){warnings[k]=safeError(e);return <Hit>[];}}));
   if(warnings.length==selected.length)throw StateError(warnings.entries.map((e)=>'${e.key}: ${e.value}').join('; '));

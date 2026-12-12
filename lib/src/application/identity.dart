@@ -2,7 +2,7 @@ import 'dart:async';
 import '../domain/model.dart';
 import '../domain/matching.dart';
 import '../infrastructure/network/request_telemetry.dart';
-import '../infrastructure/providers/providers.dart' show safeError;
+import '../common/provider_errors.dart';
 
 /// A fetched page, not merely a search hit. Selected links are user-selected
 /// seeds; corroborated links have cross-page evidence. A shared Y/YM page
