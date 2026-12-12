@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
+import 'package:tunehub_app/features/discovery/application/item_actions_controller.dart';
 
 enum AppPage { settings, storage, recentlyViewed, diagnostics }
 
@@ -25,5 +26,8 @@ void openAppPage(BuildContext context, AppPage page) =>
 void openDetailEntry(BuildContext context, DetailEntry entry) =>
     _navigation(context).openDetail(context, entry);
 
-void showDetail(BuildContext context, Discovery discovery, MusicItem item) =>
-    openDetailEntry(context, discovery.open(item));
+void showDetail(BuildContext context, MusicItem item) {
+  final controller = ProviderScope.containerOf(context, listen: false)
+      .read(itemActionsControllerProvider);
+  openDetailEntry(context, controller.open(item));
+}

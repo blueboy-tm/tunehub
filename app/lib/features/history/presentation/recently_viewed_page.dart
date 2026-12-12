@@ -41,7 +41,7 @@ class RecentlyViewed extends StatelessWidget {
             }
             return ListView(
               children: [
-                for (final row in rows) ItemTile(discovery: discovery, item: row),
+                for (final row in rows) ItemTile(item: row),
               ],
             );
           },

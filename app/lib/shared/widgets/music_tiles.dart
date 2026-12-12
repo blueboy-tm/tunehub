@@ -1,29 +1,32 @@
 import 'package:flutter/material.dart';
 import 'package:tunehub_core/tunehub_core.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
+import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 
-class ProviderStatus extends StatelessWidget {
-  final Discovery discovery;
+class ProviderStatus extends ConsumerWidget {
   final Map statuses;
   const ProviderStatus({
     super.key,
-    required this.discovery,
     required this.statuses,
   });
 
   @override
-  Widget build(BuildContext context) => Wrap(
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selection = ref.watch(providerPolicyControllerProvider);
+    return Wrap(
     spacing: 10,
     runSpacing: 5,
     children: [
-      for (final provider in discovery.priority)
+      for (final provider in selection.priority)
         Builder(
           builder: (context) {
-            final status = !discovery.enabled.contains(provider)
+            final status = !selection.enabled.contains(provider)
                 ? 'disabled'
                 : (statuses[provider] as Map?)?['status'] as String? ??
                       'pending';
@@ -55,33 +58,34 @@ class ProviderStatus extends StatelessWidget {
           },
         ),
     ],
-  );
+    );
+  }
 }
 
-class ItemTile extends StatelessWidget {
-  final Discovery discovery;
+class ItemTile extends ConsumerWidget {
   final MusicItem item;
   final int? position;
   const ItemTile({
     super.key,
-    required this.discovery,
     required this.item,
     this.position,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final selection = ref.watch(providerPolicyControllerProvider);
+    final access = ref.watch(artworkAccessProvider);
     final image = selectArtwork(
       item,
-      discovery.priority,
-      discovery.enabled,
+      selection.priority,
+      selection.enabled,
       artworkSourceTarget(44, MediaQuery.devicePixelRatioOf(context),
           ArtworkContext.thumbnail),
       ArtworkContext.thumbnail,
     ).firstOrNull;
     return ListTile(
       leading: position == null || image != null
-          ? Artwork(discovery: discovery, item: item, size: 44)
+          ? Artwork(access: access, item: item, size: 44)
           : SizedBox(
               width: 32,
               child: Text('$position', textAlign: TextAlign.center),
@@ -98,14 +102,14 @@ class ItemTile extends StatelessWidget {
           if (item.source['credit_role'] == 'featured')
             tr(context, 'Featured artist', 'هنرمند مهمان'),
           if (item.artists.isNotEmpty) item.artists.join(', '),
-          discovery.priority
+          selection.priority
               .where(item.links.containsKey)
               .map((key) => providerNames[key])
               .join(' · '),
         ].where((value) => value.isNotEmpty).join('\n'),
       ),
-      trailing: ItemActions(discovery: discovery, item: item),
-      onTap: () => showDetail(context, discovery, item),
+      trailing: ItemActions( item: item),
+      onTap: () => showDetail(context, item),
     );
   }
 }

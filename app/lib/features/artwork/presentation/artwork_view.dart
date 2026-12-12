@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter/services.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
+import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 
 class Artwork extends StatefulWidget {
   const Artwork({
     super.key,
-    required this.discovery,
+    required this.access,
     required this.item,
     required this.size,
     this.presentation = ArtworkContext.thumbnail,
@@ -15,7 +16,7 @@ class Artwork extends StatefulWidget {
     this.variants,
     this.entry,
   });
-  final Discovery discovery;
+  final ArtworkAccess access;
   final MusicItem item;
   final double size;
   final ArtworkContext presentation;
@@ -45,9 +46,9 @@ class _ArtworkState extends State<Artwork> {
 
   void _measurementsChanged() {
     if (widget.presentation != ArtworkContext.thumbnail ||
-        widget.discovery.artwork.clearing || _refreshScheduled ||
+        widget.access.artwork.clearing || _refreshScheduled ||
         !_observed.entries.any((e) =>
-            widget.discovery.artwork.dimensions(e.key) != e.value)) {
+            widget.access.artwork.dimensions(e.key) != e.value)) {
       return;
     }
     _refreshScheduled = true;
@@ -67,7 +68,7 @@ class _ArtworkState extends State<Artwork> {
   @override
   void didUpdateWidget(Artwork oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.discovery != widget.discovery) {
+    if (oldWidget.access != widget.access) {
       _observeMeasurements(null);
       _failed.clear();
       _displayed = null;
@@ -90,37 +91,37 @@ class _ArtworkState extends State<Artwork> {
     final scale = MediaQuery.devicePixelRatioOf(context);
     final target = artworkSourceTarget(widget.size, scale, widget.presentation);
     final visible = widget.presentation == ArtworkContext.thumbnail
-        ? widget.discovery.projectItem(widget.item)
+        ? widget.access.projectItem(widget.item)
         : widget.item;
     final sources = visible?.source['artwork'] as Map? ?? {};
     final observe = widget.presentation == ArtworkContext.thumbnail &&
-        widget.discovery.enabled.any((provider) =>
+        widget.access.enabled.any((provider) =>
             artworkList(sources[provider]).isNotEmpty);
-    _observeMeasurements(observe ? widget.discovery.artwork.revision : null);
+    _observeMeasurements(observe ? widget.access.artwork.revision : null);
     final all = widget.variants ?? (visible == null ? <Json>[] : selectArtwork(
       visible,
-      widget.discovery.priority,
-      widget.discovery.enabled,
+      widget.access.priority,
+      widget.access.enabled,
       target,
       widget.presentation,
-      measuredDimensions: observe ? widget.discovery.artwork.dimensions : null,
+      measuredDimensions: observe ? widget.access.artwork.dimensions : null,
     ));
     final candidates = all
-        .where((image) => widget.discovery.enabled.contains(image['provider']))
+        .where((image) => widget.access.enabled.contains(image['provider']))
         .toList();
     _observed.clear();
     if (widget.presentation == ArtworkContext.thumbnail) {
       for (final candidate in candidates) {
         final url = candidate['url'] as String;
-        _observed[url] = widget.discovery.artwork.dimensions(url);
+        _observed[url] = widget.access.artwork.dimensions(url);
       }
       // Also observe original files already loaded by another surface. Merely
       // watching their measurements does not schedule an image request.
-      for (final provider in widget.discovery.enabled) {
+      for (final provider in widget.access.enabled) {
         for (final candidate in artworkList(sources[provider])) {
           final url = candidate['url'];
           if (url is String) {
-            _observed[url] = widget.discovery.artwork.dimensions(url);
+            _observed[url] = widget.access.artwork.dimensions(url);
           }
         }
       }
@@ -128,7 +129,7 @@ class _ArtworkState extends State<Artwork> {
     (int, int) bounds(Json? candidate) {
       final url = candidate?['url'];
       final measured = url is String
-          ? widget.discovery.artwork.dimensions(url) : null;
+          ? widget.access.artwork.dimensions(url) : null;
       return artworkDecodeBounds(widget.size, scale, widget.presentation,
           measured == null ? candidate : {
             ...?candidate, 'width': measured.$1, 'height': measured.$2,
@@ -154,12 +155,12 @@ class _ArtworkState extends State<Artwork> {
     Widget fallbackContent() {
       if (previous == null || previous['url'] == url) return fallback;
       return Image(
-        image: widget.discovery.artwork.image(
+        image: widget.access.artwork.image(
           previous['url'] as String,
           previous['provider'] as String,
           bounds(previous).$1,
           height: bounds(previous).$2,
-          enabled: widget.discovery.artworkAllowed,
+          enabled: widget.access.artworkAllowed,
         ),
         fit: widget.presentation == ArtworkContext.gallery
             ? BoxFit.contain
@@ -175,15 +176,15 @@ class _ArtworkState extends State<Artwork> {
             // Flutter retains the old Image error until a frame succeeds.
             // Remount after a failed URL so that error cannot reject the fallback.
             key: ValueKey((
-              (widget.discovery.enabled.toList()..sort()).join(','),
+              (widget.access.enabled.toList()..sort()).join(','),
               _failed.length,
             )),
-            image: widget.discovery.artwork.image(
+            image: widget.access.artwork.image(
               url,
               image!['provider'] as String,
               pixels.$1,
               height: pixels.$2,
-              enabled: widget.discovery.artworkAllowed,
+              enabled: widget.access.artworkAllowed,
             ),
             gaplessPlayback: allowPrevious,
             fit: widget.presentation == ArtworkContext.gallery
@@ -195,7 +196,7 @@ class _ArtworkState extends State<Artwork> {
                 final selection = (url, pixels.$1, pixels.$2);
                 if (_reported != selection) {
                   _reported = selection;
-                  widget.discovery.record('artwork_selected', {
+                  widget.access.record('artwork_selected', {
                     'url': url,
                     'provider': image['provider'],
                     'role': image['role'],
@@ -205,11 +206,11 @@ class _ArtworkState extends State<Artwork> {
                     'decode_height': pixels.$2,
                     'metadata_width': image['width'],
                     'metadata_height': image['height'],
-                    'decoded_source': widget.discovery.artwork
+                    'decoded_source': widget.access.artwork
                         .dimensions(url)
                         ?.toString(),
-                    'source_width': widget.discovery.artwork.dimensions(url)?.$1,
-                    'source_height': widget.discovery.artwork.dimensions(url)?.$2,
+                    'source_width': widget.access.artwork.dimensions(url)?.$1,
+                    'source_height': widget.access.artwork.dimensions(url)?.$2,
                     'reason': 'highest ranked available role and resolution',
                   });
                 }
@@ -220,10 +221,10 @@ class _ArtworkState extends State<Artwork> {
             errorBuilder: (_, _, _) {
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted &&
-                    widget.discovery.artworkAllowed(image['provider'] as String) &&
-                    !widget.discovery.artwork.clearing &&
+                    widget.access.artworkAllowed(image['provider'] as String) &&
+                    !widget.access.artwork.clearing &&
                     _failed.add(url)) {
-                  widget.discovery.artwork
+                  widget.access.artwork
                       .reject(url, image['provider'] as String)
                       .ignore();
                   setState(() {});
@@ -241,7 +242,7 @@ class _ArtworkState extends State<Artwork> {
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute<void>(
               builder: (_) => _ArtworkGallery(
-                discovery: widget.discovery,
+                access: widget.access,
                 item: widget.item,
                 entry: widget.entry,
               ),
@@ -262,12 +263,12 @@ class _ArtworkState extends State<Artwork> {
 
 class _ArtworkGallery extends StatefulWidget {
   const _ArtworkGallery({
-    required this.discovery,
+    required this.access,
     required this.item,
     this.entry,
   });
   final DetailEntry? entry;
-  final Discovery discovery;
+  final ArtworkAccess access;
   final MusicItem item;
 
   @override
@@ -294,25 +295,25 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([
-      widget.discovery,
+      widget.access,
       widget.entry,
-      widget.discovery.artwork.revision,
+      widget.access.artwork.revision,
     ]),
     builder: (context, _) {
       final visible = widget.entry == null
-          ? widget.discovery.projectItem(widget.item)
+          ? widget.access.projectItem(widget.item)
           : widget.entry!.visibleItem;
       final groups = <String, List<Json>>{};
       if (visible != null) {
         for (final image in selectArtwork(
           visible,
-          widget.discovery.priority,
-          widget.discovery.enabled,
+          widget.access.priority,
+          widget.access.enabled,
           2048,
           ArtworkContext.gallery,
         )) {
           final family = artworkFamily(image);
-          final hash = widget.discovery.artwork.fingerprint(
+          final hash = widget.access.artwork.fingerprint(
             image['url'] as String,
           );
           final equal = hash == null
@@ -321,7 +322,7 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
                     .where(
                       (entry) => entry.value.any(
                         (variant) =>
-                            widget.discovery.artwork.fingerprint(
+                            widget.access.artwork.fingerprint(
                               variant['url'] as String,
                             ) ==
                             hash,
@@ -372,7 +373,7 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
                               child: Center(
                                 child: Artwork(
                                   key: ValueKey(groups.keys.elementAt(index)),
-                                  discovery: widget.discovery,
+                                  access: widget.access,
                                   item: visible!,
                                   size: 64,
                                   presentation: ArtworkContext.gallery,

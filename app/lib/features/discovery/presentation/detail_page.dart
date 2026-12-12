@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/discovery/application/detail_controller.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -56,7 +57,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               icon: const Icon(Icons.refresh),
               tooltip: tr(context, 'Refresh details', 'به‌روزرسانی جزئیات'),
             ),
-            ItemActions(discovery: discovery, item: item, entry: entry),
+            ItemActions(item: item, entry: entry),
           ],
         ),
         body: SafeArea(
@@ -129,7 +130,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                           crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
                             Artwork(
-                              discovery: discovery,
+                              access: ref.watch(artworkAccessProvider),
                               item: item,
                               size: 86,
                               presentation: ArtworkContext.detail,
@@ -159,7 +160,6 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         ),
                         const SizedBox(height: 18),
                         ProviderStatus(
-                          discovery: discovery,
                           statuses: statuses,
                         ),
                         const SizedBox(height: 12),
@@ -348,7 +348,6 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                 )
               : ItemTile(
                   key: keys[index - heading],
-                  discovery: discovery,
                   item: rows[index - heading],
                   position: orderedTracks ? index : null,
                 ),

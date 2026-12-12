@@ -188,7 +188,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                         const SizedBox(height: 8),
                         ProviderStatus(
-                          discovery: d,
                           statuses: view.snapshot?.providers ?? {},
                         ),
                         const SizedBox(height: 8),
