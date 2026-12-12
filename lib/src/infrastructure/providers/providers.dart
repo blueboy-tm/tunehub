@@ -20,6 +20,37 @@ part 'provider_details.dart';
 Json map(dynamic x)=>x is Map?Map<String,dynamic>.from(x):{};
 List<dynamic> list(dynamic x)=>x is List?x:[];
 String str(dynamic x)=>x is String?x:x is num?x.toString():'';
+
+final _videoIdPattern = RegExp(r'^[\w-]{11}$');
+
+/// The SDK's watch row can declare a song/video switcher target. Keep the
+/// declaration scoped to that exact row and separate from resource identity.
+Json? parseYtMusicWatchCounterpart(String videoId, Json track) {
+  if (!_videoIdPattern.hasMatch(videoId) || track['videoId'] != videoId) return null;
+  final counterpart = map(track['counterpart']);
+  final target = counterpart['videoId'];
+  if (target is! String || !_videoIdPattern.hasMatch(target) || target == videoId) {
+    return null;
+  }
+  String? mediaKind(Object? type) => switch (type) {
+    'MUSIC_VIDEO_TYPE_ATV' => 'audio',
+    'MUSIC_VIDEO_TYPE_OMV' || 'MUSIC_VIDEO_TYPE_UGC' => 'video',
+    _ => null,
+  };
+  final sourceKind = mediaKind(track['videoType']);
+  final targetKind = mediaKind(counterpart['videoType']);
+  if (sourceKind != null && sourceKind == targetKind) return null;
+  return {
+    'provider': 'YM',
+    'source_id': videoId,
+    'id': target,
+    'relationship': 'audio_video_counterpart',
+    'provenance': 'exact_watch_track',
+    if (counterpart['videoType'] case final String type when type.isNotEmpty)
+      'video_type': type,
+  };
+}
+
 String firstText(Iterable<dynamic> values)=>values.map(str).firstWhere((x)=>x.isNotEmpty,orElse:()=> '');
 int? positive(dynamic x)=>x is num&&x>0?x.round():null;
 int? millis(dynamic x){if(x is Duration)return x.inMilliseconds;if(x is num)return x>0?(x*1000).round():null;if(x is! String)return null;

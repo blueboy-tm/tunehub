@@ -153,9 +153,13 @@ Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,
     final data=map(await c.getSong(id));final v=map(data['videoDetails']);final rawTitle=str(v['title']);if(str(v['videoId'])!=id||rawTitle.isEmpty)throw StateError('YM song metadata unavailable');
     var names = <String>[];
     var title = rawTitle;
+    var videoType = '';
+    Json? counterpart;
     int? duration=millis(v['lengthSeconds']);
     try{final watch=map(await c.getWatchPlaylist(videoId:id,limit:1));
       for(final raw in list(watch['tracks']).map(map).where((r)=>str(r['videoId'])==id).take(1)){
+        videoType = str(raw['videoType']);
+        counterpart = parseYtMusicWatchCounterpart(id, raw);
         final a=musicNames(raw['artists']);if(a.isNotEmpty)names=a;
         final trackTitle=str(raw['title']);if(trackTitle.isNotEmpty)title=trackTitle;
         duration=millis(raw['duration_seconds']??raw['duration'])??duration;
@@ -165,9 +169,12 @@ Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,
     }catch(e){warnings['watch_metadata']=safeError(e);}
     return SourceDetail(Hit(kind:'tracks',platform:'YM',id:id,url:url,
         title:cleanTrackTitle(title,names),rawTitle:rawTitle,artists:names,
-        durationMs:duration,youtubeId:id,channelId:str(v['channelId']),
+        durationMs:duration,youtubeId:id,channelId:str(v['channelId']),videoType:videoType,
         profileName:str(v['author']),artwork:googleArtworkVariants(_artwork([v['thumbnail']]))),
-        children:children,metadata:_safeMeta(v,['thumbnail','lengthSeconds','viewCount','shortDescription']),warnings:warnings);
+        children:children,metadata:{
+          ..._safeMeta(v,['thumbnail','lengthSeconds','viewCount','shortDescription']),
+          if (counterpart != null) 'watch_counterpart':counterpart,
+        },warnings:warnings);
   }finally{c.close();}
 }
 Hit _ytVideo(yt.Video v,int rank,{List<String>? names,bool tentative=true}){

@@ -60,6 +60,8 @@ Json recordingFields(Json page) {
       ],
     if (page['trackNumber'] != null) 'track_number': page['trackNumber'],
     if (page['discNumber'] != null) 'disc_number': page['discNumber'],
+    if (page['watch_counterpart'] case final Map counterpart)
+      'watch_counterpart': counterpart,
     if (page['trackCount'] ?? page['totalTracks'] case final Object count)
       'track_count': count,
   };

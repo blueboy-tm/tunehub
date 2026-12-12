@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:test/test.dart';
 import 'package:tunehub_core/src/domain/matching.dart' show cleanTrackTitle;
+import 'package:tunehub_core/src/infrastructure/providers/providers.dart'
+    show parseYtMusicWatchCounterpart;
 import 'package:tunehub_core/tunehub_core.dart';
 
 import 'identity_catalog_test.dart' show PageMock, selected;
@@ -69,6 +71,292 @@ class ControlledPageMock extends PageMock {
 }
 
 void main() {
+  test('watch counterpart is an observation about a distinct native video', () {
+    const audio = 'abcdefghijk';
+    const video = 'lmnopqrstuv';
+    final track = {
+      'videoId': audio,
+      'videoType': 'MUSIC_VIDEO_TYPE_ATV',
+      'counterpart': {
+        'videoId': video,
+        'videoType': 'MUSIC_VIDEO_TYPE_OMV',
+        'thumbnail': 'unneeded',
+      },
+    };
+    expect(parseYtMusicWatchCounterpart(audio, track), {
+      'provider': 'YM',
+      'source_id': audio,
+      'id': video,
+      'relationship': 'audio_video_counterpart',
+      'provenance': 'exact_watch_track',
+      'video_type': 'MUSIC_VIDEO_TYPE_OMV',
+    });
+    expect(parseYtMusicWatchCounterpart(video, track), isNull);
+    expect(
+      parseYtMusicWatchCounterpart(audio, {
+        'videoId': audio,
+        'counterpart': {'videoId': video},
+      })?['id'],
+      video,
+    );
+    for (final malformed in [
+      null,
+      ['wrong shape'],
+      {'videoId': 'invalid'},
+      {'videoId': audio},
+      {'videoId': video, 'videoType': 'MUSIC_VIDEO_TYPE_ATV'},
+    ]) {
+      expect(
+        parseYtMusicWatchCounterpart(audio, {
+          ...track,
+          'counterpart': malformed,
+        }),
+        isNull,
+      );
+    }
+  });
+
+  test(
+    'asymmetric release evidence and an explicit counterpart stay unverified',
+    () async {
+      final spotify = recording('Spotify', 'studio');
+      final audio = recording('YM', 'abcdefghijk');
+      final video = recording('YM', 'lmnopqrstuv', duration: 212000);
+      final release = Hit(
+        kind: 'albums',
+        platform: 'YM',
+        id: 'MPREb_fixture',
+        title: audio.title,
+        url: 'https://music.youtube.com/browse/MPREb_fixture',
+        rawReleaseType: 'Single',
+        year: '2025',
+        releaseTracks: [video],
+      );
+      final declaration = parseYtMusicWatchCounterpart(audio.id, {
+        'videoId': audio.id,
+        'videoType': 'MUSIC_VIDEO_TYPE_ATV',
+        'counterpart': {
+          'videoId': video.id,
+          'videoType': 'MUSIC_VIDEO_TYPE_OMV',
+        },
+      });
+      final card = Hit.fromJson({
+        ...video.toJson(),
+        'video_type': 'MUSIC_VIDEO_TYPE_OMV',
+      });
+      final ym = PageMock(
+        'YM',
+        {
+          audio.url: SourceDetail(
+            audio,
+            children: [release],
+            metadata: {'watch_counterpart': declaration},
+          ),
+          video.url: SourceDetail(video),
+        },
+        candidates: [card, audio],
+      );
+      final y = PageMock('Y', {});
+      final result = await IdentityResolver([
+        ym,
+        y,
+        provider(spotify),
+      ]).resolve(selected(spotify));
+      expect(result.links, {'Spotify': spotify.url});
+      expect(result.pages.map((page) => page.root), [spotify]);
+      expect(result.item.source.containsKey('possible_sources'), false);
+      expect(result.possibleSources.map((candidate) => candidate.track.id), [
+        audio.id,
+        video.id,
+      ]);
+      final sources = result.toJson()['possible_sources'] as List;
+      expect(sources.first['watch_counterpart'], declaration);
+      expect(sources.first['release_pointers'].single['id'], release.id);
+      expect(sources.first['observed_release_tracklists'], [
+        {
+          'release_id': release.id,
+          'track_ids': [video.id],
+        },
+      ]);
+      expect(sources.last['release_pointers'], isEmpty);
+      expect(sources.last['search_video_type'], 'MUSIC_VIDEO_TYPE_OMV');
+      expect(
+        sources.map((source) => source['provenance']),
+        everyElement('direct_page'),
+      );
+      expect(
+        sources.map((source) => source['reason']),
+        everyElement('multiple_proven_candidates'),
+      );
+      expect(
+        result.providers['YM']!['edition_resolution']['status'],
+        'insufficient_edition_evidence',
+      );
+      expect(result.providers['Y']!['exact_youtube_lookup'], {
+        'status': 'not_scheduled',
+        'reason': 'ambiguous_ym',
+      });
+      expect(ym.fetched, [video.url, audio.url]);
+      expect(y.fetched, isEmpty);
+    },
+  );
+
+  test('competing release editions remain separate possible sources', () async {
+    final music = recording('YM', 'abcdefghijk');
+    final youtube = recording('Y', music.id);
+    final original = recording('Spotify', 'edition-a');
+    final reissue = recording('Spotify', 'edition-b');
+    Hit release(Hit track, String year) => Hit(
+      kind: 'albums',
+      platform: track.platform,
+      id: 'single-${track.id}',
+      title: track.title,
+      url: 'https://example.test/single-${track.id}',
+      rawReleaseType: 'Single',
+      year: year,
+    );
+    final spotify = PageMock(
+      'Spotify',
+      {
+        original.url: SourceDetail(
+          original,
+          children: [release(original, '2016')],
+        ),
+        reissue.url: SourceDetail(
+          reissue,
+          children: [release(reissue, '2025')],
+        ),
+      },
+      candidates: [reissue, original],
+    );
+    final result = await IdentityResolver([
+      spotify,
+      provider(youtube),
+      provider(music),
+    ]).resolve(selected(music));
+    expect(result.links, {'YM': music.url, 'Y': youtube.url});
+    expect(result.possibleSources.map((source) => source.track.id), [
+      original.id,
+      reissue.id,
+    ]);
+    expect(
+      result.possibleSources.map(
+        (source) => source.toJson()['release_pointers'].single['year'],
+      ),
+      ['2016', '2025'],
+    );
+    expect(
+      result.possibleSources.map(
+        (source) => source.toJson()['observed_release_tracklists'],
+      ),
+      everyElement(isEmpty),
+    );
+  });
+
+  test(
+    'ambiguity excludes recordings that fail ISRC or duration checks',
+    () async {
+      final seed = recording('Spotify', 'studio', isrc: 'AAA001234567');
+      final first = recording('YM', 'abcdefghijk');
+      final second = recording('YM', 'lmnopqrstuv', duration: 213500);
+      for (final rejected in [
+        recording('YM', '12345678901', isrc: 'AAA001234568'),
+        recording('YM', '12345678901', duration: 213501),
+      ]) {
+        final offered = [rejected, second, first];
+        final ym = PageMock('YM', {
+          for (final track in offered) track.url: SourceDetail(track),
+        }, candidates: offered);
+        final result = await IdentityResolver([
+          ym,
+          provider(seed),
+        ]).resolve(selected(seed));
+        expect(result.links, {'Spotify': seed.url});
+        expect(result.possibleSources.map((source) => source.track.id), [
+          first.id,
+          second.id,
+        ]);
+        expect(ym.fetched, offered.map((track) => track.url));
+      }
+    },
+  );
+
+  test(
+    'exact Y lookup reuses an attempted URL and honors the provider gate',
+    () async {
+      final spotify = recording('Spotify', 'studio');
+      final music = recording('YM', 'abcdefghijk');
+      final card = recording('Y', music.id);
+      final direct = card.copyWith(artists: ['Publisher']);
+      final youtube = provider(direct, cards: [card]);
+      final resolver = IdentityResolver([
+        youtube,
+        provider(spotify),
+        provider(music),
+      ]);
+      final result = await resolver.resolve(selected(spotify));
+      expect(result.links, {
+        'YM': music.url,
+        'Y': direct.url,
+        'Spotify': spotify.url,
+      });
+      expect(result.providers['Y']!['exact_youtube_lookup'], {
+        'status': 'not_scheduled',
+        'reason': 'url_already_attempted',
+        'url': direct.url,
+      });
+      expect(youtube.fetched, [direct.url]);
+      final skipped = await resolver.resolve(
+        selected(spotify),
+        skipIdentitySearchFor: {'Y'},
+      );
+      expect(skipped.links, {'YM': music.url, 'Spotify': spotify.url});
+      expect(
+        skipped.providers['Y']!['exact_youtube_lookup']['reason'],
+        'provider_skipped',
+      );
+      expect(youtube.fetched, [direct.url]);
+      expect(youtube.queries, [MusicKind.track]);
+    },
+  );
+
+  test(
+    'search outcomes distinguish empty results, filtering and failed validation',
+    () async {
+      final music = recording('YM', 'abcdefghijk');
+      final spotify = recording('Spotify', 'studio');
+      final sc = recording('SC', 'different', title: 'Other title');
+      final y = PageMock('Y', {});
+      final wrong = spotify.copyWith(id: 'wrong-id');
+      final sp = PageMock(
+        'Spotify',
+        {spotify.url: SourceDetail(wrong)},
+        candidates: [spotify],
+      );
+      final result = await IdentityResolver([
+        provider(music),
+        y,
+        sp,
+        provider(sc),
+      ]).resolve(selected(music));
+      expect(
+        result.providers['Y']!['exact_youtube_lookup']['status'],
+        'failed',
+      );
+      String outcome(String provider) =>
+          result.providers[provider]!['identity_queries'].single['outcome']
+              as String;
+      expect(outcome('Y'), 'no_results');
+      expect(outcome('SC'), 'no_eligible_candidates');
+      expect(outcome('Spotify'), 'eligible_candidates');
+      expect(
+        result.unresolved['Spotify']!.single['reason'],
+        'page_identity_metadata_mismatch',
+      );
+      expect(result.possibleSources, isEmpty);
+    },
+  );
+
   test(
     'title cleanup handles visualizer markers and an already credited collaboration',
     () {
@@ -499,10 +787,11 @@ void main() {
 
   test('cancellation during discovery prevents a final track result', () async {
     final youtube = recording('Y', 'abcdefghijk', artists: ['Publisher']);
+    final y = provider(youtube);
     final music = ControlledPageMock(recording('YM', youtube.id));
     final token = CancellationToken();
     final progress = <ResolvedIdentity>[];
-    final pending = IdentityResolver([music, provider(youtube)]).resolve(
+    final pending = IdentityResolver([music, y]).resolve(
       _selectedWithCredits(youtube),
       cancellation: token,
       onProgress: progress.add,
@@ -515,6 +804,9 @@ void main() {
     expect(progress.map((entry) => entry.links), [
       {'Y': youtube.url},
     ]);
+    expect(progress.single.possibleSources, isEmpty);
+    expect(y.fetched, [youtube.url]);
+    expect(y.queries, isEmpty);
     expect(music.queries, [MusicKind.track]);
     expect(music.fetched, hasLength(1));
   });

@@ -19,15 +19,80 @@ class ResolvedPage {
   bool get hasCatalog=>sample.children.any((h)=>h.kind!='artists');
   Json toJson()=>{'platform':root.platform,'id':root.id,'url':root.url,'name':root.title,'evidence':evidence,'shared_works':sharedWorks,'sample_items':sample.children.length,'direct_catalog':hasCatalog,'page_fetched':!sampleReused,if(sampleReused)'sample_reused':true,'warnings':sample.warnings};
 }
+
+/// A directly fetched, compatible track withheld because its edition is tied.
+/// The sample is offered for inspection outside the verified identity pages.
+class PossibleTrackSource {
+  final SourceDetail sample;
+  final String? searchVideoType;
+
+  const PossibleTrackSource._(this.sample, this.searchVideoType);
+
+  Hit get track => sample.root;
+  String get reason => 'multiple_proven_candidates';
+
+  Json toJson() {
+    final releases = sample.children.where((hit) =>
+        hit.kind == 'albums' && hit.platform == track.platform);
+    return {
+      'provider': track.platform,
+      'id': track.id,
+      'url': track.url,
+      'title': track.title,
+      'raw_title': track.rawTitle,
+      'artists': track.artists,
+      'duration_ms': track.durationMs,
+      if (track.isrc.isNotEmpty) 'isrc': track.isrc,
+      if (track.releaseDate.isNotEmpty) 'release_date': track.releaseDate,
+      if (track.year.isNotEmpty) 'year': track.year,
+      'provenance': 'direct_page',
+      'reason': reason,
+      if (track.videoType.isNotEmpty) 'video_type': track.videoType,
+      if (searchVideoType != null) 'search_video_type': searchVideoType,
+      if (sample.metadata['watch_counterpart'] case final Map counterpart)
+        'watch_counterpart': counterpart,
+      if (sample.metadata['music'] case final List music)
+        'structured_music': [
+          for (final row in music.whereType<Map>())
+            {for (final key in ['song', 'artist', 'album']) key: row[key]},
+        ],
+      'release_pointers': [
+        for (final release in releases)
+          {
+            'id': release.id,
+            'url': release.url,
+            'title': release.title,
+            'type': release.releaseType.name,
+            if (release.releaseDate.isNotEmpty) 'date': release.releaseDate,
+            if (release.year.isNotEmpty) 'year': release.year,
+          },
+      ],
+      'observed_release_tracklists': [
+        for (final release in releases)
+          if (release.releaseTracks.isNotEmpty)
+            {
+              'release_id': release.id,
+              'track_ids': [
+                for (final slot in release.releaseTracks)
+                  if (slot.kind == 'tracks' && slot.platform == release.platform)
+                    slot.id,
+              ],
+            },
+      ],
+    };
+  }
+}
+
 class ResolvedIdentity {
   final MusicItem selected;
   final List<ResolvedPage> pages;
   final Map<String,Json> providers;
   final Map<String,List<Json>> unresolved;
+  final List<PossibleTrackSource> possibleSources;
   final int elapsedMs;
   final bool cacheHit;
   final int? cacheAgeMs;
-  ResolvedIdentity(this.selected,List<ResolvedPage> pages,Map<String,Json> providers,Map<String,List<Json>> unresolved,this.elapsedMs,{this.cacheHit=false,this.cacheAgeMs}):pages=List.unmodifiable(pages),providers=Map.unmodifiable(providers),unresolved=Map.unmodifiable(unresolved);
+  ResolvedIdentity(this.selected,List<ResolvedPage> pages,Map<String,Json> providers,Map<String,List<Json>> unresolved,this.elapsedMs,{this.cacheHit=false,this.cacheAgeMs,List<PossibleTrackSource> possibleSources=const []}):pages=List.unmodifiable(pages),providers=Map.unmodifiable(providers),unresolved=Map.unmodifiable(unresolved),possibleSources=List.unmodifiable(possibleSources);
   /// Selected URLs whose fetched pages contradict this entity. A timeout or
   /// an inconclusive comparison leaves any earlier evidence intact.
   Set<String> get contradictedUrls => {
@@ -43,7 +108,7 @@ class ResolvedIdentity {
   /// Prefer direct, corroborated channel pages over shared Topic aliases.
   Map<String,String> get links=>{for(final p in pages.reversed)p.root.platform:p.root.url};
   MusicItem get item=>MusicItem(kind:selected.kind,name:selected.name,artists:selected.artists,links:links,matchStatus:selected.matchStatus,source:{...selected.source,'selected_links':selected.links,'identity_pages':pages.map((p)=>{...p.toJson(),if(cacheHit)...{'cached_reference':true,'page_fetched':false}}).toList()});
-  Json toJson()=>{'stage':'identity','elapsed_ms':elapsedMs,'cache_hit':cacheHit,if(cacheAgeMs!=null)'cache_age_ms':cacheAgeMs,'item':item.toJson(),'pages':pages.map((p)=>{...p.toJson(),if(cacheHit)...{'cached_reference':true,'page_fetched':false}}).toList(),'providers':providers,'unresolved':unresolved};
+  Json toJson()=>{'stage':'identity','elapsed_ms':elapsedMs,'cache_hit':cacheHit,if(cacheAgeMs!=null)'cache_age_ms':cacheAgeMs,'item':item.toJson(),'pages':pages.map((p)=>{...p.toJson(),if(cacheHit)...{'cached_reference':true,'page_fetched':false}}).toList(),'providers':providers,'unresolved':unresolved,if(possibleSources.isNotEmpty)'possible_sources':possibleSources.map((source)=>source.toJson()).toList()};
 }
 
 bool _name(String a,String b)=>norm(a).isNotEmpty&&(norm(a)==norm(b)||scriptCandidate(a,b));
@@ -323,6 +388,9 @@ class IdentityResolver {
     final reused = <SourceDetail>{};
     final trackSamples = <SourceDetail>[];
     final directTrackCounterparts = <SourceDetail>[];
+    final searchVideoTypes = <(String, String, String), String>{};
+    final possibleSources = <PossibleTrackSource>[];
+    Json? exactTrackLookup;
     void reject(String p,String url,String reason,{String? name}){(unresolved[p]??=[]).add({'url':url,'reason':reason,if(name!=null)'name':name});}
     Future<SourceDetail?> read(DetailProvider p,String url,{String? provenOwnerId,String? exactVideoId,String? trackCandidateId})async{
       if(!(queried[p.platform]??=<String>{}).add(url))return null;
@@ -500,7 +568,15 @@ class IdentityResolver {
     // the same is true of a shared video ID. Artist aliases do NOT block
     // independent discovery of the official channel.
     Future<void> addSharedYouTubePage(Hit root) async {
-      if (!resolveMissing || skipIdentitySearchFor.contains('Y') || pages.any((page) => page.root.platform == 'Y')) return;
+      final isTrack = item.kind == MusicKind.track;
+      final skip = !resolveMissing ? 'missing_resolution_disabled'
+          : skipIdentitySearchFor.contains('Y') ? 'provider_skipped'
+          : pages.any((page) => page.root.platform == 'Y') ? 'youtube_already_resolved'
+          : null;
+      if (skip != null) {
+        if (isTrack) exactTrackLookup = {'status':'not_scheduled','reason':skip};
+        return;
+      }
       final id = root.youtubeId;
       final path = switch (item.kind) {
         MusicKind.artist when RegExp(r'^UC[\w-]{22}$').hasMatch(id) => 'channel/$id',
@@ -510,12 +586,29 @@ class IdentityResolver {
         _ => null,
       };
       final youtube = active.where((provider) => provider.platform == 'Y').firstOrNull;
-      if (youtube == null || path == null) return;
-      final detail = await read(youtube, 'https://www.youtube.com/$path',
-          exactVideoId: item.kind == MusicKind.track ? id : null);
+      if (youtube == null || path == null) {
+        if (isTrack) exactTrackLookup = {'status':'not_scheduled',
+          'reason':youtube == null ? 'provider_disabled' : 'invalid_native_video_id'};
+        return;
+      }
+      final url = 'https://www.youtube.com/$path';
+      if (isTrack && queried['Y']?.contains(url) == true) {
+        exactTrackLookup = {'status':'not_scheduled','reason':'url_already_attempted','url':url};
+        return;
+      }
+      final detail = await read(youtube, url, exactVideoId: isTrack ? id : null);
+      if (isTrack) {
+        final attempt = attempts['Y']?.lastOrNull;
+        exactTrackLookup = {
+          'url': url,
+          'status': detail == null ? 'failed' : 'fetched',
+          if (detail == null) 'reason': attempt?['reason'] ?? 'page_unavailable',
+        };
+      }
       if (detail != null && sameResource(root, detail.root)) {
-        if (item.kind == MusicKind.track) directTrackCounterparts.add(detail);
+        if (isTrack) directTrackCounterparts.add(detail);
         if (pages.any((page) => conflictingRecordingCodes(page.root, detail.root))) {
+          if (isTrack) exactTrackLookup = {'status':'failed','reason':'conflicting_isrc','url':url};
           reject('Y', detail.root.url, 'conflicting_isrc', name: detail.root.title);
           return;
         }
@@ -607,8 +700,17 @@ class IdentityResolver {
       final searchReports=<Json>[...?previousQueries];
       void addSearch(String text,ProviderResult? result,String? error,int ms,Map<String, int> metrics){
         final eligible=result?.hits.where((h)=>h.platform==p.platform&&_validRoot(item,h)).toList()??<Hit>[];
-        searchReports.add({'query':text,'hits':result?.hits.length??0,'eligible_hits':eligible.length,'elapsed_ms':ms,...metrics,if(error!=null)'error':error,if(result!=null)'warnings':result.warnings});
-        for(final h in eligible){candidates.putIfAbsent(h.id,()=>h.url);}
+        final hits = result?.hits.length ?? 0;
+        searchReports.add({'query':text,'hits':hits,'eligible_hits':eligible.length,'elapsed_ms':ms,...metrics,if(error!=null)'error':error,if(result!=null)'warnings':result.warnings,
+          if (item.kind == MusicKind.track) 'outcome': error != null ? 'search_error'
+              : hits == 0 ? 'no_results' : eligible.isEmpty ? 'no_eligible_candidates' : 'eligible_candidates',
+        });
+        for(final h in eligible){
+          candidates.putIfAbsent(h.id,()=>h.url);
+          if (item.kind == MusicKind.track && h.videoType.isNotEmpty) {
+            searchVideoTypes.putIfAbsent((h.platform, h.id, h.url), () => h.videoType);
+          }
+        }
       }
       if (!known) {
         addSearch(query,searchResult,searchError,searchMs,searchMetrics);
@@ -805,6 +907,7 @@ class IdentityResolver {
         }
       }
       final evaluated = {...fetched, ...trackSamples, ...directTrackCounterparts};
+      final finalEvidence = [...proofRoots, ...pages];
       for (final sample in evaluated) {
         final root = sample.root;
         final entries = unresolved[root.platform];
@@ -815,6 +918,38 @@ class IdentityResolver {
             conflictingRecordingCodes(page.root, root)) ? 'conflicting_isrc' : null);
         reject(root.platform, root.url, reason ??
             (fixed.isEmpty && preferredUnavailable ? 'missing_seed' : 'insufficient_page_evidence'), name: root.title);
+        if (reason == 'multiple_proven_candidates' &&
+            !reused.contains(sample) &&
+            !pages.any((page) => page.root.platform == root.platform) &&
+            !finalEvidence.any((page) => conflictingRecordingCodes(page.root, root)) &&
+            finalEvidence.any((page) => page.root.platform != root.platform &&
+                (sameResource(page.root, root) || _trackMetadata(page.root, root)))) {
+          possibleSources.add(PossibleTrackSource._(
+            sample, searchVideoTypes[(root.platform, root.id, root.url)],
+          ));
+        }
+      }
+      possibleSources.sort((a, b) {
+        final provider = a.track.platform.compareTo(b.track.platform);
+        return provider != 0 ? provider : a.track.id.compareTo(b.track.id);
+      });
+      final editionCounts = <String, int>{};
+      for (final source in possibleSources) {
+        editionCounts.update(source.track.platform, (count) => count + 1, ifAbsent: () => 1);
+      }
+      for (final entry in editionCounts.entries) {
+        (reports[entry.key] ??= {})['edition_resolution'] = {
+          'status':'insufficient_edition_evidence','possible_sources':entry.value,
+        };
+      }
+      if (active.any((provider) => provider.platform == 'Y')) {
+        (reports['Y'] ??= {})['exact_youtube_lookup'] = exactTrackLookup ?? {
+          'status':'not_scheduled',
+          'reason': !resolveMissing ? 'missing_resolution_disabled'
+              : skipIdentitySearchFor.contains('Y') ? 'provider_skipped'
+              : editionCounts.containsKey('YM') ? 'ambiguous_ym'
+              : 'no_accepted_ym_at_scheduling',
+        };
       }
     }
     // The initial providers run concurrently. A separate YouTube channel can
@@ -848,6 +983,7 @@ class IdentityResolver {
     int rank(ResolvedPage p)=>p.evidence=='shared_channel_videos'&&p.hasCatalog?0:p.evidence=='shared_youtube_resource'?2:1;
     pages.sort((a,b){final c=platforms.indexOf(a.root.platform).compareTo(platforms.indexOf(b.root.platform));return c!=0?c:rank(a).compareTo(rank(b));});
     for(final p in providers){final matched=pages.where((x)=>x.root.platform==p.platform).toList();reports[p.platform]={...?reports[p.platform],'status':p is! DetailProvider?'unsupported':matched.isNotEmpty?(matched.any((x)=>x.evidence!='shared_youtube_resource')?'resolved':'shared_resource'):unresolved.containsKey(p.platform)?'unresolved':!resolveMissing?'not_requested':anchors.isEmpty?'no_anchor':reports[p.platform]?['search_error']!=null?'error':'not_found','pages':matched.length,'attempts':attempts[p.platform]??[]};}
-    return ResolvedIdentity(item,pages,reports,unresolved,watch.elapsedMilliseconds);
+    return ResolvedIdentity(item,pages,reports,unresolved,watch.elapsedMilliseconds,
+        possibleSources: possibleSources);
   }
 }
