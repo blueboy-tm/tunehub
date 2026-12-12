@@ -1,0 +1,54 @@
+{
+  "visuals": {
+    "avatarImage": {
+      "sources": [
+        {
+          "height": 640,
+          "url": "https://i.scdn.co/image/ab6761610000e5ebae05213e52565bfd7e7489b3",
+          "width": 640
+        },
+        {
+          "height": 160,
+          "url": "https://i.scdn.co/image/ab6761610000f178ae05213e52565bfd7e7489b3",
+          "width": 160
+        },
+        {
+          "height": 320,
+          "url": "https://i.scdn.co/image/ab67616100005174ae05213e52565bfd7e7489b3",
+          "width": 320
+        }
+      ]
+    },
+    "gallery": {
+      "items": [
+        {
+          "sources": [
+            {
+              "height": 640,
+              "url": "https://i.scdn.co/image/6a94a5aa40e0b7d6d64378bab3efe06151d1a933",
+              "width": 640
+            }
+          ]
+        },
+        {
+          "sources": [
+            {
+              "height": 640,
+              "url": "https://i.scdn.co/image/a0bb2e1b44ac2602dba039279e6fe6490f255c85",
+              "width": 640
+            }
+          ]
+        },
+        {
+          "sources": [
+            {
+              "height": 640,
+              "url": "https://i.scdn.co/image/ecc8eaf43dd199f9a82f48204aad89cf6adba9db",
+              "width": 640
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

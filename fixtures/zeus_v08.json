@@ -1,0 +1,120 @@
+[
+  {
+    "kind": "tracks",
+    "platform": "YM",
+    "id": "LQEPEEQWRWc",
+    "title": "Reza Pishro - Zeus | OFFICIAL TRACK ( رضا پیشرو - زئوس )",
+    "raw_title": "Reza Pishro - Zeus | OFFICIAL TRACK ( رضا پیشرو - زئوس )",
+    "video_type": "MUSIC_VIDEO_TYPE_OMV",
+    "channel_id": "",
+    "url": "https://music.youtube.com/watch?v=LQEPEEQWRWc",
+    "artists": [
+      "Reza Pishro"
+    ],
+    "duration_ms": 263000,
+    "youtube_id": "LQEPEEQWRWc",
+    "tentative": false
+  },
+  {
+    "kind": "tracks",
+    "platform": "YM",
+    "id": "IPOZxwCIN8I",
+    "title": "Pishro - Zeus",
+    "raw_title": "Pishro - Zeus",
+    "video_type": "MUSIC_VIDEO_TYPE_UGC",
+    "channel_id": "",
+    "url": "https://music.youtube.com/watch?v=IPOZxwCIN8I",
+    "artists": [
+      "Honar Had Nadare"
+    ],
+    "duration_ms": 265000,
+    "youtube_id": "IPOZxwCIN8I",
+    "tentative": true
+  },
+  {
+    "kind": "tracks",
+    "platform": "YM",
+    "id": "X6Ngkq1uKjc",
+    "title": "Reza Pishro - Zeus Freestyle",
+    "raw_title": "Reza Pishro - Zeus Freestyle",
+    "video_type": "MUSIC_VIDEO_TYPE_OFFICIAL_SOURCE_MUSIC",
+    "channel_id": "",
+    "url": "https://music.youtube.com/watch?v=X6Ngkq1uKjc",
+    "artists": [
+      "Reza Pishro"
+    ],
+    "duration_ms": 117000,
+    "youtube_id": "X6Ngkq1uKjc",
+    "tentative": true
+  },
+  {
+    "kind": "tracks",
+    "platform": "Y",
+    "id": "LQEPEEQWRWc",
+    "title": "Reza Pishro - Zeus | OFFICIAL TRACK ( رضا پیشرو - زئوس )",
+    "raw_title": "Reza Pishro - Zeus | OFFICIAL TRACK ( رضا پیشرو - زئوس )",
+    "video_type": "",
+    "channel_id": "UCMuExOeiiefMDbzRa3rvQkw",
+    "url": "https://www.youtube.com/watch?v=LQEPEEQWRWc",
+    "artists": [
+      "Reza Pishro"
+    ],
+    "duration_ms": 263000,
+    "youtube_id": "LQEPEEQWRWc",
+    "tentative": false
+  },
+  {
+    "kind": "tracks",
+    "platform": "Y",
+    "id": "IPOZxwCIN8I",
+    "title": "Pishro - Zeus",
+    "raw_title": "Pishro - Zeus",
+    "video_type": "",
+    "channel_id": "UCUcfbWP4Uwi1uGemUzygoww",
+    "url": "https://www.youtube.com/watch?v=IPOZxwCIN8I",
+    "artists": [
+      "Honar Had Nadare"
+    ],
+    "duration_ms": 265000,
+    "youtube_id": "IPOZxwCIN8I",
+    "tentative": true
+  },
+  {
+    "kind": "tracks",
+    "platform": "Y",
+    "id": "X6Ngkq1uKjc",
+    "title": "Reza Pishro - Zeus Freestyle",
+    "raw_title": "Reza Pishro - Zeus Freestyle",
+    "video_type": "",
+    "channel_id": "UCMuExOeiiefMDbzRa3rvQkw",
+    "url": "https://www.youtube.com/watch?v=X6Ngkq1uKjc",
+    "artists": [
+      "Reza Pishro"
+    ],
+    "duration_ms": 117000,
+    "youtube_id": "X6Ngkq1uKjc",
+    "tentative": true
+  },
+  {
+    "kind": "tracks",
+    "platform": "SC",
+    "id": "734830768",
+    "title": "Reza pishro - Zeus",
+    "artists": [
+      "Reza Pishro"
+    ],
+    "duration_ms": 263732,
+    "url": "https://soundcloud.com/user-19532695/zeus"
+  },
+  {
+    "kind": "tracks",
+    "platform": "SC",
+    "id": "735282835",
+    "title": "pishro-Zeus",
+    "artists": [
+      "Reza Pishro"
+    ],
+    "duration_ms": 263732,
+    "url": "https://soundcloud.com/hosseins/pishro-zeus"
+  }
+]

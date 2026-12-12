@@ -1,0 +1,498 @@
+{
+  "Reza Pishro Zeus": [
+    {
+      "kind": "artists",
+      "platform": "YM",
+      "id": "UCqQhiAox0_6YMFl621JWazg",
+      "title": "Reza Pishro",
+      "url": "https://music.youtube.com/channel/UCqQhiAox0_6YMFl621JWazg",
+      "artists": [],
+      "rank": 0,
+      "youtube_id": "UCqQhiAox0_6YMFl621JWazg"
+    },
+    {
+      "kind": "artists",
+      "platform": "Y",
+      "id": "UCqQhiAox0_6YMFl621JWazg",
+      "title": "Reza Pishro",
+      "url": "https://www.youtube.com/channel/UCqQhiAox0_6YMFl621JWazg",
+      "artists": [],
+      "rank": 0,
+      "youtube_id": "UCqQhiAox0_6YMFl621JWazg"
+    },
+    {
+      "kind": "artists",
+      "platform": "Spotify",
+      "id": "0u4qrFczDmAsJesHPgbnru",
+      "title": "Reza Pishro",
+      "url": "https://open.spotify.com/artist/0u4qrFczDmAsJesHPgbnru",
+      "artists": [],
+      "rank": 0
+    },
+    {
+      "kind": "artists",
+      "platform": "SC",
+      "id": "reza-pishro-rail",
+      "title": "Reza Pishro",
+      "url": "https://soundcloud.com/reza-pishro-rail",
+      "artists": [],
+      "rank": 1,
+      "tentative": true
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "0Bcemh18XSNOBUGq3VoTdP",
+      "title": "Rail (Vol. 1)",
+      "url": "https://open.spotify.com/album/0Bcemh18XSNOBUGq3VoTdP",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 0
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "rail-vol-1-1",
+      "title": "Rail (Vol. 1)",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/rail-vol-1-1",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 0,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "3qjVDg0hjqQnTg3lGzEvgK",
+      "title": "Nirvana",
+      "url": "https://open.spotify.com/album/3qjVDg0hjqQnTg3lGzEvgK",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 1
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "nirvana-123873450",
+      "title": "Nirvana",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/nirvana-123873450",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 1,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "0FiP6WjptERrgN6j4RJPPU",
+      "title": "Azad",
+      "url": "https://open.spotify.com/album/0FiP6WjptERrgN6j4RJPPU",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 2
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "azad-34326572",
+      "title": "Azad",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/azad-34326572",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 2,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "4osMwbaDExywj0KXHkTubG",
+      "title": "Parvaz",
+      "url": "https://open.spotify.com/album/4osMwbaDExywj0KXHkTubG",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 3
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "parvaz-9",
+      "title": "Parvaz",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/parvaz-9",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 3,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "5JXM8puGeH8XH9EOuatg0j",
+      "title": "Singles Vol. 1",
+      "url": "https://open.spotify.com/album/5JXM8puGeH8XH9EOuatg0j",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 4
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "dorane-talaei",
+      "title": "Dorane Talaei",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/dorane-talaei",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 5,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "0GN6Qcr3rHMPLCZ7BLjdAT",
+      "title": "Qabil",
+      "url": "https://open.spotify.com/album/0GN6Qcr3rHMPLCZ7BLjdAT",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 6
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "parvaz",
+      "title": "Parvaz",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/parvaz",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 7,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "54LMXeZtNzy5TrxfUh86Bq",
+      "title": "Tariki",
+      "url": "https://open.spotify.com/album/54LMXeZtNzy5TrxfUh86Bq",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 8
+    }
+  ],
+  "Reza Pishro": [
+    {
+      "kind": "artists",
+      "platform": "YM",
+      "id": "UCqQhiAox0_6YMFl621JWazg",
+      "title": "Reza Pishro",
+      "url": "https://music.youtube.com/channel/UCqQhiAox0_6YMFl621JWazg",
+      "artists": [],
+      "rank": 0,
+      "youtube_id": "UCqQhiAox0_6YMFl621JWazg"
+    },
+    {
+      "kind": "artists",
+      "platform": "Y",
+      "id": "UCqQhiAox0_6YMFl621JWazg",
+      "title": "Reza Pishro",
+      "url": "https://www.youtube.com/channel/UCqQhiAox0_6YMFl621JWazg",
+      "artists": [],
+      "rank": 0,
+      "youtube_id": "UCqQhiAox0_6YMFl621JWazg"
+    },
+    {
+      "kind": "artists",
+      "platform": "Spotify",
+      "id": "0u4qrFczDmAsJesHPgbnru",
+      "title": "Reza Pishro",
+      "url": "https://open.spotify.com/artist/0u4qrFczDmAsJesHPgbnru",
+      "artists": [],
+      "rank": 1
+    },
+    {
+      "kind": "artists",
+      "platform": "SC",
+      "id": "reza-pishro-rail",
+      "title": "Reza Pishro",
+      "url": "https://soundcloud.com/reza-pishro-rail",
+      "artists": [],
+      "rank": 2,
+      "tentative": true
+    },
+    {
+      "kind": "artists",
+      "platform": "Spotify",
+      "id": "6lPN3QTngtTAhjx8NxgckG",
+      "title": "Reza Pishro",
+      "url": "https://open.spotify.com/artist/6lPN3QTngtTAhjx8NxgckG",
+      "artists": [],
+      "rank": 3
+    },
+    {
+      "kind": "albums",
+      "platform": "YM",
+      "id": "MPREb_zoebPmdGpS4",
+      "title": "Rail (Vol. 1)",
+      "url": "https://music.youtube.com/browse/MPREb_zoebPmdGpS4",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 0
+    },
+    {
+      "kind": "albums",
+      "platform": "Y",
+      "id": "OLAK5uy_nXPJOpaSXwFabwwWW62tI2fNGOA2fbHdo",
+      "title": "Rail (Vol. 1)",
+      "url": "https://www.youtube.com/playlist?list=OLAK5uy_nXPJOpaSXwFabwwWW62tI2fNGOA2fbHdo",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 0
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "0Bcemh18XSNOBUGq3VoTdP",
+      "title": "Rail (Vol. 1)",
+      "url": "https://open.spotify.com/album/0Bcemh18XSNOBUGq3VoTdP",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 0
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "rail-vol-1-1",
+      "title": "Rail (Vol. 1)",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/rail-vol-1-1",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 0,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "3qjVDg0hjqQnTg3lGzEvgK",
+      "title": "Nirvana",
+      "url": "https://open.spotify.com/album/3qjVDg0hjqQnTg3lGzEvgK",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 1
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "nirvana-123873450",
+      "title": "Nirvana",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/nirvana-123873450",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 1,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "0FiP6WjptERrgN6j4RJPPU",
+      "title": "Azad",
+      "url": "https://open.spotify.com/album/0FiP6WjptERrgN6j4RJPPU",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 2
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "azad-34326572",
+      "title": "Azad",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/azad-34326572",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 2,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "4osMwbaDExywj0KXHkTubG",
+      "title": "Parvaz",
+      "url": "https://open.spotify.com/album/4osMwbaDExywj0KXHkTubG",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 4
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "parvaz-9",
+      "title": "Parvaz",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/parvaz-9",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 4,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "5JXM8puGeH8XH9EOuatg0j",
+      "title": "Singles Vol. 1",
+      "url": "https://open.spotify.com/album/5JXM8puGeH8XH9EOuatg0j",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 5
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "singles-vol-1-955916389",
+      "title": "Singles Vol. 1",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/singles-vol-1-955916389",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 5,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "dorane-talaei",
+      "title": "Dorane Talaei",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/dorane-talaei",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 8,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "parvaz",
+      "title": "Parvaz",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/parvaz",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 12,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "YM",
+      "id": "MPREb_GV7DYSHCfv3",
+      "title": "Solh",
+      "url": "https://music.youtube.com/browse/MPREb_GV7DYSHCfv3",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 13
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "0GN6Qcr3rHMPLCZ7BLjdAT",
+      "title": "Qabil",
+      "url": "https://open.spotify.com/album/0GN6Qcr3rHMPLCZ7BLjdAT",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 14
+    },
+    {
+      "kind": "albums",
+      "platform": "YM",
+      "id": "MPREb_D4U6XW3xolJ",
+      "title": "Vagheiyat (feat. Ho3ein Eblis, Ali King & Amir Tataloo)",
+      "url": "https://music.youtube.com/browse/MPREb_D4U6XW3xolJ",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 15
+    },
+    {
+      "kind": "albums",
+      "platform": "Spotify",
+      "id": "1acyAgCFhp96zh4GvfnGZ3",
+      "title": "Entekhab",
+      "url": "https://open.spotify.com/album/1acyAgCFhp96zh4GvfnGZ3",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 16
+    },
+    {
+      "kind": "albums",
+      "platform": "SC",
+      "id": "aghaz-injast",
+      "title": "Aghaz Injast",
+      "url": "https://soundcloud.com/reza-pishro-rail/sets/aghaz-injast",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 17,
+      "profile_id": "reza-pishro-rail",
+      "profile_name": "Reza Pishro",
+      "profile_url": "https://soundcloud.com/reza-pishro-rail"
+    },
+    {
+      "kind": "albums",
+      "platform": "YM",
+      "id": "MPREb_XJgSOqHYHvk",
+      "title": "Zabdar (feat. Sinab, Kiarap313 & Majhool)",
+      "url": "https://music.youtube.com/browse/MPREb_XJgSOqHYHvk",
+      "artists": [
+        "Reza Pishro"
+      ],
+      "rank": 18
+    }
+  ]
+}

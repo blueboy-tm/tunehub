@@ -1,0 +1,789 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/core/storage/local_repository.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/app/dependencies.dart';
+import 'package:tunehub_app/app/router.dart';
+import 'package:tunehub_app/app/tunehub_app.dart';
+import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+
+class CountingProvider implements DetailProvider, IdentitySearchProvider {
+  @override
+  final String platform;
+  final queries = <String>[];
+  final pending = <String, Completer<ProviderResult>>{};
+  int lookups = 0;
+  int identitySearches = 0;
+  bool offline = false;
+
+  CountingProvider(this.platform);
+
+  Hit hit(String title) => Hit(
+    kind: 'tracks',
+    platform: platform,
+    id: title,
+    title: title,
+    url: 'https://example.test/$platform/$title',
+    artists: ['Artist'],
+  );
+
+  @override
+  Future<ProviderResult> search(String query, {int limit = 10}) {
+    queries.add(query);
+    return pending[query]?.future ?? Future.value(ProviderResult([hit(query)]));
+  }
+
+  @override
+  Future<ProviderResult> searchIdentity(
+    MusicKind kind,
+    String query, {
+    int limit = 10,
+  }) async {
+    identitySearches++;
+    return const ProviderResult([]);
+  }
+
+  @override
+  Future<SourceDetail> fetchDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+  ) async {
+    lookups++;
+    if (offline) throw StateError('Offline');
+    return SourceDetail(hit(item.name));
+  }
+
+  @override
+  void close() {}
+}
+
+class DelayedDetail extends CountingProvider {
+  DelayedDetail(super.platform);
+  final response = Completer<SourceDetail>();
+
+  @override
+  Future<SourceDetail> fetchDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+  ) {
+    lookups++;
+    return response.future;
+  }
+}
+
+class OrderedProvider extends CountingProvider {
+  final List<String> starts;
+
+  OrderedProvider(super.platform, this.starts);
+
+  @override
+  Future<ProviderResult> search(String query, {int limit = 10}) {
+    starts.add(platform);
+    return super.search(query, limit: limit);
+  }
+}
+
+class GrowingCatalog extends CountingProvider
+    implements IncrementalDetailProvider {
+  GrowingCatalog() : super('Spotify');
+
+  static const artist = Hit(
+    kind: 'artists',
+    platform: 'Spotify',
+    id: 'artist',
+    title: 'Artist',
+    url: 'https://example.test/artist',
+  );
+
+  Hit get sampleAlbum => Hit(
+    kind: 'albums',
+    platform: 'Spotify',
+    id: 'release',
+    title: 'Release',
+    url: 'https://example.test/release',
+    artists: const ['Artist'],
+    artistIds: const {'Artist': 'artist'},
+    releaseTracks: [hit('First')],
+    releaseMetadata: const {'type': 'ALBUM'},
+  );
+
+  @override
+  Future<SourceDetail> fetchDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+  ) async {
+    lookups++;
+    return SourceDetail(artist, children: [hit('First'), sampleAlbum]);
+  }
+
+  @override
+  Future<SourceDetail> extendDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+    SourceDetail previous,
+  ) async {
+    lookups++;
+    return SourceDetail(
+      artist,
+      children: options.trackLimit > 100 ? [hit('Second')] : previous.children,
+    );
+  }
+}
+
+class LongCatalog extends GrowingCatalog {
+  int pages = 0;
+
+  @override
+  Future<SourceDetail> fetchDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+  ) async {
+    lookups++;
+    return SourceDetail(
+      GrowingCatalog.artist,
+      children: [for (var i = 1; i <= 50; i++) hit('Track $i')],
+    );
+  }
+
+  @override
+  Future<SourceDetail> extendDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+    SourceDetail previous,
+  ) async {
+    if (options.trackLimit <= 100) return previous;
+    pages++;
+    return SourceDetail(
+      GrowingCatalog.artist,
+      children: [sampleAlbum, hit('Track 1'), hit('New track $pages')],
+    );
+  }
+}
+
+Discovery model(
+  List<DetailProvider> providers, {
+  LocalRepository? repository,
+}) => Discovery(
+  repository ?? LocalRepository(MemoryIdentityCacheStore()),
+  MemoryIdentityCacheStore(),
+  providers,
+  debounce: const Duration(milliseconds: 50),
+);
+
+// The test owns the session; only inject it into this widget subtree.
+Widget _detailHarness(Discovery discovery, DetailEntry entry) => ProviderScope(
+  overrides: [
+    discoveryProvider.overrideWithValue(discovery),
+    navigationProvider.overrideWithValue(const TuneHubRouter()),
+  ],
+  child: MaterialApp(home: DetailScreen(entry: entry)),
+);
+
+void main() {
+  testWidgets(
+    'resizing a 500-track catalog keeps the visible anchor and builds only nearby tiles',
+    (tester) async {
+      final discovery = model([]);
+      addTearDown(discovery.dispose);
+      final entry = discovery.entryFor(
+        MusicItem(
+          kind: MusicKind.artist,
+          name: 'Artist',
+          links: {'Spotify': 'https://example.test/profile'},
+        ),
+      );
+      entry.snapshot = {
+        'tracks': [
+          for (var i = 0; i < 500; i++)
+            {
+              'name': 'Track $i',
+              'links': {'Spotify': 'https://example.test/track/$i'},
+            },
+        ],
+      };
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 840);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(
+        _detailHarness(discovery, entry),
+      );
+      await tester.pumpAndSettle();
+      final projected = entry.rows(MusicKind.track);
+      expect(projected, hasLength(500));
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      position.jumpTo(12000);
+      await tester.pumpAndSettle();
+      final visible = find.byType(ItemTile).hitTestable();
+      final anchor = tester.widget<ItemTile>(visible.at(2)).item.name;
+      final wideBuilt = find.byType(ItemTile).evaluate().length;
+      tester.view.physicalSize = const Size(540, 790);
+      await tester.pumpAndSettle();
+      final narrowBuilt = find.byType(ItemTile).evaluate().length;
+      expect(
+        find.widgetWithText(ItemTile, anchor).hitTestable(),
+        findsOneWidget,
+      );
+      expect(position.pixels, 12000);
+      expect(entry.rows(MusicKind.track), same(projected));
+      expect(wideBuilt, lessThan(32));
+      expect(narrowBuilt, lessThan(32));
+      expect(tester.takeException(), isNull);
+      debugPrint(
+        'CATALOG_RESIZE rows=500 wide_tiles=$wideBuilt narrow_tiles=$narrowBuilt offset=${position.pixels}',
+      );
+    },
+  );
+
+  testWidgets(
+    'pagination leaves the current artist track anchor and navigation intact',
+    (tester) async {
+      final provider = LongCatalog();
+      final discovery = model([provider]);
+      addTearDown(discovery.dispose);
+      final entry = discovery.open(
+        MusicItem(
+          kind: MusicKind.artist,
+          name: 'Artist',
+          links: {'Spotify': GrowingCatalog.artist.url},
+        ),
+      );
+      await tester.pumpWidget(
+        _detailHarness(discovery, entry),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(ItemTile).evaluate().length, lessThan(50));
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
+      await tester.pumpAndSettle();
+      final originalOrder = entry
+          .rows(MusicKind.track)
+          .map((row) => row.name)
+          .toList();
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      final before = position.pixels;
+      final visible = find.byType(ItemTile).hitTestable().first;
+      final anchor = (tester.widget<ItemTile>(visible)).item.name;
+      for (var i = 0; i < 2; i++) {
+        await entry.load(more: true);
+        await tester.pumpAndSettle();
+        expect(position.pixels, before);
+        expect(
+          find.widgetWithText(ItemTile, anchor).hitTestable(),
+          findsOneWidget,
+        );
+      }
+      expect(
+        entry.rows(MusicKind.track).take(50).map((row) => row.name),
+        originalOrder,
+      );
+      expect(entry.rows(MusicKind.track).map((row) => row.name).skip(50), [
+        'New track 1',
+        'New track 2',
+      ]);
+      await tester.tap(find.widgetWithText(ItemTile, anchor).hitTestable());
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(position.pixels, before);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'fast detail metadata renders while another known page is pending',
+    (tester) async {
+      final fast = CountingProvider('Spotify');
+      final slow = DelayedDetail('SC');
+      final discovery = model([fast, slow]);
+      addTearDown(discovery.dispose);
+      final entry = discovery.open(
+        MusicItem(
+          kind: MusicKind.track,
+          name: 'Song',
+          links: {'Spotify': fast.hit('Song').url, 'SC': slow.hit('Song').url},
+        ),
+      );
+      await tester.pumpWidget(
+        _detailHarness(discovery, entry),
+      );
+      await tester.pump();
+      expect(entry.loading, isTrue);
+      expect((entry.snapshot!['sources'] as Map).keys, ['Spotify:Song']);
+      expect((entry.snapshot!['providers'] as Map)['SC']['status'], 'pending');
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      slow.response.complete(SourceDetail(slow.hit('Song')));
+      await tester.pumpAndSettle();
+      expect(
+        (entry.snapshot!['sources'] as Map).keys,
+        containsAll(['Spotify:Song', 'SC:Song']),
+      );
+      expect(entry.loading, isFalse);
+      expect(fast.identitySearches + slow.identitySearches, 0);
+    },
+  );
+
+  test('incremental rows preserve slots, aliases and explicit splits', () {
+    Json row(
+      String name,
+      Map<String, String> links, {
+      Map<String, List<String>>? alternatives,
+    }) => {'name': name, 'links': links, 'alternatives': ?alternatives};
+    final before = [
+      row('First', {'SC': 'first'}),
+      row('Second', {'Spotify': 'second'}),
+    ];
+    final after = reconcileRows(before, [
+      row('New', {'Spotify': 'new'}),
+      row('Second updated', {'Spotify': 'second'}),
+      row('First updated', {'SC': 'first', 'Spotify': 'other'}),
+    ]);
+    expect(after.map((item) => item['name']), [
+      'First updated',
+      'Second updated',
+      'New',
+    ]);
+    final merged = reconcileRows(after, [
+      row('Combined', {'Spotify': 'second', 'SC': 'first'}),
+      row('New', {'Spotify': 'new'}),
+    ]);
+    expect((merged.first['alternatives'] as Map)['Spotify'], ['other']);
+    final split = reconcileRows(merged, [
+      row('Separate', {'SC': 'first'}),
+      row('New', {'Spotify': 'new'}),
+      row(
+        'Second',
+        {'Spotify': 'second'},
+        alternatives: {
+          'Spotify': ['other'],
+        },
+      ),
+    ]);
+    expect(split.first['links'], {'SC': 'first'});
+    expect(split.last['links'], {'Spotify': 'second'});
+    expect(split.last['alternatives'], {
+      'Spotify': ['other'],
+    });
+  });
+
+  testWidgets('all providers disabled sends no requests', (tester) async {
+    final providers = platforms.map(CountingProvider.new).toList();
+    final discovery = model(providers);
+    discovery.updateSettings(active: {});
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pumpAndSettle();
+    await discovery
+        .open(
+          MusicItem(
+            kind: MusicKind.track,
+            name: 'Song',
+            links: {
+              for (final provider in providers)
+                provider.platform: provider.hit('Song').url,
+            },
+          ),
+        )
+        .load();
+    expect(providers.expand((provider) => provider.queries), isEmpty);
+    expect(
+      providers.map((provider) => provider.lookups + provider.identitySearches),
+      everyElement(0),
+    );
+  });
+
+  testWidgets('detail scroll storage survives rebuilding an expansion tile', (
+    tester,
+  ) async {
+    final discovery = model([]);
+    addTearDown(discovery.dispose);
+    final entry = discovery.open(
+      MusicItem(
+        kind: MusicKind.artist,
+        name: 'Artist',
+        links: const {'Spotify': 'https://example.test/artist'},
+        source: const {
+          'alternatives': {
+            'Spotify': ['https://example.test/alternate'],
+          },
+        },
+      ),
+    );
+    entry.snapshot = {
+      'tracks': List.generate(
+        50,
+        (i) => {
+          'name': 'Track $i',
+          'links': {'Spotify': 'https://example.test/track/$i'},
+        },
+      ),
+    };
+    await tester.pumpWidget(
+      _detailHarness(discovery, entry),
+    );
+    final tile = find.text('Alternate versions');
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1800));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, 2400));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tile, findsOneWidget);
+  });
+
+  testWidgets(
+    'rapid typing suppresses stale results and opens an existing result',
+    (tester) async {
+      final provider = CountingProvider('Spotify');
+      final disabled = CountingProvider('SC');
+      final discovery = model([provider, disabled]);
+      discovery.updateSettings(active: {'Spotify'});
+      await tester.pumpWidget(MusicApp(discovery: discovery));
+      expect(find.byType(ListTile), findsNothing);
+      final first = Completer<ProviderResult>();
+      provider.pending['first'] = first;
+      const field = Key('search-field');
+      await tester.enterText(find.byKey(field), 'first');
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.enterText(find.byKey(field), 'second');
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pumpAndSettle();
+      expect(find.text('second'), findsWidgets);
+      first.complete(ProviderResult([provider.hit('first')]));
+      await tester.pumpAndSettle();
+      expect(find.text('first'), findsNothing);
+
+      await tester.tap(find.widgetWithText(ListTile, 'second'));
+      await tester.pumpAndSettle();
+      expect(provider.queries, ['first', 'second']);
+      expect(provider.identitySearches, 0);
+      expect(provider.lookups, 1);
+      expect(disabled.queries, isEmpty);
+      expect(disabled.lookups, 0);
+      expect(disabled.identitySearches, 0);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'second'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile, 'second'));
+      await tester.pumpAndSettle();
+      expect(provider.lookups, 1);
+    },
+  );
+
+  testWidgets(
+    'shows early hits in RTL and retains them after another provider fails',
+    (tester) async {
+      final fast = CountingProvider('Spotify');
+      final slow = CountingProvider('SC');
+      final pending = Completer<ProviderResult>();
+      slow.pending['آهنگ'] = pending;
+      final discovery = model([fast, slow]);
+      discovery.updateSettings(usePersian: true);
+      await tester.pumpWidget(MusicApp(discovery: discovery));
+      final field = find.byKey(const Key('search-field'));
+      expect(Directionality.of(tester.element(field)), TextDirection.rtl);
+      await tester.enterText(field, 'آهنگ');
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.pump();
+      expect(find.widgetWithText(ListTile, 'آهنگ'), findsOneWidget);
+      expect(discovery.searching, true);
+      pending.completeError(StateError('Network unavailable'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'آهنگ'), findsOneWidget);
+      expect(discovery.search?.providers['SC']?['status'], 'error');
+    },
+  );
+
+  test(
+    'pagination reuses identity and retains previously visible tracks',
+    () async {
+      final provider = GrowingCatalog();
+      final discovery = model([provider]);
+      addTearDown(discovery.dispose);
+      final entry = discovery.open(
+        MusicItem(
+          kind: MusicKind.artist,
+          name: 'Artist',
+          links: {'Spotify': GrowingCatalog.artist.url},
+        ),
+      );
+      await entry.load();
+      expect(entry.rows(MusicKind.track).map((row) => row.name), ['First']);
+      expect(entry.canExpand, true);
+      final previousRequests = provider.lookups;
+      await entry.load(more: true);
+      expect(entry.rows(MusicKind.track).map((row) => row.name), [
+        'First',
+        'Second',
+      ]);
+      expect(provider.identitySearches, 0);
+      expect(provider.queries, isEmpty);
+      expect(provider.lookups, previousRequests + 1);
+    },
+  );
+
+  test(
+    'opening a complete album from a live catalog reuses the tracklist and metadata',
+    () async {
+      final provider = GrowingCatalog();
+      final discovery = model([provider]);
+      addTearDown(discovery.dispose);
+      final artist = discovery.open(
+        MusicItem(
+          kind: MusicKind.artist,
+          name: 'Artist',
+          links: {'Spotify': GrowingCatalog.artist.url},
+        ),
+      );
+      await artist.load();
+      final priorCalls = provider.lookups;
+      final album = discovery.open(artist.rows(MusicKind.album).single);
+      await album.load();
+      expect(album.rows(MusicKind.track).single.name, 'First');
+      expect(album.rows(MusicKind.artist).single.name, 'Artist');
+      expect(provider.lookups, priorCalls);
+      expect(provider.identitySearches, 0);
+      expect(
+        discovery.diagnostics.any(
+          (row) => row['stage'] == 'album_catalog_sample_reused',
+        ),
+        true,
+      );
+    },
+  );
+
+  test(
+    'known failed provider is retried directly, while other providers are reused',
+    () async {
+      final spotify = CountingProvider('Spotify');
+      final sc = CountingProvider('SC')..offline = true;
+      final discovery = model([spotify, sc]);
+      addTearDown(discovery.dispose);
+      final entry = discovery.open(
+        MusicItem(
+          kind: MusicKind.track,
+          name: 'Song',
+          links: {'Spotify': spotify.hit('Song').url, 'SC': sc.hit('Song').url},
+        ),
+      );
+      await entry.load();
+      expect(spotify.lookups, 1);
+      expect(sc.lookups, 1);
+      expect(sc.identitySearches, 0);
+      expect(entry.retryableProviders, ['SC']);
+
+      sc.offline = false;
+      await entry.load(force: true, target: 'SC');
+      expect(sc.lookups, 2);
+      expect(spotify.lookups, 1);
+      expect(sc.identitySearches, 0);
+      expect(entry.item.links.keys, containsAll(['Spotify', 'SC']));
+
+      discovery.updateSettings(active: {'Spotify'});
+      await entry.load(force: true, target: 'SC');
+      expect(sc.lookups, 2);
+      expect(entry.item.links.containsKey('SC'), true);
+    },
+  );
+
+  test(
+    'expired persisted details are visible while refresh fails offline',
+    () async {
+      final repository = LocalRepository(MemoryIdentityCacheStore());
+      final provider = CountingProvider('Spotify');
+      final first = model([provider], repository: repository);
+      final item = MusicItem(
+        kind: MusicKind.track,
+        name: 'Song',
+        links: {'Spotify': provider.hit('Song').url},
+      );
+      final original = first.open(item);
+      await original.load();
+      await repository.write(Collection.settings, 'barrier', {});
+      final disk = (await repository.read(Collection.catalog, original.key))!;
+      await repository.write(Collection.catalog, original.key, {
+        ...disk,
+        'saved_ms': DateTime.now()
+            .subtract(const Duration(minutes: 30))
+            .millisecondsSinceEpoch,
+      });
+      first.dispose();
+
+      final offline = CountingProvider('Spotify')..offline = true;
+      final restored = model([offline], repository: repository);
+      addTearDown(restored.dispose);
+      final entry = restored.open(item);
+      var shownDuringRefresh = false;
+      entry.addListener(() {
+        if (entry.loading && entry.snapshot != null) shownDuringRefresh = true;
+      });
+      await entry.load();
+      expect(shownDuringRefresh, true);
+      expect(offline.lookups, 1);
+      expect(entry.cached, true);
+      expect(entry.item.links['Spotify'], item.links['Spotify']);
+      expect(entry.error, isNotNull);
+    },
+  );
+
+  testWidgets('starts providers in priority order without serializing them', (
+    tester,
+  ) async {
+    final starts = <String>[];
+    final spotify = OrderedProvider('Spotify', starts);
+    final sc = OrderedProvider('SC', starts);
+    final pending = Completer<ProviderResult>();
+    sc.pending['Song'] = pending;
+    final discovery = model([spotify, sc]);
+    discovery.updateSettings(order: ['SC', 'Spotify', 'YM', 'Y']);
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump();
+    expect(starts, ['SC', 'Spotify']);
+    expect(find.widgetWithText(ListTile, 'Song'), findsOneWidget);
+    expect(discovery.searching, true);
+    pending.complete(const ProviderResult([]));
+    await tester.pumpAndSettle();
+    expect(discovery.searching, false);
+  });
+
+  test(
+    'persists a negative identity lookup independently of catalog freshness',
+    () async {
+      final repository = LocalRepository(MemoryIdentityCacheStore());
+      final provider = CountingProvider('Spotify');
+      final absent = CountingProvider('SC');
+      final first = model([provider, absent], repository: repository);
+      final item = MusicItem(
+        kind: MusicKind.track,
+        name: 'Song',
+        links: {'Spotify': provider.hit('Song').url},
+      );
+      final entry = first.open(item);
+      await entry.load();
+      expect(absent.identitySearches, 1);
+      await repository.write(Collection.settings, 'barrier', {});
+      final saved = (await repository.read(Collection.catalog, entry.key))!;
+      await repository.write(Collection.catalog, entry.key, {
+        ...saved,
+        'saved_ms': DateTime.now()
+            .subtract(const Duration(minutes: 30))
+            .millisecondsSinceEpoch,
+      });
+      first.dispose();
+
+      final replacement = CountingProvider('SC');
+      final next = model([
+        CountingProvider('Spotify'),
+        replacement,
+      ], repository: repository);
+      addTearDown(next.dispose);
+      final reopened = next.open(item);
+      await reopened.load();
+      expect(replacement.identitySearches, 0);
+      await reopened.load(force: true);
+      expect(replacement.identitySearches, 1);
+    },
+  );
+
+  test(
+    'settings use the dedicated preferences store and read legacy settings',
+    () async {
+      final catalogs = MemoryIdentityCacheStore();
+      final preferences = MemoryIdentityCacheStore();
+      final repository = LocalRepository(catalogs, preferences: preferences);
+      await catalogs.write('v1:settings:providers', {
+        'enabled': ['SC'],
+      });
+      expect(await repository.read(Collection.settings, 'providers'), {
+        'enabled': ['SC'],
+      });
+      await repository.write(Collection.settings, 'providers', {
+        'enabled': ['YM'],
+      });
+      expect(await preferences.read('v1:settings:providers'), {
+        'enabled': ['YM'],
+      });
+      expect(await repository.read(Collection.settings, 'providers'), {
+        'enabled': ['YM'],
+      });
+    },
+  );
+
+  test('reordering and theme round-trip through local settings', () async {
+    final repo = LocalRepository(MemoryIdentityCacheStore());
+    final first = model([CountingProvider('Spotify')], repository: repo);
+    first.updateSettings(
+      order: ['Spotify', 'YM', 'Y', 'SC'],
+      active: {'Spotify', 'YM'},
+      mode: ThemeMode.dark,
+      usePersian: true,
+    );
+    await repo.write(Collection.settings, 'barrier', {});
+    first.dispose();
+
+    final second = model([CountingProvider('Spotify')], repository: repo);
+    addTearDown(second.dispose);
+    await second.restore();
+    expect(second.priority, ['Spotify', 'YM', 'Y', 'SC']);
+    expect(second.enabled, {'Spotify', 'YM'});
+    expect(second.theme, ThemeMode.dark);
+    expect(second.persian, true);
+  });
+
+  test(
+    'concurrent detail opens coalesce and a new session serves saved content offline',
+    () async {
+      final store = MemoryIdentityCacheStore();
+      final repository = LocalRepository(store);
+      final provider = CountingProvider('Spotify');
+      final discovery = model([provider], repository: repository);
+      final item = MusicItem.fromRow(MusicKind.track, {
+        'name': 'Song',
+        'links': {'Spotify': provider.hit('Song').url},
+      });
+      final first = discovery.open(item);
+      expect(discovery.open(item), same(first));
+      await first.load();
+      expect(provider.lookups, 1);
+      expect(provider.queries, isEmpty);
+      expect(provider.identitySearches, 0);
+      expect(
+        discovery.diagnostics.any(
+          (event) => event['stage'] == 'detail_coalesced',
+        ),
+        true,
+      );
+      await repository.write(Collection.settings, 'barrier', {});
+      discovery.dispose();
+
+      final offline = CountingProvider('Spotify')..offline = true;
+      final restored = model([offline], repository: repository);
+      addTearDown(restored.dispose);
+      final entry = restored.open(item);
+      await entry.load();
+      expect(entry.snapshot, isNotNull);
+      expect(entry.cached, true);
+      expect(offline.lookups, 0);
+    },
+  );
+}
