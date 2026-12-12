@@ -11,6 +11,8 @@ class ItemActionsController {
   final Discovery _session;
   const ItemActionsController(this._session);
 
+  String keyFor(MusicItem item) => _session.keyFor(item);
+
   DetailEntry entryFor(MusicItem item) => _session.entryFor(item);
   DetailEntry open(MusicItem item) => _session.open(item);
 

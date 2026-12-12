@@ -38,7 +38,7 @@ class _MusicAppState extends State<MusicApp> {
     key: ObjectKey(widget.discovery),
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
-      navigationProvider.overrideWithValue(TuneHubRouter(widget.discovery)),
+      navigationProvider.overrideWithValue(const TuneHubRouter()),
     ],
     child: const _AppView(),
   );
@@ -58,7 +58,7 @@ class _AppView extends ConsumerWidget {
       locale: preferences.persian ? const Locale('fa') : const Locale('en'),
       supportedLocales: const [Locale('en'), Locale('fa')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      home: HomeScreen(discovery: ref.watch(discoveryProvider)),
+      home: const HomeScreen(),
     );
   }
 }

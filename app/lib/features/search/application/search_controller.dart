@@ -36,6 +36,8 @@ class SearchController extends Notifier<SearchViewState> {
     return SearchViewState.fromSession(session);
   }
 
+  String keyFor(MusicItem item) => ref.read(discoveryProvider).keyFor(item);
+
   void submit(String query) => ref.read(discoveryProvider).submit(query);
 
   void lockOrder() => ref.read(discoveryProvider).searchOrderLocked = true;

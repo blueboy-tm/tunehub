@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/features/search/application/search_controller.dart';
@@ -9,8 +8,7 @@ import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  final Discovery discovery;
-  const HomeScreen({super.key, required this.discovery});
+  const HomeScreen({super.key});
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -31,7 +29,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final d = widget.discovery;
     final view = ref.watch(searchControllerProvider);
     final controller = ref.read(searchControllerProvider.notifier);
     return Scaffold(
@@ -102,7 +99,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       .toList();
                   final indexes = {
                     for (final (index, row) in items.indexed)
-                      ValueKey(row.source['presentation_id'] ?? d.keyFor(row)):
+                      ValueKey(row.source['presentation_id'] ?? controller.keyFor(row)):
                           index,
                   };
                   return Column(
@@ -241,7 +238,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 return ItemTile(
                                   key: ValueKey(
                                     result.source['presentation_id'] ??
-                                        d.keyFor(result),
+                                        controller.keyFor(result),
                                   ),
                                   item: result,
                                 );

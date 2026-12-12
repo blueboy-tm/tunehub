@@ -4,16 +4,17 @@ import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/discovery/application/detail_controller.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
+import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+import 'package:tunehub_app/features/discovery/application/item_actions_controller.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
 
 class DetailScreen extends ConsumerStatefulWidget {
-  final Discovery discovery;
   final DetailEntry entry;
-  const DetailScreen({super.key, required this.discovery, required this.entry});
+  const DetailScreen({super.key, required this.entry});
 
   @override
   ConsumerState<DetailScreen> createState() => _DetailScreenState();
@@ -21,7 +22,6 @@ class DetailScreen extends ConsumerStatefulWidget {
 
 class _DetailScreenState extends ConsumerState<DetailScreen> {
   ReleaseType _catalogType = ReleaseType.track;
-  Discovery get discovery => widget.discovery;
   DetailEntry get entry => widget.entry;
 
   @override
@@ -44,7 +44,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           : const <MusicItem>[];
       final statuses = {
         for (final e in (view.snapshot?['providers'] as Map? ?? {}).entries)
-          if (discovery.enabled.contains(e.key)) e.key: e.value,
+          if (view.enabled.contains(e.key)) e.key: e.value,
       };
       return Scaffold(
         appBar: AppBar(
@@ -163,7 +163,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                           statuses: statuses,
                         ),
                         const SizedBox(height: 12),
-                        _links(context, item.links),
+                        _links(context, item.links, view),
                         if (item.kind == MusicKind.album &&
                             sections[MusicKind.track]!.length <
                                 (view.snapshot?['tracks'] as List? ?? [])
@@ -187,7 +187,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                               ),
                             ),
                             children: [
-                              for (final provider in discovery.priority)
+                              for (final provider in view.priority)
                                 for (final url
                                     in (alternatives[provider] as List? ?? [])
                                         .whereType<String>())
@@ -198,10 +198,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
-                                    enabled: discovery.enabled.contains(
+                                    enabled: view.enabled.contains(
                                       provider,
                                     ),
-                                    onTap: discovery.enabled.contains(provider)
+                                    onTap: view.enabled.contains(provider)
                                         ? () => _open(context, url)
                                         : null,
                                   ),
@@ -328,7 +328,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     final keys = [
       for (final (index, row) in rows.indexed)
         ValueKey((
-          row.source['presentation_id'] ?? discovery.keyFor(row),
+          row.source['presentation_id'] ?? ref.read(itemActionsControllerProvider).keyFor(row),
           orderedTracks ? index : null,
         )),
     ];
@@ -359,8 +359,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   String? _metadataLine(DetailViewState view) {
     final sources = view.snapshot?['sources'];
     if (sources is! Map) return null;
-    for (final provider in discovery.priority.where(
-      discovery.enabled.contains,
+    for (final provider in view.priority.where(
+      view.enabled.contains,
     )) {
       for (final source in sources.entries) {
         if (!source.key.toString().startsWith('$provider:') ||
@@ -380,13 +380,13 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     return null;
   }
 
-  Widget _links(BuildContext context, Map<String, String> links) => Wrap(
+  Widget _links(BuildContext context, Map<String, String> links, DetailViewState view) => Wrap(
     spacing: 8,
     runSpacing: 8,
     children: [
-      for (final provider in discovery.priority.where(links.containsKey))
+      for (final provider in view.priority.where(links.containsKey))
         OutlinedButton.icon(
-          onPressed: discovery.enabled.contains(provider)
+          onPressed: view.enabled.contains(provider)
               ? () => _open(context, links[provider]!)
               : null,
           icon: const Icon(Icons.open_in_new, size: 16),
@@ -403,13 +403,13 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           uri,
           mode: LaunchMode.externalApplication,
         );
-        discovery.record('browser_launch', {
+        entry.discovery.record('browser_launch', {
           'host': uri.host,
           'accepted': launched,
         });
         if (launched) return;
       } catch (error) {
-        discovery.record('browser_launch', {
+        entry.discovery.record('browser_launch', {
           'host': uri.host,
           'accepted': false,
           'error_type': error.runtimeType.toString(),

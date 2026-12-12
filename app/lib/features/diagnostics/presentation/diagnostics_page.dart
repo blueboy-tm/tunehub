@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/features/diagnostics/application/diagnostics_controller.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 
-class DiagnosticsScreen extends StatelessWidget {
-  final Discovery discovery;
-  const DiagnosticsScreen({super.key, required this.discovery});
+class DiagnosticsScreen extends ConsumerWidget {
+  const DiagnosticsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final report = discovery.exportDiagnostics();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(diagnosticsViewProvider);
+    final report = view.report;
     return Scaffold(
       appBar: AppBar(
         title: Text(
           tr(context, 'Developer diagnostics', 'عیب‌یابی توسعه‌دهنده'),
         ),
         actions: [
-          if (discovery.saveReport case final save?)
+          if (view.saveReport case final save?)
             IconButton(
               tooltip: tr(context, 'Save JSON report', 'ذخیرهٔ گزارش JSON'),
               icon: const Icon(Icons.save_alt),
