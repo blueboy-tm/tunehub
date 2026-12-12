@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
-"""Build-time only: prepare pinned official Linux binaries. No runtime fetch."""
+"""Build-time only: prepare pinned official desktop binaries. No runtime fetch."""
 import argparse
+from contextlib import contextmanager
+import errno
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import stat
+import re
 import tempfile
 import urllib.request
 import zipfile
-import fcntl
+import time
 
 LOCK = Path(__file__).resolve().parents[1] / 'runtime.lock.json'
 LIMIT = 256 * 1024 * 1024
@@ -55,6 +59,38 @@ def verified_asset(cache, url, expected):
     return path
 
 
+@contextmanager
+def build_lock(path):
+    # OS-owned locks are released even if a build process crashes.
+    with path.open('a+b') as mutex:
+        if os.name == 'nt':
+            import msvcrt
+            deadline = time.monotonic() + 600
+            while True:
+                mutex.seek(0)
+                try:
+                    msvcrt.locking(mutex.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as error:
+                    if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                        raise
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError('runtime build lock timed out') from error
+                    time.sleep(0.25)
+            try:
+                yield
+            finally:
+                mutex.seek(0)
+                msvcrt.locking(mutex.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(mutex, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(mutex, fcntl.LOCK_UN)
+
+
 def prepare(target, output, lock):
     if lock['schema'] != 1 or target not in lock['targets']:
         raise ValueError('unsupported runtime target')
@@ -63,49 +99,146 @@ def prepare(target, output, lock):
     cache = output.parent / '_downloads'
     cache.mkdir(exist_ok=True)
     # Serialize builds sharing the same cache/output parent.
-    with (output.parent / '.prepare.lock').open('a') as mutex:
-        fcntl.flock(mutex, fcntl.LOCK_EX)
+    with build_lock(output.parent / '.prepare.lock'):
         _prepare(target, output, lock, cache)
+
+
+def safe_windows_parts(name):
+    parts = name.split('/')
+    for part in parts:
+        if (not part or part in ('.', '..') or part.endswith((' ', '.'))
+                or re.search(r'[<>:"\\|?*\x00-\x1f]', part)
+                or part.split('.')[0].upper() in {
+                    'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$',
+                    *(f'COM{i}' for i in '123456789¹²³'),
+                    *(f'LPT{i}' for i in '123456789¹²³')}):
+            raise ValueError('unsafe Windows archive path')
+    return parts
+
+
+def unpack_windows_yt(archive_path, stage):
+    """Keep the official tree intact; discover its unique executable."""
+    seen = {}
+    members = set()
+    executables = []
+    total = 0
+    with zipfile.ZipFile(archive_path) as archive:
+        if len(archive.infolist()) > 4096:
+            raise ValueError('too many yt-dlp archive entries')
+        for info in archive.infolist():
+            # ZipInfo.filename is normalized (including backslashes on Windows
+            # and NUL truncation). Validate the original archive member name.
+            name = info.orig_filename
+            if name != info.filename:
+                raise ValueError('unsafe Windows archive path')
+            parts = safe_windows_parts(name[:-1] if info.is_dir() else name)
+            mode = stat.S_IFMT(info.external_attr >> 16)
+            if mode not in (0, stat.S_IFDIR if info.is_dir() else stat.S_IFREG):
+                raise ValueError('unexpected yt-dlp archive file type')
+            total += info.file_size
+            if total > LIMIT:
+                raise ValueError('yt-dlp archive too large')
+            for i in range(1, len(parts) + 1):
+                path = '/'.join(parts[:i])
+                key = path.casefold()
+                kind = 'dir' if i < len(parts) or info.is_dir() else 'file'
+                if key in seen and seen[key] != (path, kind):
+                    raise ValueError('colliding yt-dlp archive paths')
+                seen[key] = (path, kind)
+            if key in members:
+                raise ValueError('duplicate yt-dlp archive member')
+            members.add(key)
+            dest = stage.joinpath('yt-dlp', *parts)
+            if info.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as source, dest.open('xb') as out:
+                shutil.copyfileobj(source, out)
+            if parts[-1].lower() == 'yt-dlp.exe':
+                executables.append(dest.relative_to(stage).as_posix())
+    if len(executables) != 1:
+        raise ValueError('expected one yt-dlp.exe in official archive')
+    return executables[0]
+
+
+def tree_files(root):
+    files = {}
+    for path in root.rglob('*'):
+        if path.is_symlink() or getattr(path, 'is_junction', lambda: False)():
+            raise ValueError('unexpected runtime link')
+        if path.is_file():
+            files[path.relative_to(root).as_posix()] = digest(path)
+        elif not path.is_dir():
+            raise ValueError('unexpected runtime file type')
+    return files
 
 
 def _prepare(target, output, lock, cache):
     spec = lock['targets'][target]
+    windows = target.startswith('windows-')
+    deno_name = 'deno.exe' if windows else 'deno'
+    posix_permissions = os.name != 'nt' and not windows
     yt = spec['yt_dlp']
     deno = spec['deno']
     ytv, dv = lock['yt_dlp_version'], lock['deno_version']
     yfile = verified_asset(cache, f"https://github.com/yt-dlp/yt-dlp/releases/download/{ytv}/{yt['asset']}", yt['sha256'])
     dfile = verified_asset(cache, f"https://github.com/denoland/deno/releases/download/v{dv}/{deno['asset']}", deno['sha256'])
-    # Extract only the exact expected member; never unpack arbitrary paths.
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.stage-') as temp:
         stage = Path(temp)
-        shutil.copyfile(yfile, stage / 'yt-dlp')
+        if windows:
+            yt_name = unpack_windows_yt(yfile, stage)
+        else:
+            yt_name = 'yt-dlp'
+            shutil.copyfile(yfile, stage / yt_name)
+        # Deno is a single executable: extract only its exact expected member.
         with zipfile.ZipFile(dfile) as archive:
-            entries = [info for info in archive.infolist() if info.filename == 'deno']
+            entries = [info for info in archive.infolist() if info.filename == deno_name]
             if len(entries) != 1 or entries[0].file_size > LIMIT or entries[0].is_dir():
                 raise ValueError('unexpected Deno archive')
-            with archive.open(entries[0]) as source, (stage / 'deno').open('wb') as dest:
+            with archive.open(entries[0]) as source, (stage / deno_name).open('wb') as dest:
                 shutil.copyfileobj(source, dest)
-        files = {name: digest(stage / name) for name in ('yt-dlp', 'deno')}
-        manifest = {'schema': 1, 'target': target, 'yt_dlp_version': ytv,
-                    'deno_version': dv, 'files': files}
+        files = tree_files(stage)
+        manifest = {'schema': 2 if windows else 1, 'target': target,
+                    'yt_dlp_version': ytv, 'deno_version': dv, 'files': files}
+        if windows:
+            manifest['yt_dlp_executable'] = yt_name
         # Cache is pinned by archive hashes, not by a possibly edited manifest.
         if output.is_dir():
             try:
                 if (json.loads((output / 'manifest.json').read_text()) == manifest
+                        and (not windows or tree_files(output) == {
+                            **files, 'manifest.json': digest(output / 'manifest.json')})
                         and all((output / n).is_file() and not (output / n).is_symlink()
-                                and digest(output / n) == h and os.access(output / n, os.X_OK)
+                                and digest(output / n) == h
+                                and (not posix_permissions or os.access(output / n, os.X_OK))
                                 for n, h in files.items())):
                     return manifest
             except (OSError, ValueError):
                 pass
-        for name in files:
-            (stage / name).chmod(0o755)
+        if posix_permissions:
+            for name in files:
+                (stage / name).chmod(0o755)
         (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
         output.mkdir(exist_ok=True)
-        # Install verified files first, manifest last. A partial write fails
-        # validation; build staging is not a hot-update mechanism.
-        for name in (*files, 'manifest.json'):
-            os.replace(stage / name, output / name)
+        if windows:
+            # Only replace the managed runtime. Refuse unrelated root entries.
+            allowed = {'yt-dlp', 'yt-dlp.exe', 'deno.exe', 'manifest.json'}
+            if any(p.name not in allowed for p in output.iterdir()):
+                raise ValueError('unexpected files in managed runtime directory')
+            (output / 'manifest.json').unlink(missing_ok=True)
+            old = output / 'yt-dlp'
+            if old.is_symlink() or getattr(old, 'is_junction', lambda: False)():
+                raise ValueError('unexpected runtime link')
+            if old.exists():
+                shutil.rmtree(old)
+            (output / 'yt-dlp.exe').unlink(missing_ok=True)
+            os.replace(stage / 'yt-dlp', old)
+            os.replace(stage / deno_name, output / deno_name)
+            os.replace(stage / 'manifest.json', output / 'manifest.json')
+        else:
+            for name in (*files, 'manifest.json'):
+                os.replace(stage / name, output / name)
         return manifest
 
 

@@ -1,4 +1,4 @@
-# Media extraction — phase 2.1/2.2 (Linux runtime candidate)
+# Media extraction — phase 2.3.1 (Linux and Windows runtime)
 
 Phase 2 is incremental on the phase 1 patch (all six phase 1 tests passed on
 owner's host; live SoundCloud and YouTube Music extraction succeeded using
@@ -70,10 +70,88 @@ other JS runtimes. This is not a general OS sandbox. Local cookie file paths
 are made absolute before launching the child. No user-provided executable path
 or environment override is accepted by the production provider.
 
-On Linux, absence of runtime yields a typed error (e.g. `runtime_missing`,
+On Linux and Windows, absence of runtime yields a typed error (e.g. `runtime_missing`,
 `runtime_integrity_failed`); other OS targets yield `runtime_platform_not_supported`.
-Windows/macOS runtime packaging and Android/iOS embedded engines remain future
+macOS runtime packaging and Android/iOS embedded engines remain future
 work. No hot update, audio/video download, UI or player implemented here.
+
+## Windows: phase 2.3.1 one-folder runtime candidate
+
+Windows x64 and arm64 select the official yt-dlp and Deno executables pinned
+in the same lock (versions unchanged). The Visual Studio target architecture,
+not the build host, determines which files CMake prepares. Both are installed
+under `runtime/yt-dlp/` (the intact official Windows ZIP tree), alongside
+`runtime/deno.exe` and `runtime/manifest.json` beside the Flutter runner. The
+unique `yt-dlp.exe` within the archive is discovered at build time; no guessed
+internal layout. Windows uses manifest schema 2, recording the executable
+relative path and SHA-256 of every unpacked file, including DLLs. The loader
+rejects missing, changed or unlisted files before launching. Linux remains on
+schema 1 and its original standalone executable. Build/install replaces the
+managed Windows runtime tree and removes the obsolete one-file executable. Python 3.8+ is a build-time dependency only; the provisioner
+uses a Windows byte-range lock instead of Unix flock. Normal Windows OS and
+Flutter/native plugin prerequisites (including any required VC++ redistributable)
+still apply. Ship the whole release directory, not just tunehub.exe.
+
+The pinned Windows assets are `yt-dlp_win.zip` (x64) and
+`yt-dlp_win_arm64.zip` (arm64). Their archive SHA-256 values come from the
+same official release metadata. Extraction rejects unsafe paths, duplicate
+or case-colliding entries, symlinks, special files, excessive entry counts
+and oversized expanded archives. No network fetch or unpack at app startup.
+The owner's preliminary x64 benchmark (3 runs each, independent processes)
+showed startup median 2.959 s -> 0.356 s; SoundCloud 4.481 s -> 1.755 s
+(one one-folder outlier of 9.129 s); YouTube Music 6.222 s -> 4.139 s.
+Raw format signatures matched (2 SC, 44 YM, including non-playable formats).
+Owner reported 39.48 MiB expanded executable directory; the installed total
+may vary with archive layout. This is not yet a benchmark of this integration.
+
+PowerShell, from repository root (x64 example):
+
+```powershell
+python -m unittest discover -s packages/tunehub_ytdlp/scripts -p 'test_*.py'
+python packages/tunehub_ytdlp/scripts/prepare_runtime.py --target windows-x64 --output app/build/tunehub-runtime/windows-x64
+cd app
+flutter pub get
+flutter analyze --no-pub
+flutter test --no-pub test/media_extraction_test.dart test/bundled_runtime_test.dart
+flutter build windows --release
+Get-ChildItem .\build\windows\x64\runner\Release\runtime
+```
+
+The prepare command is optional for a Flutter build; CMake invokes it itself.
+The Linux-only QuickJS benchmark is not shipped and its two POSIX fixture tests
+are skipped on Windows. The runtime manager uses absolute executable paths and
+preserves essential Windows OS, user profile, temp and proxy variables while
+excluding arbitrary inherited environment and using its private PATH. It does
+not inherit Python/Deno configuration variables. UTF-8 is explicitly requested
+from yt-dlp. The Windows path and arguments are passed without invoking a shell.
+Paths containing spaces are covered by argument fixtures. Non-ASCII environment
+values are subject to Dart Process.start's documented portability limitations;
+real non-ASCII installation/user paths require native smoke testing.
+
+From app/ after build, compile the development CLI and run against the installed
+copy with the parent PATH removed:
+
+```powershell
+dart compile exe tool/extract_media.dart -o build/extract_media_smoke.exe
+$runtime = (Resolve-Path .\build\windows\x64\runner\Release\runtime).Path
+$smoke = (Resolve-Path .\build\extract_media_smoke.exe).Path
+$oldPath = $env:Path
+try {
+    $env:Path = ''
+    & $smoke --runtime-dir $runtime SC 'https://soundcloud.com/reza-pishro-rail/mirrors'
+    & $smoke --runtime-dir $runtime YM 'https://music.youtube.com/watch?v=qyP_Vi_DHIQ'
+} finally { $env:Path = $oldPath }
+```
+
+A missing-FFmpeg warning may still occur during format selection; FFmpeg is not
+required for this extraction-only flow. Do not hide unrelated warnings. Empty
+PATH is not a fully clean VM, nor does it prove all Windows DLL dependencies are
+bundled. Native process startup, Deno/EJS, TLS, Unicode paths, debug/release,
+ARM64 and clean-machine redistribution remain verification gates. The current
+candidate was prepared using Linux-hosted synthetic fixtures, not Windows/VS.
+The prior one-file x64 integration passed native tests on the owner host;
+the new one-folder integration and ARM64 still require native verification.
+No player, updater, Spotify changes or platform-wide networking changes.
 
 ## Flutter usage (future consumer)
 
@@ -122,12 +200,22 @@ notices, redistribution requirements and source/notice obligations before
 publicly distributing the binary bundle. This candidate does not select a
 TuneHub license or complete a distribution compliance review.
 
-## Verification
+## Verification — historical Linux authoring checks
 
-Authoring environment lacks Dart/Flutter and DNS access to GitHub downloads.
+The phase 2.2 authoring environment lacks Dart/Flutter and DNS access to GitHub downloads.
 Five offline Python provisioner tests passed using synthetic files (cache reuse,
 SHA-256 rejection, repairing corrupt staged files, ZIP traversal/member handling,
 unsupported architecture). CMake fixture build and install smoke also passed
 (using a dummy C target, not Flutter). Dart/Flutter analysis, all Dart tests, actual pinned
 binary downloads, real extraction, Flutter Linux packaging and mobile testing
 must run on the owner's host. No remote branch, push or deployment performed.
+
+### Phase 2.3 authoring checks
+
+All 15 offline Python tests passed on Linux after applying the patch to a
+reconstructed baseline with matching upstream Git blob hashes. The Windows
+CMake include passed synthetic build/install fixtures for both target selections
+and rejected Win32; these are not actual Windows, Visual Studio or Flutter
+builds. Windows-specific locking and Dart subprocess behavior, real binaries,
+Flutter analysis/tests and end-to-end extraction remain to be tested on Windows.
+No branch push or deployment performed.

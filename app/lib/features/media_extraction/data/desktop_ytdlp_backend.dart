@@ -6,7 +6,7 @@ import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
 import '../application/media_extractor.dart';
 
-/// Linux bundled runtime adapter. Never resolves a tool using the system PATH.
+/// Desktop bundled runtime adapter. Never resolves a tool using the system PATH.
 /// Does not download executables or update itself.
 class DesktopYtDlpBackend implements ExtractionBackend {
   final Directory? runtimeDirectory;
@@ -31,6 +31,7 @@ class DesktopYtDlpBackend implements ExtractionBackend {
     '--ignore-config', '--no-plugin-dirs', '--no-remote-components',
     '--no-update', '--no-playlist', '--playlist-end', '1',
     '--skip-download', '--dump-single-json', '--no-progress',
+    '--encoding', 'utf-8',
     '--socket-timeout', '15', '--retries', '1', '--extractor-retries', '1',
     '--no-cache-dir',
     '--no-js-runtimes', '--js-runtimes', 'deno:$denoPath',

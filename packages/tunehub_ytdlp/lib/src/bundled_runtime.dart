@@ -35,75 +35,143 @@ class BundledRuntime {
   /// Use a fixed executable path and a private PATH. Preserve only OS
   /// environment needed for networking, locale and temporary files.
   /// Proxy variables remain supported; future player must use same route.
-  Map<String, String> childEnvironment(Map<String, String> parent) => {
-    for (final entry in parent.entries)
-      if (const {
-        'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE', 'TZ',
-        'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
-        'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
-      }.contains(entry.key) || entry.key.startsWith('LC_'))
-        entry.key: entry.value,
-    'PATH': directory,
-  };
+  Map<String, String> childEnvironment(Map<String, String> parent) {
+    const common = {
+      'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LANGUAGE', 'TZ',
+      'http_proxy', 'https_proxy', 'all_proxy', 'no_proxy',
+      'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY',
+    };
+    const windows = {
+      'SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERPROFILE',
+      'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA',
+      'PROGRAMDATA',
+    };
+    final isWindows = target.startsWith('windows-');
+    return {
+      for (final entry in parent.entries)
+        if (common.contains(isWindows ? entry.key.toUpperCase() : entry.key) ||
+            (isWindows ? entry.key.toUpperCase() : entry.key).startsWith('LC_') ||
+            (isWindows && windows.contains(entry.key.toUpperCase())))
+          (isWindows ? entry.key.toUpperCase() : entry.key): entry.value,
+      'PATH': directory,
+    };
+  }
 
   static String currentTarget() {
-    if (!Platform.isLinux) {
+    if (!Platform.isLinux && !Platform.isWindows) {
       throw const RuntimeException('runtime_platform_not_supported');
     }
     return switch (Abi.current()) {
       Abi.linuxX64 => 'linux-x64',
       Abi.linuxArm64 => 'linux-arm64',
+      Abi.windowsX64 => 'windows-x64',
+      Abi.windowsArm64 => 'windows-arm64',
       _ => throw const RuntimeException('runtime_arch_not_supported'),
     };
+  }
+
+  static bool _safeWindowsPath(String name) {
+    final invalid = RegExp(r'[<>:"\\|?*\x00-\x1f]');
+    final reserved = RegExp(
+      r'^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$',
+      caseSensitive: false,
+    );
+    return name.split('/').every((part) => part.isNotEmpty &&
+        part != '.' && part != '..' && !part.endsWith('.') &&
+        !part.endsWith(' ') && !invalid.hasMatch(part) &&
+        !reserved.hasMatch(part.split('.').first));
   }
 
   /// Release: resolve relative to the actual app executable, never CWD or PATH.
   /// Explicit directory is for trusted developer tools and tests only.
   static Future<BundledRuntime> load({Directory? directory}) async {
     final target = currentTarget();
+    final suffix = Platform.isWindows ? '.exe' : '';
+    final denoName = 'deno$suffix';
+    final separator = Platform.pathSeparator;
     final root = directory ?? Directory(
-      '${File(Platform.resolvedExecutable).parent.path}/runtime',
+      '${File(Platform.resolvedExecutable).parent.path}${separator}runtime',
     );
     try {
       if (!await root.exists()) {
         throw const RuntimeException('runtime_missing');
       }
       final absolute = await root.resolveSymbolicLinks();
-      final manifest = File('$absolute/manifest.json');
+      final manifest = File('$absolute${separator}manifest.json');
       if (!await manifest.exists()) {
         throw const RuntimeException('runtime_missing');
       }
-      if (await manifest.length() > 16384) {
+      if (await manifest.length() > (Platform.isWindows ? 1024 * 1024 : 16384)) {
         throw const RuntimeException('runtime_manifest_invalid');
       }
       final json = jsonDecode(await manifest.readAsString());
-      if (json is! Map<String, dynamic> || json['schema'] != 1 ||
+      if (json is! Map<String, dynamic> || json['schema'] != (Platform.isWindows ? 2 : 1) ||
           json['target'] != target || json['files'] is! Map ||
           json['yt_dlp_version'] is! String || json['deno_version'] is! String) {
         throw const RuntimeException('runtime_manifest_invalid');
       }
       final hashes = json['files'] as Map;
-      for (final name in ['yt-dlp', 'deno']) {
-        final file = File('$absolute/$name');
-        final expected = hashes[name];
-        if (expected is! String || !RegExp(r'^[a-f0-9]{64}$').hasMatch(expected)) {
+      final ytName = Platform.isWindows ? json['yt_dlp_executable'] : 'yt-dlp';
+      if (ytName is! String || !hashes.containsKey(ytName) ||
+          !hashes.containsKey(denoName) ||
+          (Platform.isWindows && (!ytName.startsWith('yt-dlp/') ||
+              ytName.split('/').last.toLowerCase() != 'yt-dlp.exe')) ||
+          hashes.length > 4097) {
+        throw const RuntimeException('runtime_manifest_invalid');
+      }
+      final names = <String>{};
+      for (final entry in hashes.entries) {
+        final name = entry.key;
+        final expected = entry.value;
+        if (name is! String || expected is! String ||
+            !RegExp(r'^[a-f0-9]{64}$').hasMatch(expected) ||
+            (Platform.isWindows
+                ? (name != denoName && !name.startsWith('yt-dlp/')) ||
+                    !_safeWindowsPath(name)
+                : name != ytName && name != denoName) ||
+            !names.add(Platform.isWindows ? name.toLowerCase() : name)) {
           throw const RuntimeException('runtime_manifest_invalid');
         }
+      }
+      if (Platform.isWindows) {
+        // Reject unexpected files (including an obsolete one-file executable)
+        // and links before loading any executable or dependency.
+        final actual = <String>{};
+        await for (final entity in Directory(absolute).list(
+          recursive: true, followLinks: false,
+        )) {
+          if (entity is Directory) continue;
+          if (entity is! File) {
+            throw const RuntimeException('runtime_integrity_failed');
+          }
+          final name = entity.path.substring(absolute.length + 1)
+              .replaceAll(separator, '/');
+          if (name != 'manifest.json') actual.add(name);
+        }
+        if (!actual.containsAll(hashes.keys.cast<String>())) {
+          throw const RuntimeException('runtime_missing');
+        }
+        if (actual.length != hashes.length) {
+          throw const RuntimeException('runtime_integrity_failed');
+        }
+      }
+      for (final name in hashes.keys.cast<String>()) {
+        final file = File('$absolute$separator${name.replaceAll('/', separator)}');
         if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file) {
           throw const RuntimeException('runtime_missing');
         }
-        if (((await file.stat()).mode & 0x49) == 0) {
+        if (!Platform.isWindows && ((await file.stat()).mode & 0x49) == 0) {
           throw const RuntimeException('runtime_not_executable');
         }
         final digest = await sha256.bind(file.openRead()).first;
-        if (digest.toString() != expected) {
+        if (digest.toString() != hashes[name]) {
           throw const RuntimeException('runtime_integrity_failed');
         }
       }
       return BundledRuntime._(
         directory: absolute,
-        executable: '$absolute/yt-dlp',
-        denoExecutable: '$absolute/deno',
+        executable: '$absolute$separator${ytName.replaceAll('/', separator)}',
+        denoExecutable: '$absolute$separator$denoName',
         ytDlpVersion: json['yt_dlp_version'] as String,
         denoVersion: json['deno_version'] as String,
         target: target,

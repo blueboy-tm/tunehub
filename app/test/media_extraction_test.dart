@@ -96,6 +96,15 @@ void main() {
     expect(backend.calls, 1);
   });
 
+  test('keeps Windows paths with spaces and drive colon in single arguments', () {
+    const deno = r'C:\Program Files\TuneHub\runtime\deno.exe';
+    const cookies = r'C:\Users\Example\private cookies.txt';
+    final args = DesktopYtDlpBackend().arguments(Uri.parse('https://youtu.be/example'),
+      denoPath: deno, cookieFile: cookies);
+    expect(args[args.indexOf('--js-runtimes') + 1], 'deno:$deno');
+    expect(args[args.indexOf('--cookies') + 1], cookies);
+  });
+
   test('uses separate CLI arguments, no download or automatic update', () {
     final url = Uri.parse('https://www.youtube.com/watch?v=example&x=1');
     final args = DesktopYtDlpBackend().arguments(url, denoPath: '/trusted/deno', cookieFile: '/private/file with spaces.txt');
@@ -103,5 +112,6 @@ void main() {
     expect(args.sublist(args.length - 2), ['--', url.toString()]);
     expect(args, containsAll(['--no-update', '--no-plugin-dirs', '--no-remote-components', '--no-js-runtimes']));
     expect(args, isNot(contains('-U')));
+    expect(args.sublist(args.indexOf('--encoding'), args.indexOf('--encoding') + 2), ['--encoding', 'utf-8']);
   });
 }

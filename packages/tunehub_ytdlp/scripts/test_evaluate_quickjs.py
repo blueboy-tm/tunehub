@@ -1,5 +1,6 @@
 """Offline tests for evaluation; no real media requests or binaries."""
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -49,6 +50,7 @@ class EvaluationTests(unittest.TestCase):
         self.assertEqual(evaluation.warning_summary('WARNING: ffmpeg not found\nWARNING: [jsc] challenge failed secret\nWARNING: private URL\n'),
                          {'ffmpeg_missing': 1, 'javascript_warning': 1, 'other_warning': 1})
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX executable permissions')
     def test_prepared_qjs_hash_and_executable(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -65,6 +67,7 @@ class EvaluationTests(unittest.TestCase):
                     evaluation.prepare_qjs(root / 'eval', 'linux-x64', lock)
                 self.assertEqual(qjs.read_bytes(), b'fake qjs')
 
+    @unittest.skipUnless(os.name == 'posix', 'POSIX shebang fixture')
     def test_actual_subprocess_fixture(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
