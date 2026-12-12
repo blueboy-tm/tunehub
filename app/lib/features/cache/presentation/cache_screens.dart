@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
-import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+import 'package:tunehub_app/features/cache/application/cache_controller.dart';
+import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 
-class StorageScreen extends StatefulWidget {
-  final Discovery discovery;
-  const StorageScreen({super.key, required this.discovery});
+class StorageScreen extends ConsumerStatefulWidget {
+  const StorageScreen({super.key});
   @override
-  State<StorageScreen> createState() => _StorageScreenState();
+  ConsumerState<StorageScreen> createState() => _StorageScreenState();
 }
 
-class _StorageScreenState extends State<StorageScreen> {
+class _StorageScreenState extends ConsumerState<StorageScreen> {
   final selected = <CacheCategory>{};
   String? provider;
   bool busy = false;
@@ -25,18 +27,11 @@ class _StorageScreenState extends State<StorageScreen> {
 
   Future<void> _inspect() async {
     try {
-      final counts = await widget.discovery.cacheUsage();
-      final bytes = await widget.discovery.repository.cacheFileBytes(
-        widget.discovery.identityStore,
-      );
-      final (files, size) = await widget.discovery.artwork.usage();
-      counts[CacheCategory.artwork]!
-        ..entries = files
-        ..bytes = size;
+      final result = await ref.read(cacheControllerProvider).inspect();
       if (mounted) {
         setState(() {
-          usage = counts;
-          fileBytes = bytes;
+          usage = result.usage;
+          fileBytes = result.fileBytes;
         });
       }
     } catch (failure) {
@@ -81,7 +76,7 @@ class _StorageScreenState extends State<StorageScreen> {
       error = null;
     });
     try {
-      await widget.discovery.clearCached(
+      await ref.read(cacheControllerProvider).clear(
         CacheSelection(
           categories,
           provider: all ? null : provider,
@@ -99,6 +94,8 @@ class _StorageScreenState extends State<StorageScreen> {
   @override
   Widget build(BuildContext context) {
     final images = PaintingBinding.instance.imageCache;
+    final limits = ref.watch(cacheLimitsProvider);
+    final controller = ref.read(cacheControllerProvider);
     return Scaffold(
       appBar: AppBar(
         title: Text(tr(context, 'Storage & Cache', 'فضای ذخیره‌سازی و حافظه')),
@@ -116,14 +113,14 @@ class _StorageScreenState extends State<StorageScreen> {
           ListTile(
             title: Text(tr(context, 'Search cache limit', 'سقف حافظهٔ جستجو')),
             trailing: DropdownButton<int>(
-              value: widget.discovery.searchLimit,
+              value: limits.search,
               items: [
                 for (final count in {
                   16,
                   64,
                   128,
                   256,
-                  widget.discovery.searchLimit,
+                  limits.search,
                 }.toList()..sort())
                   DropdownMenuItem(value: count, child: Text('$count')),
               ],
@@ -131,7 +128,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   ? null
                   : (limit) {
                       if (limit != null) {
-                        setState(() => widget.discovery.setSearchLimit(limit));
+                        controller.setSearchLimit(limit);
                       }
                     },
             ),
@@ -139,14 +136,14 @@ class _StorageScreenState extends State<StorageScreen> {
           ListTile(
             title: Text(tr(context, 'Image memory limit', 'سقف حافظهٔ تصاویر')),
             trailing: DropdownButton<int>(
-              value: widget.discovery.artworkLimitMiB,
+              value: limits.artworkMiB,
               items: [
                 for (final size in {
                   16,
                   32,
                   64,
                   128,
-                  widget.discovery.artworkLimitMiB,
+                  limits.artworkMiB,
                 }.toList()..sort())
                   DropdownMenuItem(value: size, child: Text('$size MiB')),
               ],
@@ -154,7 +151,7 @@ class _StorageScreenState extends State<StorageScreen> {
                   ? null
                   : (size) {
                       if (size != null) {
-                        setState(() => widget.discovery.setArtworkLimit(size));
+                        controller.setArtworkLimit(size);
                       }
                     },
             ),

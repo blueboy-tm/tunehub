@@ -9,7 +9,7 @@ Status: migration in progress; not yet approved for the playback milestone.
 - Flutter: app/ composition root and router; core/ infrastructure and policy; shared/ UI primitives; features/ capability-owned application, domain, data and presentation code.
 - Riverpod is restricted to Flutter application/presentation. The session provider injects one restored Discovery instance; preferences, search, provider policy and route-scoped detail state have dedicated Notifier controllers. No code generation or global service locator.
 - Feature pages are independent libraries. A routing contract implemented by the composition root prevents shared widgets from importing detail pages and removes the former screens.dart part library.
-- Row reconciliation, provider selection, canonical projection and identity index, persistent cache maintenance, diagnostics and storage serialization have independent testable units. CanonicalRepository owns verified URL relationships and exact-page artwork; CacheStorageService owns scoped persistent cache maintenance. Session coordination still owns cancellation and generation ordering. The detail registry, pagination bounds and cache maintenance queue are independent units. Route-scoped Riverpod controllers observe session-owned entries rather than owning provider requests. Discovery, DetailEntry and canonical/cache extensions still share a transitional Dart library for transaction/generation safety. Do not copy that coordination into new features.
+- Row reconciliation, provider selection, canonical projection and identity index, persistent cache maintenance, diagnostics and storage serialization have independent testable units. CanonicalRepository owns verified URL relationships and exact-page artwork; CacheStorageService owns scoped persistent cache maintenance. Session coordination still owns cancellation and generation ordering. The detail registry, pagination bounds and cache maintenance queue are independent units. Route-scoped Riverpod controllers observe session-owned entries rather than owning provider requests. DetailEntry is an independent library that receives an explicit DetailSession contract; only the canonical and runtime cache extensions remain parts of Discovery. Per-entry cache invalidation is owned by DetailEntry. StorageScreen uses an injected cache application controller and reactive cache limits. Do not copy that coordination into new features.
 - Existing storage keys, preferences, cache schemas, provider settings, UI behavior and public core API are intended to remain unchanged. Runtime parity must be tested.
 - No empty future-feature directories or new playback, library, playlist or recommendation implementation.
 
@@ -21,8 +21,8 @@ Presentation -> application controllers -> domain/services -> injected infrastru
 
 1. Restore the remaining historical offline regression tests from the private Goal 4.2.1 backup, adapting imports; avoid raw response captures and secrets.
 2. Run both analyzers, offline tests, native Linux smoke and Android build; regenerate app/pubspec.lock after resolving Riverpod. Review dependency changes.
-3. Complete detail fetching/session ports, runtime cache invalidation and settings persistence separation from Discovery; preserve cancellation, generation guards, ordering and exact provider identity.
-4. Migrate cache views and shared artwork/item action adapters away from the legacy shared notifier. Add state/lifecycle and provider-policy tests for each.
+3. Complete runtime cache/session coordination and settings persistence separation from Discovery; preserve cancellation, generation guards, ordering and exact provider identity.
+4. Migrate shared artwork/item action adapters away from the legacy shared notifier. Add state/lifecycle and provider-policy tests for each.
 5. Remove transitional adapters only after parity; compare cold/warm search, catalog pagination, artwork and disabled-provider behavior against the existing baseline.
 
 ## Verification commands
@@ -38,3 +38,5 @@ Regenerate and commit the Flutter lockfile with the host SDK. Do not mark this m
 - Subsequent canonical repository and persistent cache service extraction adds three offline tests; execution pending. The host-generated app/pubspec.lock still needs to be committed by the owner.
 
 - User verified `7f2c93d`: both analyzers clean, 1 core and 12 Flutter tests passed. The following detail-state, registry, catalog limits and maintenance-queue changes are awaiting host verification.
+
+- User verified `cd98fbc`: both analyzers clean, 1 core and 18 Flutter tests passed. The DetailSession boundary, per-entry invalidation and cache page controller changes require host verification.

@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
-import 'discovery.dart';
+import 'detail_entry.dart';
 
 /// Read-only view snapshot; session-owned DetailEntry retains the actual
 /// catalog, shared in-flight requests and cache lifetime.
