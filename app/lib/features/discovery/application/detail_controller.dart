@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'detail_entry.dart';
+import 'possible_source_view.dart';
 
 /// Read-only view snapshot; session-owned DetailEntry retains the actual
 /// catalog, shared in-flight requests and cache lifetime.
@@ -16,6 +17,7 @@ class DetailViewState {
   final Set<String> enabled;
   final Map<MusicKind, List<MusicItem>> sections;
   final List<MusicItem> alternateTracks;
+  final List<PossibleSourceView> possibleSources;
 
   DetailViewState.fromEntry(DetailEntry entry)
     : item = entry.visibleItem ??
@@ -35,7 +37,8 @@ class DetailViewState {
         for (final kind in MusicKind.values)
           kind: List<MusicItem>.unmodifiable(entry.rows(kind)),
       }),
-      alternateTracks = List.unmodifiable(entry.alternateTracks);
+      alternateTracks = List.unmodifiable(entry.alternateTracks),
+      possibleSources = List.unmodifiable(entry.possibleSources);
 
   List<MusicItem> rows(MusicKind kind) => sections[kind] ?? const [];
 }

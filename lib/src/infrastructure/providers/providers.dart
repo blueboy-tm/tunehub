@@ -16,10 +16,42 @@ import '../network/request_telemetry.dart';
 import '../../common/provider_errors.dart';
 export '../../common/provider_errors.dart' show safeError;
 part 'provider_details.dart';
+part 'ym_discography.dart';
 
 Json map(dynamic x)=>x is Map?Map<String,dynamic>.from(x):{};
 List<dynamic> list(dynamic x)=>x is List?x:[];
 String str(dynamic x)=>x is String?x:x is num?x.toString():'';
+
+final _videoIdPattern = RegExp(r'^[\w-]{11}$');
+
+/// The SDK's watch row can declare a song/video switcher target. Keep the
+/// declaration scoped to that exact row and separate from resource identity.
+Json? parseYtMusicWatchCounterpart(String videoId, Json track) {
+  if (!_videoIdPattern.hasMatch(videoId) || track['videoId'] != videoId) return null;
+  final counterpart = map(track['counterpart']);
+  final target = counterpart['videoId'];
+  if (target is! String || !_videoIdPattern.hasMatch(target) || target == videoId) {
+    return null;
+  }
+  String? mediaKind(Object? type) => switch (type) {
+    'MUSIC_VIDEO_TYPE_ATV' => 'audio',
+    'MUSIC_VIDEO_TYPE_OMV' || 'MUSIC_VIDEO_TYPE_UGC' => 'video',
+    _ => null,
+  };
+  final sourceKind = mediaKind(track['videoType']);
+  final targetKind = mediaKind(counterpart['videoType']);
+  if (sourceKind != null && sourceKind == targetKind) return null;
+  return {
+    'provider': 'YM',
+    'source_id': videoId,
+    'id': target,
+    'relationship': 'audio_video_counterpart',
+    'provenance': 'exact_watch_track',
+    if (counterpart['videoType'] case final String type when type.isNotEmpty)
+      'video_type': type,
+  };
+}
+
 String firstText(Iterable<dynamic> values)=>values.map(str).firstWhere((x)=>x.isNotEmpty,orElse:()=> '');
 int? positive(dynamic x)=>x is num&&x>0?x.round():null;
 int? millis(dynamic x){if(x is Duration)return x.inMilliseconds;if(x is num)return x>0?(x*1000).round():null;if(x is! String)return null;
@@ -147,6 +179,11 @@ Future<ym.YTMusic> _youtubeMusicClient() async {
 /// Anonymous YouTube Music: separate quotas for Songs and Videos.
 class YouTubeMusicProvider implements IncrementalDetailProvider, TrackSearchProvider,
     IdentitySearchProvider, ArtistEvidenceProvider {
+  YouTubeMusicProvider({Future<ym.YTMusic> Function()? clientFactory})
+      : _clientFactory = clientFactory ?? _youtubeMusicClient;
+
+  final Future<ym.YTMusic> Function() _clientFactory;
+
   @override
   Future<SourceDetail> fetchArtistEvidence(MusicItem item, String url, DetailOptions options) =>
       _ymDetail(this, item, url, options, retainVideoPreviews: true);
@@ -162,7 +199,7 @@ class YouTubeMusicProvider implements IncrementalDetailProvider, TrackSearchProv
     final warnings=<String,String>{};
     final batches=await Future.wait(filters.entries.map((entry)async{
       try{
-        final client=await _youtubeMusicClient();
+        final client=await _clientFactory();
         try{
           final results=await client.search(query,filter:entry.value,limit:limit);
           final out=<Hit>[];
@@ -216,7 +253,7 @@ class YouTubeProvider implements IncrementalDetailProvider, TrackSearchProvider,
 
   @override Future<Hit> lookupVideo(String videoId)async{
     if(!RegExp(r'^[\w-]{11}$').hasMatch(videoId))throw ArgumentError('Invalid video ID');
-    final client=_youtubeClient();try{return _ytVideo(await client.videos.get(videoId),0,tentative:false);}finally{client.close();}
+    final client=_youtubeClient();try{return _ytVideo(await client.videos.get(videoId),0,tentative:false).copyWith(artists:const []);}finally{client.close();}
   }
   @override Future<SourceDetail> fetchDetail(MusicItem item,String url,DetailOptions options)=>_ytDetail(this,item,url,options);
   @override Future<SourceDetail> extendDetail(MusicItem item,String url,DetailOptions options,SourceDetail previous)=>_ytDetail(this,item,url,options,previous:previous);
@@ -249,10 +286,10 @@ class YouTubeProvider implements IncrementalDetailProvider, TrackSearchProvider,
         final topic=RegExp(r'\s+-\s+Topic$',caseSensitive:false);final isTopic=topic.hasMatch(author)||topic.hasMatch(title);
         final artist=author.replaceFirst(topic,'');final rawTitle=title;var path='';
         if(k=='artists'&&RegExp(r'^UC[\w-]{22}$').hasMatch(id)){path='channel/$id';title=title.replaceFirst(topic,'');}
-        if(k=='tracks'&&RegExp(r'^[\w-]{11}$').hasMatch(id)){path='watch?v=$id';title=cleanTrackTitle(title,[artist]);}
+        if(k=='tracks'&&RegExp(r'^[\w-]{11}$').hasMatch(id)){path='watch?v=$id';title=cleanTrackTitle(title,const []);}
         if(k=='albums'&&validYouTubePlaylistId(id)){path='playlist?list=$id';}
         if(path.isEmpty)continue;
-        out.add(Hit(kind:k,platform:platform,id:id,title:title,url:'https://www.youtube.com/$path',artists:k=='artists'||artist.isEmpty?[]:[artist],durationMs:duration,youtubeId:id,rank:out.length,tentative:!isTopic&&k!='albums',rawTitle:rawTitle,channelId:channelId,
+        out.add(Hit(kind:k,platform:platform,id:id,title:title,url:'https://www.youtube.com/$path',artists:k=='albums'&&artist.isNotEmpty?[artist]:[],durationMs:duration,youtubeId:id,rank:out.length,tentative:k=='tracks'||(!isTopic&&k!='albums'),rawTitle:rawTitle,channelId:channelId,profileName:k=='tracks'?author:'',
           rawReleaseType:k=='albums'&&!id.startsWith('OLAK5uy_')?'playlist':'',
           artwork:[if(k=='tracks')...youtubeVideoArtwork(id),...googleArtworkVariants(_artwork([for(final thumbnail in (x as yt.SearchResult).thumbnails)
             {'url':thumbnail.url.toString(),'width':thumbnail.width,'height':thumbnail.height}]))]));

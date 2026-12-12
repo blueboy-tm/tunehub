@@ -1,0 +1,340 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tunehub_app/app/dependencies.dart';
+import 'package:tunehub_app/app/router.dart';
+import 'package:tunehub_app/core/storage/local_repository.dart';
+import 'package:tunehub_app/features/discovery/application/detail_controller.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+
+import 'provider_matrix_test.dart' show MatrixProvider, setup;
+
+const _known = {'Spotify', 'SC'};
+
+Hit _track(String provider, String id, {String videoType = ''}) => Hit(
+  kind: 'tracks',
+  platform: provider,
+  id: id,
+  title: 'Harbor Lights',
+  artists: const ['Ari Vale', 'Mina Lane'],
+  url: switch (provider) {
+    'YM' => 'https://music.youtube.com/watch?v=$id',
+    'Y' => 'https://www.youtube.com/watch?v=$id',
+    _ => 'https://example.test/$provider/$id',
+  },
+  durationMs: 197000,
+  youtubeId: provider == 'YM' || provider == 'Y' ? id : '',
+  videoType: videoType,
+);
+
+MusicItem _item(Hit track, Map<String, String> links) => MusicItem(
+  kind: MusicKind.track,
+  name: track.title,
+  artists: track.artists,
+  links: links,
+);
+
+class _TrackProvider extends MatrixProvider {
+  final List<Hit> tracks;
+  List<Hit> cards;
+  final unavailable = <String>{};
+  Completer<void>? searchStarted;
+  Future<ProviderResult>? nextSearch;
+
+  _TrackProvider(super.platform, this.tracks) : cards = tracks;
+
+  @override
+  Future<ProviderResult> searchIdentity(
+    MusicKind kind,
+    String query, {
+    int limit = 10,
+  }) async {
+    operation('identity');
+    final pending = nextSearch;
+    nextSearch = null;
+    searchStarted?.complete();
+    searchStarted = null;
+    return pending ?? ProviderResult(cards);
+  }
+
+  @override
+  Future<SourceDetail> fetchDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+  ) async {
+    operation('detail');
+    if (unavailable.contains(url)) {
+      throw TimeoutException('Unavailable fixture');
+    }
+    return SourceDetail(tracks.singleWhere((track) => track.url == url));
+  }
+}
+
+class _Fixture {
+  final spotify = _TrackProvider('Spotify', [_track('Spotify', 'studio')]);
+  final soundCloud = _TrackProvider('SC', [_track('SC', 'studio')]);
+  final music = _TrackProvider('YM', [
+    _track('YM', 'abcdefghijk', videoType: 'MUSIC_VIDEO_TYPE_ATV'),
+    _track('YM', 'lmnopqrstuv', videoType: 'MUSIC_VIDEO_TYPE_OMV'),
+  ]);
+  final youtube = _TrackProvider('Y', [
+    _track('Y', '12345678901'),
+    _track('Y', '12345678902'),
+  ]);
+  final store = LocalRepository(MemoryIdentityCacheStore());
+  late final Discovery session;
+  late final DetailEntry entry;
+
+  _Fixture({bool includeYouTube = false}) {
+    session = setup([spotify, soundCloud, music, youtube], store);
+    session.updateSettings(active: {..._known, 'YM', if (includeYouTube) 'Y'});
+    entry = session.entryFor(seed);
+    addTearDown(session.dispose);
+  }
+
+  Hit get audio => music.tracks.first;
+  Hit get video => music.tracks.last;
+  Map<String, String> get verified => {
+    'Spotify': spotify.tracks.single.url,
+    'SC': soundCloud.tracks.single.url,
+  };
+  MusicItem get seed => _item(spotify.tracks.single, verified);
+  int get requests =>
+      spotify.requests +
+      soundCloud.requests +
+      music.requests +
+      youtube.requests;
+  Future<void> resolve() =>
+      entry.load(mode: IdentityResolutionMode.missingOnly);
+}
+
+Widget _detail(_Fixture fixture) => ProviderScope(
+  overrides: [
+    discoveryProvider.overrideWithValue(fixture.session),
+    navigationProvider.overrideWithValue(const TuneHubRouter()),
+  ],
+  child: MaterialApp(home: DetailScreen(entry: fixture.entry)),
+);
+
+Finder _row(Hit hit) =>
+    find.byKey(ValueKey(('possible-source', hit.platform, hit.id)));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'session candidates remain separate from verified links and disk state',
+    () async {
+      final fixture = _Fixture();
+      await fixture.resolve();
+      final view = DetailViewState.fromEntry(fixture.entry);
+      expect(view.item.links, fixture.verified);
+      expect(view.possibleSources.map((source) => source.id), [
+        fixture.audio.id,
+        fixture.video.id,
+      ]);
+      expect(view.possibleSources.first.url, fixture.audio.url);
+      expect(view.possibleSources.first.artists, fixture.audio.artists);
+      expect(view.possibleSources.first.durationMs, fixture.audio.durationMs);
+      expect(view.possibleSources.first.videoType, fixture.audio.videoType);
+      expect(() => view.possibleSources.clear(), throwsUnsupportedError);
+      expect(fixture.session.entryFor(fixture.seed), same(fixture.entry));
+      final requests = fixture.requests;
+      await fixture.store.settled;
+      final disk = (await fixture.store.detail(fixture.entry.key))!;
+      expect(disk['snapshot']['identity'], isNull);
+      expect(disk['snapshot']['possible_sources'], isNull);
+      expect(
+        (disk['source_samples'] as Map).keys,
+        unorderedEquals(fixture.verified.values),
+      );
+      expect(disk['snapshot']['item']['links'], fixture.verified);
+
+      final restored = setup([
+        fixture.spotify,
+        fixture.soundCloud,
+        fixture.music,
+      ], fixture.store);
+      addTearDown(restored.dispose);
+      await restored.restore();
+      restored.updateSettings(active: _known);
+      final reopened = restored.entryFor(fixture.seed);
+      expect(reopened.possibleSources, isEmpty);
+      await reopened.load();
+      expect(reopened.item.links, fixture.verified);
+      expect(reopened.possibleSources, isEmpty);
+      expect(fixture.requests, requests);
+    },
+  );
+
+  test(
+    'known-only refresh retains candidates and authoritative results replace them',
+    () async {
+      final fixture = _Fixture();
+      await fixture.resolve();
+      expect(fixture.entry.possibleSources, hasLength(2));
+      await fixture.entry.load(mode: IdentityResolutionMode.knownOnly);
+      expect(fixture.entry.possibleSources, hasLength(2));
+      fixture.music.cards = [];
+      await fixture.resolve();
+      expect(fixture.entry.possibleSources, isEmpty);
+      expect(fixture.entry.item.links, fixture.verified);
+      fixture.music.cards = fixture.music.tracks;
+      await fixture.resolve();
+      expect(fixture.entry.possibleSources, hasLength(2));
+      fixture.music.cards = [fixture.audio];
+      await fixture.resolve();
+      expect(fixture.entry.possibleSources, isEmpty);
+      expect(fixture.entry.item.links, {
+        ...fixture.verified,
+        'YM': fixture.audio.url,
+      });
+    },
+  );
+
+  test(
+    'provider retry replaces only the retried provider candidates',
+    () async {
+      final fixture = _Fixture(includeYouTube: true);
+      fixture.music.unavailable.add(fixture.video.url);
+      await fixture.resolve();
+      expect(
+        fixture.entry.possibleSources.map((source) => source.provider),
+        unorderedEquals(['YM', 'Y', 'Y']),
+      );
+      expect(fixture.entry.retryableProviders, contains('YM'));
+      final youtubeRequests = fixture.youtube.requests;
+      fixture.music.cards = [];
+      await fixture.entry.load(force: true, target: 'YM');
+      expect(fixture.entry.possibleSources.map((source) => source.provider), [
+        'Y',
+        'Y',
+      ]);
+      expect(fixture.entry.item.links, fixture.verified);
+      expect(fixture.youtube.requests, youtubeRequests);
+    },
+  );
+
+  test(
+    'policy hides candidates and an older cancelled result cannot replace them',
+    () async {
+      final fixture = _Fixture();
+      await fixture.resolve();
+      final pending = Completer<ProviderResult>();
+      final started = Completer<void>();
+      fixture.music.nextSearch = pending.future;
+      fixture.music.searchStarted = started;
+      final stale = fixture.resolve();
+      await started.future;
+      expect(fixture.entry.possibleSources, hasLength(2));
+      final requests = fixture.requests;
+      fixture.session.updateSettings(active: _known);
+      expect(fixture.entry.possibleSources, isEmpty);
+      fixture.session.updateSettings(active: {..._known, 'YM'});
+      expect(fixture.entry.possibleSources, hasLength(2));
+      expect(fixture.requests, requests);
+
+      fixture.music.unavailable.add(fixture.video.url);
+      await fixture.resolve();
+      expect(fixture.entry.possibleSources.single.id, fixture.audio.id);
+      pending.complete(const ProviderResult([]));
+      await stale;
+      expect(fixture.entry.possibleSources.single.id, fixture.audio.id);
+      expect(fixture.entry.item.links, fixture.verified);
+    },
+  );
+
+  testWidgets(
+    'track detail shows both candidates beside verified provider links',
+    (tester) async {
+      final fixture = _Fixture();
+      await fixture.resolve();
+      final requests = fixture.requests;
+      await tester.binding.setSurfaceSize(const Size(900, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_detail(fixture));
+      await tester.pumpAndSettle();
+      expect(find.text('Possible Sources'), findsOneWidget);
+      expect(_row(fixture.audio), findsOneWidget);
+      expect(_row(fixture.video), findsOneWidget);
+      expect(
+        find.textContaining(
+          'YouTube Music · Ari Vale, Mina Lane · 3:17 · Audio',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('3:17 · Video'), findsOneWidget);
+      expect(
+        find.textContaining('Multiple compatible editions.'),
+        findsNWidgets(2),
+      );
+      expect(find.widgetWithText(OutlinedButton, 'Spotify'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'SoundCloud'), findsOneWidget);
+      expect(
+        find.widgetWithText(OutlinedButton, 'YouTube Music'),
+        findsNothing,
+      );
+      expect(fixture.requests, requests);
+      fixture.music.cards = [];
+      await tester.tap(find.byTooltip('Item actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Resolve missing sources'));
+      await tester.pumpAndSettle();
+      expect(find.text('Possible Sources'), findsNothing);
+      expect(find.widgetWithText(OutlinedButton, 'Spotify'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'SoundCloud'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'an incomplete candidate opens externally without changing identity',
+    (tester) async {
+      final fixture = _Fixture();
+      fixture.music.unavailable.add(fixture.video.url);
+      await fixture.resolve();
+      final requests = fixture.requests;
+      final opened = <String>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'launch');
+        expect(call.arguments['useWebView'], false);
+        opened.add(call.arguments['url'] as String);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      await tester.binding.setSurfaceSize(const Size(900, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(_detail(fixture));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Another eligible source could not be checked.'),
+        findsOneWidget,
+      );
+      expect(_row(fixture.video), findsNothing);
+      await tester.tap(
+        find.descendant(
+          of: _row(fixture.audio),
+          matching: find.byTooltip('Open in browser'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(opened, [fixture.audio.url]);
+      expect(fixture.entry.item.links, fixture.verified);
+      final candidateOnly = _item(fixture.audio, {'YM': fixture.audio.url});
+      final projected = fixture.session.projectItem(candidateOnly)!;
+      expect(projected.links, candidateOnly.links);
+      expect(projected.source['canonical_id'], isNull);
+      expect(fixture.requests, requests);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+}

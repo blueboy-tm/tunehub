@@ -164,6 +164,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         ),
                         const SizedBox(height: 12),
                         _links(context, item.links, view),
+                        if (view.kind == MusicKind.track &&
+                            view.possibleSources.isNotEmpty)
+                          _possibleSources(context, view),
                         if (item.kind == MusicKind.album &&
                             sections[MusicKind.track]!.length <
                                 (view.snapshot?['tracks'] as List? ?? [])
@@ -371,13 +374,78 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         final duration = row['duration_ms'];
         final year = row['year'];
         if (duration is int) {
-          final time = Duration(milliseconds: duration);
-          return '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}';
+          return _durationLabel(duration);
         }
         if (year is String && year.isNotEmpty) return year;
       }
     }
     return null;
+  }
+
+  String _durationLabel(int milliseconds) {
+    final time = Duration(milliseconds: milliseconds);
+    return '${time.inMinutes}:${(time.inSeconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  Widget _possibleSources(BuildContext context, DetailViewState view) {
+    String? classification(String? videoType) => switch (videoType) {
+      'MUSIC_VIDEO_TYPE_ATV' => tr(context, 'Audio', 'صوتی'),
+      'MUSIC_VIDEO_TYPE_OMV' || 'MUSIC_VIDEO_TYPE_UGC' =>
+        tr(context, 'Video', 'ویدیو'),
+      _ => null,
+    };
+    String reasonLabel(String reason) => switch (reason) {
+      'multiple_proven_candidates' => tr(
+        context, 'Multiple compatible editions.', 'چند نسخهٔ سازگار پیدا شد.',
+      ),
+      'incomplete_candidate_verification' => tr(
+        context,
+        'Another eligible source could not be checked.',
+        'بررسی یک منبع احتمالی دیگر ممکن نبود.',
+      ),
+      _ => tr(context, 'Recording identity is unconfirmed.', 'هویت این ضبط تأیید نشده است.'),
+    };
+
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            tr(context, 'Possible Sources', 'منابع احتمالی'),
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          for (final source in view.possibleSources)
+            ListTile(
+              key: ValueKey(('possible-source', source.provider, source.id)),
+              contentPadding: EdgeInsets.zero,
+              title: Text(source.title),
+              subtitle: Text([
+                [
+                  providerNames[source.provider] ?? source.provider,
+                  if (source.artists.isNotEmpty) source.artists.join(', '),
+                  if (source.durationMs case final int ms when ms > 0)
+                    _durationLabel(ms),
+                  if (classification(source.videoType.isEmpty
+                      ? source.searchVideoType : source.videoType)
+                      case final String label)
+                    label,
+                ].join(' · '),
+                reasonLabel(source.reason),
+              ].join('\n')),
+              trailing: IconButton(
+                tooltip: tr(context, 'Open in browser', 'باز کردن در مرورگر'),
+                onPressed: () {
+                  if (entry.discovery.enabled.contains(source.provider)) {
+                    _open(context, source.url);
+                  }
+                },
+                icon: const Icon(Icons.open_in_new, size: 16),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _links(BuildContext context, Map<String, String> links, DetailViewState view) => Wrap(
@@ -397,7 +465,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
 
   Future<void> _open(BuildContext context, String link) async {
     final uri = Uri.tryParse(link);
-    if (uri != null && uri.scheme == 'https' && uri.userInfo.isEmpty) {
+    if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty) {
       try {
         final launched = await launchUrl(
           uri,

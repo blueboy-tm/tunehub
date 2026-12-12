@@ -183,11 +183,18 @@ class CacheStorageService {
 Json? remainingIdentity(Json row, String? provider) {
   if (provider == null) return null;
   final reduced = omitProvider(row, provider);
-  if ((reduced['links'] as Map).length < 2) return null;
-  (reduced['source_rows'] as Map).removeWhere(
-    (_, v) => v['platform'] == provider,
-  );
-  return reduced;
+  final links = reduced['links'] as Map;
+  final sources = reduced['source_rows'] as Map;
+  final removed = (row['links'] as Map)[provider];
+  sources.removeWhere((_, source) => source['platform'] == provider);
+  if (row['kind'] == MusicKind.track.name && removed != null) {
+    for (final source in sources.entries.toList()) {
+      if (source.value['shared_with'] != removed) continue;
+      links.remove(source.value['platform']);
+      sources.remove(source.key);
+    }
+  }
+  return links.length < 2 ? null : reduced;
 }
 
 bool clearNegative(CacheSelection selection, String key, Object? until) {

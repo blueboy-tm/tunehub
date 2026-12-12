@@ -5,6 +5,65 @@ import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/discovery/domain/canonical_projector.dart';
 import 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart';
 
+/// Return the direct page that backs a shared track member. Track identity
+/// attempts refer to adapter reads or reuse of previously read source samples.
+ResolvedPage? directSharedTrackPeer(
+  ResolvedIdentity identity,
+  ResolvedPage page,
+) {
+  if (identity.selected.kind != MusicKind.track ||
+      identity.cacheHit ||
+      page.evidence != 'shared_youtube_resource') {
+    return null;
+  }
+
+  bool observed(ResolvedPage observedPage) {
+    final root = observedPage.root;
+    final host = switch (root.platform) {
+      'Y' => 'www.youtube.com',
+      'YM' => 'music.youtube.com',
+      _ => null,
+    };
+    final uri = Uri.tryParse(root.url);
+    if (host == null ||
+        root.kind != 'tracks' ||
+        root.id != root.youtubeId ||
+        !_videoId.hasMatch(root.id) ||
+        uri?.scheme != 'https' ||
+        uri?.host != host ||
+        uri?.userInfo != '' ||
+        uri?.path != '/watch' ||
+        uri?.queryParametersAll['v']?.singleOrNull != root.id) {
+      return false;
+    }
+    final attempts =
+        identity.providers[root.platform]?['attempts'] as List? ?? [];
+    return attempts.whereType<Map>().any(
+      (attempt) =>
+          attempt['url'] == root.url &&
+          (observedPage.sampleReused
+              ? attempt['status'] == 'reused' &&
+                    attempt['reason'] == 'fresh_identity_sample'
+              : attempt['status'] == 'fetched' && attempt['id'] == root.id),
+    );
+  }
+
+  final root = page.root;
+  if (!observed(page)) return null;
+  return identity.pages
+      .where(
+        (peer) =>
+            peer.evidence != 'shared_youtube_resource' &&
+            peer.root.platform != root.platform &&
+            peer.root.id == root.id &&
+            observed(peer) &&
+            provenPagePair(page, peer),
+      )
+      .singleOrNull;
+}
+
+final _videoId = RegExp(r'^[\w-]{11}$');
+
 /// A page-proven identity update. The application coordinator persists it
 /// alongside its existing cancellation and invalidation transaction.
 class VerifiedIdentityChange {
@@ -166,12 +225,23 @@ class CanonicalRepository {
           e.key as String: Json.from(e.value as Map),
       });
     }
+    if (kind == MusicKind.track) {
+      final codes = {
+        for (final source in [...metadata.values, ...sources])
+          if (source['isrc'] case final String code when code.isNotEmpty)
+            code.toUpperCase(),
+      };
+      if (codes.length > 1) return null;
+    }
     for (final s in sources) {
       final provider = s['platform'] as String, url = s['url'] as String;
       if (links.containsKey(provider) && links[provider] != url) return null;
       links[provider] = url;
       metadata[url] = preserveFields(metadata[url], s)
         ..remove('linked_recordings');
+      if (s['evidence'] != 'shared_youtube_resource') {
+        metadata[url]!.remove('shared_with');
+      }
     }
     final row = <String, dynamic>{
       'kind': kind.name,
