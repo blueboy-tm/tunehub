@@ -1,0 +1,240 @@
+import 'dart:async';
+
+import 'package:test/test.dart';
+import 'package:tunehub_core/src/domain/matching.dart' show cleanTrackTitle;
+import 'package:tunehub_core/tunehub_core.dart';
+
+import 'identity_catalog_test.dart' show PageMock, selected;
+
+const _credits = ['Nava', 'June Park', 'Mina'];
+
+Hit recording(
+  String provider,
+  String id, {
+  String title = 'Signals',
+  List<String> artists = _credits,
+  int duration = 211000,
+  String isrc = '',
+  bool tentative = false,
+}) {
+  final host = switch (provider) {
+    'YM' => 'music.youtube.com',
+    'Y' => 'www.youtube.com',
+    _ => 'example.test',
+  };
+  final youtube = provider == 'Y' || provider == 'YM';
+  return Hit(
+    kind: 'tracks',
+    platform: provider,
+    id: id,
+    title: title,
+    rawTitle: title,
+    url: 'https://$host/${youtube ? 'watch?v=$id' : '$provider/$id'}',
+    artists: artists,
+    durationMs: duration,
+    isrc: isrc,
+    youtubeId: youtube ? id : '',
+    tentative: tentative,
+  );
+}
+
+PageMock provider(Hit hit, {List<Hit>? cards}) => PageMock(hit.platform, {
+  hit.url: SourceDetail(hit),
+}, candidates: cards ?? [hit]);
+
+class ControlledPageMock extends PageMock {
+  ControlledPageMock(Hit hit)
+    : super(hit.platform, {hit.url: SourceDetail(hit)}, candidates: [hit]);
+
+  final started = Completer<void>();
+  final release = Completer<void>();
+
+  @override
+  Future<SourceDetail> fetchDetail(
+    MusicItem item,
+    String url,
+    DetailOptions options,
+  ) async {
+    started.complete();
+    await release.future;
+    return super.fetchDetail(item, url, options);
+  }
+}
+
+void main() {
+  test(
+    'title cleanup handles visualizer markers and an already credited collaboration',
+    () {
+      expect(
+        [
+          cleanTrackTitle('Signals | Official Visualizer', _credits),
+          cleanTrackTitle(
+            'Nava x June Park x Mina - Signals | Official Music Video',
+            _credits,
+          ),
+        ],
+        ['Signals', 'Signals'],
+      );
+    },
+    tags: 'investigation-red',
+  );
+
+  test(
+    'exact cross-surface video ID survives publisher-only YouTube metadata',
+    () async {
+      final music = recording('YM', 'abcdefghijk');
+      final youtube = recording('Y', music.id, artists: ['Publisher Releases']);
+      final y = provider(youtube);
+      final result = await IdentityResolver([
+        provider(music),
+        y,
+      ]).resolve(selected(music));
+      expect(y.fetched, [youtube.url]);
+      expect(
+        result.links,
+        {'YM': music.url, 'Y': youtube.url},
+        reason:
+            'The YM page supplies the exact video ID and recording credits.',
+      );
+      expect(
+        result.pages.singleWhere((page) => page.root.platform == 'Y').evidence,
+        'shared_youtube_resource',
+      );
+    },
+    tags: 'investigation-red',
+  );
+
+  test(
+    'newly verified same-ID music credits enable a bounded proof pass',
+    () async {
+      final youtube = recording(
+        'Y',
+        'abcdefghijk',
+        artists: ['Publisher Releases'],
+      );
+      final music = recording('YM', youtube.id);
+      final spotify = recording('Spotify', 'signal-studio');
+      final selectedAudio = MusicItem(
+        kind: MusicKind.track,
+        name: music.title,
+        artists: music.artists,
+        links: {'Y': youtube.url},
+      );
+      final results = <ResolvedIdentity>[];
+      for (final musicFirst in [true, false]) {
+        final ym = ControlledPageMock(music);
+        final sp = ControlledPageMock(spotify);
+        final ordered = musicFirst ? [ym, sp] : [sp, ym];
+        final pending = IdentityResolver([
+          provider(youtube),
+          ...ordered,
+        ]).resolve(selectedAudio);
+        await Future.wait([ym.started.future, sp.started.future]);
+        for (final provider in ordered) {
+          provider.release.complete();
+          await Future<void>.delayed(Duration.zero);
+        }
+        results.add(await pending);
+        expect(sp.fetched, [spotify.url]);
+      }
+      expect(
+        results.map((result) => result.links),
+        everyElement({
+          'Y': youtube.url,
+          'YM': music.url,
+          'Spotify': spotify.url,
+        }),
+        reason:
+            'Reuse direct samples after YM resolves in either response order.',
+      );
+    },
+    tags: 'investigation-red',
+  );
+
+  test(
+    'ambiguous reissues remain unresolved until candidate-specific evidence exists',
+    () async {
+      final original = recording('Spotify', 'signal-studio');
+      final older = recording('YM', 'abcdefghijk');
+      final newer = recording('YM', 'lmnopqrstuv', duration: 211500);
+      final ym = PageMock(
+        'YM',
+        {older.url: SourceDetail(older), newer.url: SourceDetail(newer)},
+        candidates: [newer, older],
+      );
+      final result = await IdentityResolver([
+        ym,
+        provider(original),
+      ]).resolve(selected(original));
+      expect(ym.fetched, [newer.url, older.url]);
+      expect(result.links, {'Spotify': original.url});
+      expect(
+        result.unresolved['YM']!.map((r) => r['reason']),
+        everyElement('multiple_proven_candidates'),
+      );
+      expect(result.unresolved['YM'], hasLength(2));
+    },
+  );
+
+  test(
+    'a positive fresh page can be compared after the preferred selected page fails',
+    () async {
+      final preferred = recording('Spotify', 'offline');
+      final music = recording('YM', 'abcdefghijk');
+      final other = recording('SC', 'signal-studio');
+      final resolver = IdentityResolver([
+        provider(music),
+        provider(other),
+        PageMock('Spotify', {}),
+      ]);
+      final result = await resolver.resolve(
+        MusicItem(
+          kind: MusicKind.track,
+          name: music.title,
+          artists: music.artists,
+          links: {'Spotify': preferred.url, 'YM': music.url, 'SC': other.url},
+          source: {'selection_origin': 'search'},
+        ),
+      );
+      expect(result.unresolved['Spotify']!.first['reason'], 'page_unavailable');
+      expect(
+        result.links,
+        {'YM': music.url, 'SC': other.url},
+        reason:
+            'Two surviving direct pages independently corroborate the recording.',
+      );
+    },
+    tags: 'investigation-red',
+  );
+
+  test(
+    'publisher uploads and incompatible recordings cannot prove identity',
+    () async {
+      final anchor = recording('Spotify', 'original', isrc: 'AAA001234567');
+      final alternatives = [
+        recording(
+          'Y',
+          'abcdefghijk',
+          title: 'Nava × June Park × Mina - Signals | Official Visualizer',
+          artists: ['Publisher Releases'],
+          tentative: true,
+        ),
+        recording('Y', 'lmnopqrstuv', title: 'Signals (Cover)'),
+        recording('Y', '12345678901', title: 'Signals (Remix)'),
+        recording('Y', '12345678902', title: 'Signals (Live)'),
+        recording('Y', '12345678903', duration: 223000),
+        recording('Y', '12345678904', isrc: 'AAA001234568'),
+        recording('Y', '12345678905', artists: ['Unrelated Artist']),
+      ];
+      for (final alternate in alternatives) {
+        final result = await IdentityResolver([
+          provider(anchor),
+          provider(alternate),
+        ]).resolve(selected(anchor));
+        expect(result.links, {
+          'Spotify': anchor.url,
+        }, reason: alternate.rawTitle);
+      }
+    },
+  );
+}
