@@ -12,6 +12,7 @@ import 'package:tunehub_app/core/diagnostics/diagnostics_log.dart';
 
 import 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart';
 import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
+import 'package:tunehub_app/features/cache/data/cache_storage_service.dart';
 
 import 'package:tunehub_app/features/discovery/domain/canonical_repository.dart';
 
@@ -29,6 +30,7 @@ part 'canonical.dart';
 class Discovery extends ChangeNotifier {
   final LocalRepository repository;
   final IdentityCacheStore identityStore;
+  late final _cacheStorage = CacheStorageService(repository, identityStore);
   final ArtworkCache? _artwork;
   bool artworkAllowed(String provider) =>
       !_disposed && enabled.contains(provider);

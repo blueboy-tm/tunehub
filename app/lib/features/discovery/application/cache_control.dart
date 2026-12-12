@@ -2,32 +2,9 @@ part of 'discovery.dart';
 
 extension DiscoveryCacheControl on Discovery {
   Future<Map<CacheCategory, CacheUsage>> cacheUsage() async {
-    await repository.settled;
-    final counts = {for (final c in CacheCategory.values) c: CacheUsage()};
-    counts[CacheCategory.search]!.entries = _engine.searchCacheEntries;
-    for (final row
-        in (await (identityStore as ManagedCacheStore).entries()).values) {
-      counts[CacheCategory.identity]!.add(row);
-    }
-    final records = await (repository.store as ManagedCacheStore).entries();
-    for (final e in records.entries) {
-      if (e.key.startsWith('v1:verified:')) {
-        counts[CacheCategory.identity]!.add(e.value);
-      }
-      if (e.key.startsWith('v1:entity:')) {
-        counts[CacheCategory.metadata]!.add(e.value);
-      }
-      if (!e.key.startsWith('v1:catalog:')) continue;
-      if (e.value['snapshot'] != null) {
-        counts[CacheCategory.catalog]!.add({
-          'snapshot': e.value['snapshot'],
-          'source_samples': e.value['source_samples'],
-        });
-      }
-      for (final neg in (e.value['negative_until'] as Map? ?? {}).entries) {
-        counts[CacheCategory.negative]!.add({neg.key: neg.value});
-      }
-    }
+    final counts = await _cacheStorage.usage(
+      searchEntries: () => _engine.searchCacheEntries,
+    );
     final images = PaintingBinding.instance.imageCache;
     counts[CacheCategory.decodedArtwork]!
       ..bytes = images.currentSizeBytes
@@ -76,16 +53,6 @@ extension DiscoveryCacheControl on Discovery {
           selection.stale(value.$1, DetailEntry.freshness));
       _canonical.invalidateProjection();
     }
-    Json? remainingIdentity(Json row) {
-      if (provider == null) return null;
-      final reduced = omitProvider(row, provider);
-      if ((reduced['links'] as Map).length < 2) return null;
-      (reduced['source_rows'] as Map).removeWhere(
-        (_, v) => v['platform'] == provider,
-      );
-      return reduced;
-    }
-
     if (categories.contains(CacheCategory.identity)) {
       for (final e in _canonical.verifiedEntries) {
         if (!selection.matches(e.value['links'] as Map?) ||
@@ -93,7 +60,7 @@ extension DiscoveryCacheControl on Discovery {
           continue;
         }
         _canonical.forgetVerified(e.key);
-        final reduced = remainingIdentity(e.value);
+        final reduced = remainingIdentity(e.value, provider);
         if (reduced != null) _restoreVerified(e.key, reduced);
       }
     }
@@ -144,14 +111,14 @@ extension DiscoveryCacheControl on Discovery {
                 entry._pending == null &&
                 !(categories.contains(CacheCategory.negative) &&
                     entry._negativeUntil.keys.any(
-                      (key) => _clearNegative(selection, key, 0),
+                      (key) => clearNegative(selection, key, 0),
                     ))) {
           continue;
         }
         if (selection.expiredOnly &&
             !entry.isStale &&
             !entry._negativeUntil.entries.any(
-              (e) => _clearNegative(selection, e.key, e.value),
+              (e) => clearNegative(selection, e.key, e.value),
             )) {
           continue;
         }
@@ -170,7 +137,7 @@ extension DiscoveryCacheControl on Discovery {
         if (categories.contains(CacheCategory.negative)) {
           entry._evidenceBackoff.clear();
           entry._negativeUntil.removeWhere(
-            (key, until) => _clearNegative(selection, key, until),
+            (key, until) => clearNegative(selection, key, until),
           );
         }
         if (categories.contains(CacheCategory.catalog) &&
@@ -223,134 +190,7 @@ extension DiscoveryCacheControl on Discovery {
         }
         entry.notifyCacheChange();
       }
-      if (categories.contains(CacheCategory.identity)) {
-        await (identityStore as ManagedCacheStore).edit((entries) {
-          entries.removeWhere((key, row) {
-            final links = {
-              for (final page in (row['pages'] as List? ?? []).whereType<Map>())
-                if (page['root'] is Map)
-                  page['root']['platform']: page['root']['url'],
-            };
-            return selection.matches(links) &&
-                selection.stale(row['saved_ms'], const Duration(hours: 24));
-          });
-        });
-      }
-      await repository.editCache((entries) {
-        for (final key in entries.keys.toList()) {
-          final row = entries[key]!;
-          if (key.startsWith('v1:verified:') &&
-              categories.contains(CacheCategory.identity) &&
-              selection.matches(row['links'] as Map?) &&
-              selection.stale(row['saved_ms'], const Duration(hours: 24))) {
-            final reduced = remainingIdentity(row);
-            if (reduced == null) {
-              entries.remove(key);
-            } else {
-              entries[key] = reduced;
-            }
-            continue;
-          }
-          if (key.startsWith('v1:entity:')) {
-            if (categories.contains(CacheCategory.metadata) &&
-                selection.matches(row['links'] as Map?) &&
-                selection.stale(row['saved_ms'], DetailEntry.freshness)) {
-              if (provider != null && (row['links'] as Map).length > 1) {
-                entries[key] = omitProvider(row, provider);
-              } else {
-                entries.remove(key);
-              }
-            }
-            continue;
-          }
-          if (!key.startsWith('v1:catalog:')) continue;
-          final snapshot = row['snapshot'] as Map?;
-          final links =
-              (snapshot?['item'] as Map?)?['links'] as Map? ??
-              row['links'] as Map?;
-          if (!selection.itemMatches(links)) continue;
-          final negative = Map<String, dynamic>.from(
-            row['negative_until'] as Map? ?? {},
-          );
-          if (categories.contains(CacheCategory.negative)) {
-            negative.removeWhere(
-              (key, value) => _clearNegative(selection, key, value),
-            );
-            if (negative.length !=
-                (row['negative_until'] as Map? ?? {}).length) {
-              row['policy'] = null;
-            }
-            row['negative_until'] = negative;
-          }
-          if (row['snapshot'] == null && negative.isEmpty) {
-            entries.remove(key);
-            continue;
-          }
-          if (!selection.matches(links)) continue;
-          if (categories.any(
-            {
-              CacheCategory.catalog,
-              CacheCategory.identity,
-              CacheCategory.metadata,
-            }.contains,
-          )) {
-            (row['source_samples'] as Map?)?.removeWhere(
-              (_, sample) =>
-                  (provider == null ||
-                      sample['root']['platform'] == provider) &&
-                  selection.stale(sample['saved_ms'], DetailEntry.freshness),
-            );
-          }
-          if (categories.contains(CacheCategory.catalog) &&
-              selection.stale(row['saved_ms'], DetailEntry.freshness)) {
-            if (provider != null &&
-                (links?.length ?? 0) > 1 &&
-                snapshot != null) {
-              final projected = omitProvider(snapshot, provider);
-              entries[key] = {
-                ...row,
-                'snapshot': projected,
-                'negative_until': negative,
-                if (row['selection'] is Map)
-                  'selection': omitProvider(row['selection'] as Map, provider),
-                'policy': (row['policy'] as String?)
-                    ?.split(',')
-                    .where((p) => p != provider)
-                    .join(','),
-              };
-            } else if (negative.isEmpty) {
-              entries.remove(key);
-            } else {
-              entries[key] = {'negative_until': negative, 'links': links};
-            }
-          } else if (!selection.expiredOnly &&
-              (categories.contains(CacheCategory.identity) ||
-                  categories.contains(CacheCategory.metadata))) {
-            row['policy'] = null;
-            if (snapshot != null &&
-                categories.contains(CacheCategory.metadata)) {
-              if (provider == null) {
-                snapshot.remove('sources');
-                snapshot.remove('fields');
-              } else {
-                for (final field in ['sources', 'fields']) {
-                  final values = snapshot[field];
-                  if (values is Map) {
-                    snapshot[field] = omitProvider(values, provider);
-                  }
-                }
-              }
-            }
-            if (snapshot != null &&
-                categories.contains(CacheCategory.identity)) {
-              final entity =
-                  entries[key.replaceFirst('v1:catalog:', 'v1:entity:')];
-              snapshot['item'] = row['selection'] ?? entity ?? snapshot['item'];
-              snapshot.remove('identity');
-            }
-          }
-        }
-      });
+      await _cacheStorage.clearDetails(selection, freshness: DetailEntry.freshness);
     }
     if (categories.contains(CacheCategory.artwork) ||
         categories.contains(CacheCategory.decodedArtwork)) {
@@ -373,20 +213,5 @@ extension DiscoveryCacheControl on Discovery {
       'expired_only': selection.expiredOnly,
     });
     _cacheChanged();
-  }
-}
-
-bool _clearNegative(CacheSelection selection, String key, Object? until) {
-  if (selection.expiredOnly &&
-      until is int &&
-      until > DateTime.now().millisecondsSinceEpoch) {
-    return false;
-  }
-  if (selection.provider == null) return true;
-  try {
-    final decoded = jsonDecode(key);
-    return decoded is List && decoded.lastOrNull == selection.provider;
-  } on FormatException {
-    return key == selection.provider;
   }
 }
