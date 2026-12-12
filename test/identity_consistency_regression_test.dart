@@ -42,6 +42,13 @@ PageMock provider(Hit hit, {List<Hit>? cards}) => PageMock(hit.platform, {
   hit.url: SourceDetail(hit),
 }, candidates: cards ?? [hit]);
 
+MusicItem _selectedWithCredits(Hit hit) => MusicItem(
+  kind: MusicKind.track,
+  name: hit.title,
+  artists: _credits,
+  links: {hit.platform: hit.url},
+);
+
 class ControlledPageMock extends PageMock {
   ControlledPageMock(Hit hit)
     : super(hit.platform, {hit.url: SourceDetail(hit)}, candidates: [hit]);
@@ -214,21 +221,35 @@ void main() {
         links: {'Y': youtube.url},
       );
       final results = <ResolvedIdentity>[];
-      for (final musicFirst in [true, false]) {
-        final ym = ControlledPageMock(music);
-        final sp = ControlledPageMock(spotify);
-        final ordered = musicFirst ? [ym, sp] : [sp, ym];
-        final pending = IdentityResolver([
-          provider(youtube),
-          ...ordered,
-        ]).resolve(selectedAudio);
-        await Future.wait([ym.started.future, sp.started.future]);
-        for (final provider in ordered) {
-          provider.release.complete();
-          await Future<void>.delayed(Duration.zero);
+      for (final musicProviderFirst in [true, false]) {
+        for (final musicResponseFirst in [true, false]) {
+          final y = provider(youtube);
+          final ym = ControlledPageMock(music);
+          final sp = ControlledPageMock(spotify);
+          final pending = IdentityResolver([
+            if (musicProviderFirst) ...[ym, y, sp] else ...[sp, y, ym],
+          ]).resolve(selectedAudio);
+          await Future.wait([ym.started.future, sp.started.future]);
+          final responseOrder = musicResponseFirst ? [ym, sp] : [sp, ym];
+          for (final provider in responseOrder) {
+            provider.release.complete();
+            await Future<void>.delayed(Duration.zero);
+          }
+          final result = await pending;
+          results.add(result);
+          expect(result.unresolved, isEmpty);
+          expect(result.pages.map((page) => page.evidence), [
+            'shared_youtube_resource',
+            'selected_page',
+            'recording_metadata',
+          ]);
+          expect(y.fetched, [youtube.url]);
+          expect(y.queries, isEmpty);
+          expect(ym.fetched, [music.url]);
+          expect(ym.queries, [MusicKind.track]);
+          expect(sp.fetched, [spotify.url]);
+          expect(sp.queries, [MusicKind.track]);
         }
-        results.add(await pending);
-        expect(sp.fetched, [spotify.url]);
       }
       expect(
         results.map((result) => result.links),
@@ -241,7 +262,6 @@ void main() {
             'Reuse direct samples after YM resolves in either response order.',
       );
     },
-    tags: 'investigation-red',
   );
 
   test(
@@ -270,15 +290,46 @@ void main() {
   );
 
   test(
+    'a fetched publisher upload gains exact proof from a resolved music page',
+    () async {
+      final spotify = recording('Spotify', 'a');
+      final music = recording('YM', 'abcdefghijk');
+      final card = recording('Y', music.id);
+      final publisher = card.copyWith(artists: ['Publisher']);
+      final youtube = provider(publisher, cards: [card]);
+      final result = await IdentityResolver([
+        provider(spotify),
+        youtube,
+        provider(music),
+      ]).resolve(selected(spotify));
+      expect(result.links, {
+        'Spotify': spotify.url,
+        'YM': music.url,
+        'Y': publisher.url,
+      });
+      final page = result.pages.singleWhere(
+        (page) => page.root.platform == 'Y',
+      );
+      expect(page.evidence, 'shared_youtube_resource');
+      expect(page.root, same(publisher));
+      expect(result.unresolved, isEmpty);
+      expect(youtube.queries, [MusicKind.track]);
+      expect(youtube.fetched, [publisher.url]);
+    },
+  );
+
+  test(
     'a positive fresh page can be compared after the preferred selected page fails',
     () async {
       final preferred = recording('Spotify', 'offline');
       final music = recording('YM', 'abcdefghijk');
       final other = recording('SC', 'signal-studio');
+      final youtube = PageMock('Y', {});
       final resolver = IdentityResolver([
         provider(music),
         provider(other),
         PageMock('Spotify', {}),
+        youtube,
       ]);
       final result = await resolver.resolve(
         MusicItem(
@@ -296,9 +347,177 @@ void main() {
         reason:
             'Two surviving direct pages independently corroborate the recording.',
       );
+      expect(result.unresolved.keys, ['Spotify']);
+      expect(youtube.fetched, isEmpty);
+      expect(youtube.queries, isEmpty);
     },
-    tags: 'investigation-red',
   );
+
+  test(
+    'preferred page failure needs independent compatible survivors',
+    () async {
+      final preferred = recording('Spotify', 'offline');
+      final music = recording('YM', 'abcdefghijk');
+      final long = recording('SC', 'different', duration: 213501);
+      final sameVideo = recording('Y', music.id);
+      for (final (other, searchGroup) in [
+        (long, true),
+        (sameVideo, true),
+        (long, false),
+      ]) {
+        final ym = provider(music);
+        final partner = provider(other);
+        final sp = PageMock('Spotify', {});
+        final result = await IdentityResolver([partner, sp, ym]).resolve(
+          MusicItem(
+            kind: MusicKind.track,
+            name: music.title,
+            artists: _credits,
+            links: {
+              'Spotify': preferred.url,
+              'YM': music.url,
+              other.platform: other.url,
+            },
+            source: {if (searchGroup) 'selection_origin': 'search'},
+          ),
+          resolveMissing: searchGroup,
+        );
+        expect(result.links, isEmpty);
+        expect(ym.fetched, [music.url]);
+        expect(partner.fetched, [other.url]);
+        expect(sp.fetched, [preferred.url]);
+        expect(ym.queries + partner.queries + sp.queries, isEmpty);
+      }
+    },
+  );
+
+  test(
+    'convergence withholds conflicting ISRCs and ambiguous alternatives',
+    () async {
+      const code = 'AAA001234567';
+      final youtube = recording('Y', 'abcdefghijk', artists: ['Publisher']);
+      final music = recording('YM', youtube.id, isrc: code);
+      final original = recording('Spotify', 'a');
+      final alternate = recording('Spotify', 'b', duration: 212000);
+      final conflict = original.copyWith(isrc: 'AAA001234568');
+      for (final (options, reason) in [
+        ([conflict], 'conflicting_isrc'),
+        ([original, alternate], 'multiple_proven_candidates'),
+      ]) {
+        final spotify = PageMock('Spotify', {
+          for (final option in options) option.url: SourceDetail(option),
+        }, candidates: options);
+        final result = await IdentityResolver([
+          spotify,
+          provider(music),
+          provider(youtube),
+        ]).resolve(_selectedWithCredits(youtube));
+        expect(result.links, {'Y': youtube.url, 'YM': music.url});
+        expect(
+          result.unresolved['Spotify']!.map((entry) => entry['reason']),
+          everyElement(reason),
+        );
+        expect(spotify.fetched, options.map((option) => option.url));
+        expect(spotify.queries, [MusicKind.track]);
+      }
+    },
+  );
+
+  test(
+    'an ambiguous exact counterpart cannot support another catalog',
+    () async {
+      const code = 'AAA001234567';
+      final youtube = recording(
+        'Y',
+        'abcdefghijk',
+        artists: ['Publisher'],
+        isrc: code,
+      );
+      final exact = recording('YM', youtube.id);
+      final coded = recording('YM', 'lmnopqrstuv', isrc: code);
+      final spotify = recording('Spotify', 'a');
+      final ym = PageMock(
+        'YM',
+        {exact.url: SourceDetail(exact), coded.url: SourceDetail(coded)},
+        candidates: [exact, coded],
+      );
+      final result = await IdentityResolver([
+        ym,
+        provider(spotify),
+        provider(youtube),
+      ]).resolve(_selectedWithCredits(youtube));
+      expect(result.links, {'Y': youtube.url});
+      expect(
+        result.unresolved['YM']!.map((entry) => entry['reason']),
+        everyElement('multiple_proven_candidates'),
+      );
+      expect(
+        result.unresolved['Spotify']!.single['reason'],
+        'insufficient_page_evidence',
+      );
+    },
+  );
+
+  test('a metadata match cannot bridge a second duration mismatch', () async {
+    final youtube = recording('Y', 'abcdefghijk', artists: ['Publisher']);
+    final music = recording('YM', youtube.id);
+    final spotify = recording('Spotify', 'a', duration: 213000);
+    final soundcloud = recording('SC', 'b', duration: 215000);
+    final result = await IdentityResolver([
+      provider(soundcloud),
+      provider(spotify),
+      provider(music),
+      provider(youtube),
+    ]).resolve(_selectedWithCredits(youtube));
+    expect(result.links, {
+      'Y': youtube.url,
+      'YM': music.url,
+      'Spotify': spotify.url,
+    });
+    expect(
+      result.unresolved['SC']!.single['reason'],
+      'insufficient_page_evidence',
+    );
+  });
+
+  test('skipped providers receive no track discovery requests', () async {
+    final youtube = recording('Y', 'abcdefghijk', artists: ['Publisher']);
+    final music = recording('YM', youtube.id);
+    final spotify = provider(recording('Spotify', 'a'));
+    final result = await IdentityResolver([
+      spotify,
+      provider(music),
+      provider(youtube),
+    ]).resolve(
+      _selectedWithCredits(youtube),
+      skipIdentitySearchFor: {'Spotify'},
+    );
+    expect(result.links, {'Y': youtube.url, 'YM': music.url});
+    expect(spotify.fetched, isEmpty);
+    expect(spotify.queries, isEmpty);
+  });
+
+  test('cancellation during discovery prevents a final track result', () async {
+    final youtube = recording('Y', 'abcdefghijk', artists: ['Publisher']);
+    final music = ControlledPageMock(recording('YM', youtube.id));
+    final token = CancellationToken();
+    final progress = <ResolvedIdentity>[];
+    final pending = IdentityResolver([music, provider(youtube)]).resolve(
+      _selectedWithCredits(youtube),
+      cancellation: token,
+      onProgress: progress.add,
+    );
+    final cancelled = expectLater(pending, throwsA(isA<SearchCancelled>()));
+    await music.started.future;
+    token.cancel();
+    music.release.complete();
+    await cancelled;
+    expect(progress.map((entry) => entry.links), [
+      {'Y': youtube.url},
+    ]);
+    expect(music.queries, [MusicKind.track]);
+    expect(music.fetched, hasLength(1));
+  });
 
   test(
     'publisher uploads and incompatible recordings cannot prove identity',
