@@ -22,7 +22,7 @@ Presentation -> application controllers -> domain/services -> injected infrastru
 1. Restore the remaining historical offline regression tests from the private Goal 4.2.1 backup, adapting imports; avoid raw response captures and secrets.
 2. Run both analyzers, offline tests, native Linux smoke and Android build; regenerate app/pubspec.lock after resolving Riverpod. Review dependency changes.
 3. Complete runtime cache/session coordination and settings persistence separation from Discovery; preserve cancellation, generation guards, ordering and exact provider identity.
-4. Migrate shared artwork/item action adapters away from the legacy shared notifier. Add state/lifecycle and provider-policy tests for each.
+4. Verify shared artwork/item action adapters and finish remaining session-specific presentation dependencies. Add state/lifecycle and provider-policy tests where necessary.
 5. Remove transitional adapters only after parity; compare cold/warm search, catalog pagination, artwork and disabled-provider behavior against the existing baseline.
 
 ## Verification commands
@@ -40,3 +40,5 @@ Regenerate and commit the Flutter lockfile with the host SDK. Do not mark this m
 - User verified `7f2c93d`: both analyzers clean, 1 core and 12 Flutter tests passed. The following detail-state, registry, catalog limits and maintenance-queue changes are awaiting host verification.
 
 - User verified `cd98fbc`: both analyzers clean, 1 core and 18 Flutter tests passed. The DetailSession boundary, per-entry invalidation and cache page controller changes require host verification.
+
+- User verified 20 Flutter tests after fix `a176ca2`; core previously passed at `46b89e3`. Shared artwork access and item commands are now injected; host checks pending.

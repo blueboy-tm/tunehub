@@ -108,7 +108,7 @@ class ItemTile extends ConsumerWidget {
               .join(' · '),
         ].where((value) => value.isNotEmpty).join('\n'),
       ),
-      trailing: ItemActions( item: item),
+      trailing: ItemActions(item: item),
       onTap: () => showDetail(context, item),
     );
   }

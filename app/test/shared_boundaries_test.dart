@@ -1,0 +1,36 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('shared music widgets do not import the concrete discovery session', () {
+    for (final path in [
+      'lib/shared/widgets/music_tiles.dart',
+      'lib/shared/widgets/item_actions.dart',
+      'lib/shared/navigation/navigation.dart',
+      'lib/features/artwork/presentation/artwork_view.dart',
+      'lib/features/cache/presentation/cache_screens.dart',
+      'lib/features/settings/presentation/settings_page.dart',
+      'lib/features/discovery/application/detail_entry.dart',
+    ]) {
+      final source = File(path).readAsStringSync();
+      expect(source.contains('application/discovery.dart'), isFalse,
+          reason: path);
+      expect(source.contains("import 'discovery.dart'"), isFalse,
+          reason: path);
+      expect(source.contains("part of 'discovery.dart'"), isFalse,
+          reason: path);
+    }
+  });
+
+  test('feature domain code has no Flutter or Riverpod dependencies', () {
+    final pattern = RegExp(r"""(?:import|export)\s+['"](?:dart:ui|package:(?:flutter|flutter_riverpod|riverpod)/)""");
+    for (final file in Directory('lib/features').listSync(recursive: true).whereType<File>()) {
+      if (!file.path.contains('/domain/') || !file.path.endsWith('.dart')) {
+        continue;
+      }
+      expect(pattern.hasMatch(file.readAsStringSync()), isFalse,
+          reason: file.path);
+    }
+  });
+}

@@ -243,7 +243,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     result.source['presentation_id'] ??
                                         d.keyFor(result),
                                   ),
-                                  discovery: d,
                                   item: result,
                                 );
                               },
