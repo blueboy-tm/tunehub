@@ -1,0 +1,634 @@
+import 'dart:async';
+import 'model.dart';
+import 'matching.dart';
+import 'request_telemetry.dart';
+import 'providers.dart' show safeError;
+
+/// A fetched page, not merely a search hit. Selected links are user-selected
+/// seeds; corroborated links have cross-page evidence. A shared Y/YM page
+/// may exist without a directly accessible YouTube catalog.
+class ResolvedPage {
+  final SourceDetail sample;
+  final String evidence;
+  final List<String> sharedWorks;
+  final bool? cachedSampleHasCatalog;
+  final bool sampleReused;
+  const ResolvedPage(this.sample,this.evidence,
+      {this.sharedWorks=const [], this.cachedSampleHasCatalog, this.sampleReused=false});
+  Hit get root=>sample.root;
+  bool get hasCatalog=>sample.children.any((h)=>h.kind!='artists');
+  Json toJson()=>{'platform':root.platform,'id':root.id,'url':root.url,'name':root.title,'evidence':evidence,'shared_works':sharedWorks,'sample_items':sample.children.length,'direct_catalog':hasCatalog,'page_fetched':!sampleReused,if(sampleReused)'sample_reused':true,'warnings':sample.warnings};
+}
+class ResolvedIdentity {
+  final MusicItem selected;
+  final List<ResolvedPage> pages;
+  final Map<String,Json> providers;
+  final Map<String,List<Json>> unresolved;
+  final int elapsedMs;
+  final bool cacheHit;
+  final int? cacheAgeMs;
+  ResolvedIdentity(this.selected,List<ResolvedPage> pages,Map<String,Json> providers,Map<String,List<Json>> unresolved,this.elapsedMs,{this.cacheHit=false,this.cacheAgeMs}):pages=List.unmodifiable(pages),providers=Map.unmodifiable(providers),unresolved=Map.unmodifiable(unresolved);
+  /// Selected URLs whose fetched pages contradict this entity. A timeout or
+  /// an inconclusive comparison leaves any earlier evidence intact.
+  Set<String> get contradictedUrls => {
+    for(final e in unresolved.entries)
+      for(final rejection in e.value)
+        if(rejection['url']==selected.links[e.key] &&
+            !pages.any((page)=>page.root.url==rejection['url']) &&
+            const {'page_identity_metadata_mismatch','conflicting_isrc','release_type_mismatch','release_year_mismatch'}
+                .contains(rejection['reason']))
+          rejection['url'] as String,
+  };
+
+  /// Prefer direct, corroborated channel pages over shared Topic aliases.
+  Map<String,String> get links=>{for(final p in pages.reversed)p.root.platform:p.root.url};
+  MusicItem get item=>MusicItem(kind:selected.kind,name:selected.name,artists:selected.artists,links:links,matchStatus:selected.matchStatus,source:{...selected.source,'selected_links':selected.links,'identity_pages':pages.map((p)=>{...p.toJson(),if(cacheHit)...{'cached_reference':true,'page_fetched':false}}).toList()});
+  Json toJson()=>{'stage':'identity','elapsed_ms':elapsedMs,'cache_hit':cacheHit,if(cacheAgeMs!=null)'cache_age_ms':cacheAgeMs,'item':item.toJson(),'pages':pages.map((p)=>{...p.toJson(),if(cacheHit)...{'cached_reference':true,'page_fetched':false}}).toList(),'providers':providers,'unresolved':unresolved};
+}
+
+bool _name(String a,String b)=>norm(a).isNotEmpty&&(norm(a)==norm(b)||scriptCandidate(a,b));
+// A VEVO label is only a name compatibility hint for independently
+// corroborated YouTube owner IDs. It is not evidence on its own.
+bool matchesVevoLabel(String label,String artist){
+  final m=RegExp(r'VEVO$',caseSensitive:false).firstMatch(label.trim());
+  if(m==null)return false;
+  final base=label.trim().substring(0,m.start).trim();
+  return base.isNotEmpty&&_name(base,artist);
+}
+bool _credits(Set<String> a,Set<String> b){if(a.isEmpty||a.length!=b.length)return false;final rest={...b};for(final n in a){final m=rest.where((x)=>_name(x,n)).toList();if(m.length!=1)return false;rest.remove(m.single);}return true;}
+bool _track(Hit a,Hit b){
+  if(a.kind!='tracks'||b.kind!='tracks')return false;
+  if(conflictingRecordingCodes(a,b))return false;
+  if(sameResource(a,b))return true;
+  if(a.isrc.isNotEmpty&&b.isrc.isNotEmpty)return a.isrc.toUpperCase()==b.isrc.toUpperCase();
+  final (x,xc)=metadata(a);final(y,yc)=metadata(b);
+  return _name(x,y)&&_credits(xc,yc)&&a.durationMs!=null&&b.durationMs!=null&&a.durationMs!>0&&b.durationMs!>0&&(a.durationMs!-b.durationMs!).abs()<=2500;
+}
+List<String> _shared(SourceDetail a, SourceDetail b) {
+  Iterable<Hit> creditedTracks(SourceDetail page) sync* {
+    bool credited(Hit hit) {
+      if (page.root.kind != 'artists') return true;
+      final names = metadata(hit).$2;
+      return names.any(
+            (name) =>
+                _name(name, page.root.title) ||
+                matchesVevoLabel(page.root.title, name),
+          ) ||
+          hit.artistIds.entries.any(
+            (credit) =>
+                credit.value == page.root.id &&
+                names.contains(norm(credit.key)),
+          );
+    }
+
+    // Expanded release slots may have been omitted from the flat, bounded
+    // popular-track section. They are already observed on this exact page.
+    final observed = <String>{};
+    for (final child in page.children) {
+      if (!credited(child)) continue;
+      final recordings = child.kind == 'albums' ? child.releaseTracks : [child];
+      for (final hit in recordings) {
+        if (hit.kind == 'tracks' &&
+            hit.platform == page.root.platform &&
+            credited(hit) &&
+            observed.add(hit.id))
+          yield hit;
+      }
+    }
+  }
+
+  final out = <String>{};
+  final right = creditedTracks(b).toList();
+  for (final x in creditedTracks(a)) {
+    for (final y in right) {
+      if (!conflictingRecordingCodes(x, y) &&
+          (sameResource(x, y) ||
+              (!x.tentative && !y.tentative && _track(x, y)))) {
+        out.add(metadata(x).$1);
+      }
+    }
+  }
+  return out.where((s) => s.isNotEmpty).toList()..sort();
+}
+
+/// Complete release evidence is positional. A shared pair of popular songs
+/// can occur on unrelated compilations, playlists and alternate editions.
+String? _releaseMismatch(SourceDetail a, SourceDetail b) {
+  final left = a.root, right = b.root;
+  final types = {left.releaseType, right.releaseType}
+    ..remove(ReleaseType.unknown);
+  if (types.contains(ReleaseType.playlist) || types.length > 1)
+    return 'release_type_mismatch';
+  if (left.year.isNotEmpty && right.year.isNotEmpty && left.year != right.year)
+    return 'release_year_mismatch';
+  if (metadata(left).$2.intersection(metadata(right).$2).isEmpty)
+    return 'release_credit_mismatch';
+  final x = a.children.where((h) => h.kind == 'tracks').toList();
+  final y = b.children.where((h) => h.kind == 'tracks').toList();
+  if (x.isEmpty || x.length != y.length) return 'tracklist_length_mismatch';
+  int? count(SourceDetail s) {
+    final total =
+        s.metadata['trackCount'] ??
+        s.metadata['track_count'] ??
+        s.metadata['total_tracks'];
+    return int.tryParse('$total');
+  }
+
+  if ((count(a) ?? x.length) != (count(b) ?? y.length) ||
+      ((a.warnings.containsKey('tracks') || b.warnings.containsKey('tracks')) &&
+          (count(a) == null || count(b) == null)))
+    return 'incomplete_tracklist';
+  final alignedX = alignReleaseCredits(y, x),
+      alignedY = alignReleaseCredits(x, y);
+  for (var i = 0; i < x.length; i++) {
+    if (!_track(alignedX[i], alignedY[i]) || (x[i].tentative && y[i].tentative))
+      return 'tracklist_slot_mismatch';
+  }
+  return null;
+}
+
+/// Positive evidence that can be reused outside the selected detail page.
+bool provenPagePair(ResolvedPage left, ResolvedPage right) {
+  final a = left.root, b = right.root;
+  if (a.platform == b.platform ||
+      a.kind != b.kind ||
+      conflictingRecordingCodes(a, b))
+    return false;
+  if (sameResource(a, b)) return true;
+  if (a.kind == 'tracks') return _track(a, b);
+  if (a.kind == 'albums')
+    return _releaseMismatch(left.sample, right.sample) == null;
+  if (!_name(a.title, b.title)) return false;
+  if (a.platform == 'Y' || b.platform == 'Y') {
+    final youtube = a.platform == 'Y' ? left : right,
+        anchor = a.platform == 'Y' ? right : left;
+    return _channelOverlap(
+          youtube.sample,
+          _artistPageVideos(
+            anchor.sample,
+            anchor.root.title,
+          ).map((h) => h.youtubeId).toSet(),
+          anchor.root.title,
+        ).length >=
+        2;
+  }
+  return _shared(left.sample, right.sample).length >= 2;
+}
+bool _validRoot(MusicItem item,Hit root){
+  if(root.kind!=item.kind.plural)return false;
+  if(item.kind==MusicKind.artist)return _name(item.name,root.title);
+  if (item.kind==MusicKind.track && root.platform=='Y' && item.links['Y']==root.url) {
+    final uri=Uri.tryParse(root.url);
+    if (uri?.host=='www.youtube.com' && uri?.queryParameters['v']==root.id &&
+        item.artists.isNotEmpty && _name(item.name,cleanTrackTitle(root.rawTitle.isEmpty?
+            root.title:root.rawTitle,item.artists))) return true;
+  }
+  final seed=Hit(kind:item.kind.plural,platform:'',id:'',title:item.name,url:'',artists:item.artists);
+  final (a,x)=metadata(seed);final (b,y)=metadata(root.kind=='albums'&&root.platform=='Y'?root.copyWith(title:root.title.replaceFirst(RegExp(r'^Album - ',caseSensitive:false),'')):root);
+  return _name(a,b)&&(x.isEmpty||y.isEmpty||x.any((n)=>y.any((m)=>_name(n,m))));
+}
+
+// A video listed on the directly fetched YM artist page is eligible for an
+// EXACT resource/owner comparison even when its music classification is
+// tentative (artist-page video rows often omit videoType). Do not promote it
+// for title-only matching or treat the page's credit as uploader ownership.
+Iterable<Hit> _artistPageVideos(SourceDetail page,String artist)=>page.children.where((h)=>
+  h.platform=='YM'&&h.kind=='tracks'&&RegExp(r'^[\w-]{11}$').hasMatch(h.youtubeId)&&
+  h.artists.any((n)=>_name(n,artist)));
+Set<String> _channelOverlap(SourceDetail candidate,Set<String> ids,String artist)=>candidate.children.where((h)=>
+  h.platform=='Y'&&h.kind=='tracks'&&h.channelId==candidate.root.id&&h.id==h.youtubeId&&
+  ids.contains(h.id)&&h.artists.any((n)=>_name(n,artist))).map((h)=>h.id).toSet();
+
+/// Identity resolution intentionally uses only selected entity searches and
+/// bounded direct page samples. It never searches an artist's songs by name.
+class IdentityResolver {
+  final List<SearchProvider> providers;
+  final Duration timeout;
+  IdentityResolver(this.providers,{this.timeout=const Duration(seconds:25)});
+  Future<ResolvedIdentity> resolve(MusicItem item,{Map<String,SourceDetail> knownSamples=const {},List<SourceDetail> referenceSamples=const [],bool revalidate=false,bool resolveMissing=true,bool searchKnownProviders=true,Set<String> skipIdentitySearchFor=const {},Map<String, SourceDetail> knownAlbumDetails=const {},int searchLimit=10,CancellationToken? cancellation,FutureOr<void> Function(ResolvedIdentity)? onProgress})async{
+    if(searchLimit<1||searchLimit>50||item.name.trim().isEmpty)throw ArgumentError('Invalid identity request');
+    cancellation?.check();final watch=Stopwatch()..start();
+    // Enough evidence for a profile, no album expansion. Album samples may
+    // be truncated and must not be presented as complete tracklists.
+    final searchArtist = item.kind == MusicKind.artist &&
+        item.source['profile_selection'] == 'search_group';
+    final verifyGroup = revalidate || searchArtist || item.source['selection_origin']=='search' ||
+        item.matchStatus=='possible_editions' || item.matchStatus=='possible_releases';
+    final searchEvidence=item.source['direct_search_evidence']==true;
+    final probe=DetailOptions(albumLimit:20,trackLimit:searchEvidence?60:30,expandAlbums:searchEvidence?1:0,resolveMissing:false,resolveRelatedArtists:false,youtubeMetadataBudget:0);
+    // YM artist previews often omit duration. A small direct Songs section
+    // sample supplies durations without lowering the recording proof gate.
+    final ymSearchProbe = DetailOptions(albumLimit: 20, trackLimit: searchEvidence?60:40,
+        expandAlbums: searchEvidence?1:0, resolveMissing: false, resolveRelatedArtists: false,
+        youtubeMetadataBudget: 0);
+    final pages=<ResolvedPage>[];final reports=<String,Json>{};final unresolved=<String,List<Json>>{};
+    final active=providers.whereType<DetailProvider>().toList();
+    final queried=<String,Set<String>>{};
+    final attempts=<String,List<Json>>{};
+    final reused = <SourceDetail>{};
+    void reject(String p,String url,String reason,{String? name}){(unresolved[p]??=[]).add({'url':url,'reason':reason,if(name!=null)'name':name});}
+    Future<SourceDetail?> read(DetailProvider p,String url,{String? provenOwnerId})async{
+      if(!(queried[p.platform]??=<String>{}).add(url))return null;
+      cancellation?.check();final timer=Stopwatch()..start();
+      // A host can supply an exact, still-fresh release expansion previously
+      // returned by this engine. Reuse only the selected provider URL.
+      final sample = knownSamples[url];
+      if (sample != null && sample.root.url==url && item.links[p.platform]==url &&
+          sample.root.platform==p.platform && _validRoot(item,sample.root)) {
+        reused.add(sample);
+        (attempts[p.platform]??=[]).add({'url':url,'status':'reused',
+          'reason':'fresh_identity_sample',...RequestTelemetry().toJson()});
+        return sample;
+      }
+      final known = knownAlbumDetails[url];
+      if (item.kind == MusicKind.album && known != null &&
+          url == item.links[p.platform] && known.root.url == url &&
+          known.root.platform == p.platform && _validRoot(item, known.root) &&
+          known.warnings.isEmpty && known.root.releaseTracks.isNotEmpty) {
+        final detail = SourceDetail(known.root, children: [
+          ...known.root.releaseTracks,
+          ...known.children.where((hit) => hit.kind == 'artists' &&
+              hit.platform == p.platform && known.root.artistIds.values.contains(hit.id)),
+        ], metadata: known.metadata);
+        reused.add(detail);
+        (attempts[p.platform] ??= []).add({
+          'url': url, 'status': 'reused', 'items': detail.children.length,
+          'elapsed_ms': timer.elapsedMilliseconds,
+          ...RequestTelemetry().toJson(),
+        });
+        return detail;
+      }
+      final metrics = RequestTelemetry();
+      try{
+        // The short YM landing preview often omits recording durations.
+        // Use its bounded direct Songs probe whenever those recordings will
+        // be used to prove another enabled catalog, including a missing YM page.
+        final gatherEvidence = item.kind == MusicKind.artist &&
+            p.platform == 'YM' &&
+            active.any((provider) => provider.platform != 'YM') &&
+            (resolveMissing || (searchArtist && item.links.length > 1));
+        var d = await metrics.measure(() => gatherEvidence && p is ArtistEvidenceProvider
+            ? (p as ArtistEvidenceProvider).fetchArtistEvidence(item, url, ymSearchProbe)
+            : p.fetchDetail(item, url, probe)).timeout(timeout);
+        if (gatherEvidence && p is! ArtistEvidenceProvider &&
+            p is IncrementalDetailProvider && d.root.platform == 'YM' &&
+            _validRoot(item, d.root)) {
+          try {
+            final enriched = await metrics.measure(() => p.extendDetail(item, url, ymSearchProbe, d))
+                .timeout(const Duration(seconds: 10));
+            if (enriched.root.id == d.root.id && enriched.root.platform == 'YM') {
+              final children = <String, Hit>{
+                for (final hit in d.children) '${hit.kind}:${hit.id}': hit,
+              };
+              for (final hit in enriched.children) {
+                final key = '${hit.kind}:${hit.id}';
+                final preview = children[key];
+                children[key] = preview == null ? hit : retainHit(preview, hit);
+              }
+              d = SourceDetail(d.root, children: children.values.toList(),
+                  metadata: enriched.metadata,
+                  warnings: {...d.warnings, ...enriched.warnings});
+            }
+          } catch (error) {
+            (attempts[p.platform] ??= []).add({
+              'url': url, 'status': 'partial', 'error': safeError(error),
+              'reason': 'section_probe_failed',
+            });
+          }
+        }
+        cancellation?.check();
+        final provenVevo=item.kind==MusicKind.artist&&p.platform=='Y'&&d.root.kind=='artists'&&d.root.id==provenOwnerId&&matchesVevoLabel(d.root.title,item.name);
+        if(d.root.platform!=p.platform||!(_validRoot(item,d.root)||provenVevo)){(attempts[p.platform]??=[]).add({'url':url,'status':'rejected','name':d.root.title,'reason':'page_identity_metadata_mismatch'});reject(p.platform,url,'page_identity_metadata_mismatch',name:d.root.title);return null;}
+        (attempts[p.platform]??=[]).add({'url':url,'id':d.root.id,'status':'fetched','items':d.children.length,'elapsed_ms':timer.elapsedMilliseconds,...metrics.toJson()});return d;
+      }on SearchCancelled{rethrow;}catch(e){(attempts[p.platform]??=[]).add({'url':url,'status':'error','error':safeError(e),'elapsed_ms':timer.elapsedMilliseconds,...metrics.toJson()});reject(p.platform,url,'page_unavailable');return null;}
+    }
+    final previews = <ResolvedPage>[];
+    final selected = await Future.wait(active.map((p) async {
+      final url = item.links[p.platform];
+      if (url == null) return null;
+      final detail = await read(p, url);
+      if (detail != null && onProgress != null && cancellation?.isCancelled != true &&
+          (!verifyGroup || p.platform == item.links.keys.firstOrNull)) {
+        previews.add(ResolvedPage(detail, 'selected_page', sampleReused: reused.contains(detail)));
+        await onProgress(ResolvedIdentity(item, previews, {
+          for (final provider in active)
+            provider.platform: {
+              'status': previews.any((page) => page.root.platform == provider.platform)
+                  ? 'resolved' : 'pending',
+            },
+        }, const {}, watch.elapsedMilliseconds));
+      }
+      return detail;
+    }));
+    cancellation?.check();
+    final fetched = selected.whereType<SourceDetail>().toList();
+    if (verifyGroup) {
+      // A search group can include plausible same-name profiles. The first
+      // selected URL is the seed, and secondary pages need catalog evidence.
+      final order = item.links.keys.toList();
+      fetched.sort((a, b) => order.indexOf(a.root.platform)
+          .compareTo(order.indexOf(b.root.platform)));
+    }
+    final seed = verifyGroup
+        ? fetched.where((detail) => detail.root.platform == item.links.keys.firstOrNull).firstOrNull
+        : fetched.firstOrNull;
+    for (final detail in fetched) {
+      final root = detail.root;
+      final shared = root.platform == 'Y' && (verifyGroup
+          ? pages.any((page) => page.root.platform == 'YM' && sameResource(page.root, root))
+          : fetched.any((page) => page.root.platform == 'YM' && sameResource(page.root, root)));
+      final trustedSample=knownSamples[root.url]==detail && !revalidate &&
+          (item.source['validated_urls'] as List? ?? []).contains(root.url);
+      if (!verifyGroup || identical(detail, seed) || trustedSample || (shared &&
+          !pages.any((p)=>conflictingRecordingCodes(p.root,root)))) {
+        pages.add(ResolvedPage(detail,
+            shared ? 'shared_youtube_resource' : 'selected_page', sampleReused: reused.contains(detail)));
+        continue;
+      }
+      if(item.kind!=MusicKind.artist) {
+        final mismatch = seed == null ? 'missing_seed' : item.kind==MusicKind.album
+            ? _releaseMismatch(seed,detail) : !_track(seed.root,root) ||
+                pages.any((p)=>conflictingRecordingCodes(p.root,root)) ? 'recording_mismatch' : null;
+        if (mismatch==null) {
+          pages.add(ResolvedPage(detail,item.kind==MusicKind.album?'shared_tracklist':'recording_metadata'));
+        } else {
+          reject(root.platform,root.url,mismatch,name:root.title);
+        }
+        continue;
+      }
+      var proof = const <String>[];
+      for (final anchor in pages.where((page) => page.evidence != 'shared_youtube_resource')) {
+        SourceDetail withLinkedWorks(SourceDetail direct) {
+          final extra =
+              (item.source['source_rows']?[direct.root.url]?['linked_recordings']
+                          as List? ??
+                      [])
+                  .whereType<Map>()
+                  .map((r) => Hit.fromJson(Json.from(r)))
+                  .where(
+                    (h) =>
+                        h.kind == 'tracks' &&
+                        h.platform == direct.root.platform &&
+                        (h.platform == 'SC'
+                            ? h.profileId == direct.root.id
+                            : h.artistIds.values.contains(direct.root.id)) &&
+                        h.artists.any((n) => _name(n, direct.root.title)),
+                  );
+          return SourceDetail(direct.root, children: [...direct.children, ...extra]);
+        }
+        final sharedWorks = _shared(withLinkedWorks(anchor.sample),withLinkedWorks(detail));
+        if (sharedWorks.length > proof.length) proof = sharedWorks;
+        if (proof.length >= 2) break;
+      }
+      if(root.platform=='Y' && pages.any((p)=>provenPagePair(p,ResolvedPage(detail,'candidate')))){
+        final ids=pages.where((p)=>p.root.platform=='YM').expand((p)=>_artistPageVideos(p.sample,item.name)).map((h)=>h.youtubeId).toSet();
+        pages.add(ResolvedPage(detail,'shared_channel_videos',sharedWorks:_channelOverlap(detail,ids,item.name).toList()));
+      } else if (root.platform != 'Y' && proof.length >= 2) {
+        pages.add(ResolvedPage(detail, 'shared_catalog_works', sharedWorks: proof));
+      } else {
+        reject(root.platform, root.url, 'insufficient_page_evidence', name: root.title);
+      }
+    }
+    final ym = pages.where((page) => page.root.platform == 'YM')
+        .firstOrNull?.sample;
+    final anchors=[...pages,if(pages.isEmpty)
+      for(final sample in referenceSamples) if(_validRoot(item,sample.root)) ResolvedPage(sample,'saved_reference',sampleReused:true)];
+    // A real album playlist ID exposed by YM is a legitimate direct lookup;
+    // the same is true of a shared video ID. Artist aliases do NOT block
+    // independent discovery of the official channel.
+    Future<void> addSharedYouTubePage(Hit root) async {
+      if (!resolveMissing || skipIdentitySearchFor.contains('Y') || pages.any((page) => page.root.platform == 'Y')) return;
+      final id = root.youtubeId;
+      final path = switch (item.kind) {
+        MusicKind.artist when RegExp(r'^UC[\w-]{22}$').hasMatch(id) => 'channel/$id',
+        MusicKind.album when id.startsWith('OLAK5uy_') => 'playlist?list=$id',
+        MusicKind.track when RegExp(r'^[\w-]{11}$').hasMatch(id) => 'watch?v=$id',
+        _ => null,
+      };
+      final youtube = active.where((provider) => provider.platform == 'Y').firstOrNull;
+      if (youtube == null || path == null) return;
+      final detail = await read(youtube, 'https://www.youtube.com/$path');
+      if (detail != null && sameResource(root, detail.root)) {
+        pages.add(ResolvedPage(detail, 'shared_youtube_resource'));
+      }
+    }
+
+    if (ym != null) await addSharedYouTubePage(ym.root);
+    cancellation?.check();
+    Future<List<ResolvedPage>> discover(DetailProvider p, {String? verifiedAlternate})async{
+      if (skipIdentitySearchFor.contains(p.platform)) return [];
+      final selectedUrl=item.links[p.platform];
+      final rejected=unresolved[p.platform]?.any((r)=>r['url']==selectedUrl &&
+          r['reason']!='page_unavailable')??false;
+      final known = !searchKnownProviders && selectedUrl!=null && !rejected;
+      final existing=pages.where((x)=>x.root.platform==p.platform).toList();
+      final independentY=item.kind==MusicKind.artist&&p.platform=='Y'&&(existing.isEmpty||existing.every((x)=>x.evidence=='shared_youtube_resource'||!x.hasCatalog));
+      final knownSharedChannel = known && independentY && ym != null &&
+          Uri.tryParse(item.links['Y'] ?? '')?.pathSegments.lastOrNull == ym.root.youtubeId;
+      if ((known && !knownSharedChannel) || !resolveMissing ||
+          (!revalidate && existing.isNotEmpty && !independentY) || (anchors.isEmpty && !revalidate)) return [];
+
+      final query=item.kind==MusicKind.artist?(verifiedAlternate??item.name):'${item.artists.join(' ')} ${item.name}'.trim();
+      final candidates=<String,String>{};
+      final pageVideos=independentY&&ym!=null?_artistPageVideos(ym,item.name).toList():<Hit>[];
+      final pageVideoIds=pageVideos.map((h)=>h.youtubeId).toSet();
+      // Start narrow entity search concurrently with optional owner probes.
+      // Capture errors inside the future so a failed search never becomes an
+      // unhandled asynchronous error while the probes are still running.
+      Future<(ProviderResult?,String?,int,Map<String, int>)> searchName(String text)async{
+        final searchWatch=Stopwatch()..start();
+        final metrics = RequestTelemetry();
+        try {
+          final result = await metrics.measure(() => p is IdentitySearchProvider
+              ? (p as IdentitySearchProvider).searchIdentity(item.kind, text, limit: searchLimit)
+              : p.search(text, limit: searchLimit)).timeout(timeout);
+          return (result, null, searchWatch.elapsedMilliseconds, metrics.toJson());
+        } catch (error) {
+          return (null, safeError(error), searchWatch.elapsedMilliseconds, metrics.toJson());
+        }
+      }
+      final searchFuture = known
+          ? Future<(ProviderResult?, String?, int, Map<String, int>)>.value((null, null, 0, const <String, int>{}))
+          : searchName(query);
+      // Channel IDs explicitly returned in real YM artist-page video metadata.
+      if(independentY&&ym!=null){for(final h in pageVideos){if(RegExp(r'^UC[\w-]{22}$').hasMatch(h.channelId))candidates[h.channelId]='https://www.youtube.com/channel/${h.channelId}';}}
+      // Inspect a few already-known video IDs, favoring official music videos.
+      // This is NOT an artist-name track search. A channel with two observed
+      // matching video owners is eligible even if its uploads page is empty.
+      final ownerEvidence=<String,Set<String>>{};
+      final ownerReports=<Json>[];
+      if(independentY&&ym!=null&&p is VideoOwnerProvider){
+        final known=<String,Hit>{};
+        for(final h in pageVideos){known.putIfAbsent(h.youtubeId,()=>h);}
+        // Favor video-section entries over already-known audio/Topic rows.
+        int priority(Hit h)=>h.videoType=='MUSIC_VIDEO_TYPE_OMV'||officialLabel.hasMatch(h.rawTitle)?3:h.tentative?2:1;
+        final ordered=known.values.toList()..sort((a,b){final c=priority(b).compareTo(priority(a));return c!=0?c:a.rank.compareTo(b.rank);});
+        final results=await Future.wait(ordered.take(4).map((h)async{
+          final metrics = RequestTelemetry();
+          try {
+            final actual = await metrics.measure(() =>
+                (p as VideoOwnerProvider).lookupVideo(h.youtubeId))
+                .timeout(const Duration(seconds: 5));
+            return (h, actual, null as String?, metrics.toJson());
+          } catch (error) {
+            return (h, null as Hit?, safeError(error), metrics.toJson());
+          }
+        }));
+        cancellation?.check();
+        for(final (original,actual,error,metrics) in results){
+          if(actual==null){ownerReports.add({'video_id':original.youtubeId,'error':error,...metrics});continue;}
+          final authorMatches=actual.artists.any((n)=>_name(n,item.name)||matchesVevoLabel(n,item.name));
+          ownerReports.add({'video_id':original.youtubeId,'channel_id':actual.channelId,'author':actual.artists,'author_matches':authorMatches,...metrics});
+          if(actual.id!=original.youtubeId||actual.kind!='tracks'||actual.platform!='Y'||!RegExp(r'^UC[\w-]{22}$').hasMatch(actual.channelId)||!authorMatches)continue;
+          (ownerEvidence[actual.channelId]??=<String>{}).add(actual.id);
+        }
+        // Prioritize observed owners over ordinary name-only candidates.
+        final hinted={...candidates};candidates.clear();
+        for(final entry in ownerEvidence.entries.where((e)=>e.value.length>=2)){candidates[entry.key]='https://www.youtube.com/channel/${entry.key}';}
+        for(final entry in hinted.entries){candidates.putIfAbsent(entry.key,()=>entry.value);}
+      }
+      final (searchResult,searchError,searchMs,searchMetrics)=await searchFuture;
+      cancellation?.check();
+      final previousQueries = reports[p.platform]?['identity_queries'] as List<Json>?;
+      reports[p.platform]={'query':query,'query_kind':item.kind.name,'narrow_search':p is IdentitySearchProvider,'search_ms':searchMs,if(searchError!=null)'search_error':searchError,if(searchResult!=null)'search_warnings':searchResult.warnings,'video_owner_probes':ownerReports,if(independentY)'ym_page_video_ids':pageVideoIds.toList()};
+      final searchReports=<Json>[...?previousQueries];
+      void addSearch(String text,ProviderResult? result,String? error,int ms,Map<String, int> metrics){
+        final eligible=result?.hits.where((h)=>h.platform==p.platform&&_validRoot(item,h)).toList()??<Hit>[];
+        searchReports.add({'query':text,'hits':result?.hits.length??0,'eligible_hits':eligible.length,'elapsed_ms':ms,...metrics,if(error!=null)'error':error,if(result!=null)'warnings':result.warnings});
+        for(final h in eligible){candidates.putIfAbsent(h.id,()=>h.url);}
+      }
+      if (!known) {
+        addSearch(query,searchResult,searchError,searchMs,searchMetrics);
+      } else {
+        reports[p.platform]!['search_avoided'] = 'known_shared_channel';
+      }
+      // One alternate spelling, drawn from already fetched artist pages,
+      // only if the first narrow search returned no eligible profiles.
+      // The candidate still needs the normal independent catalog proof.
+      if(item.kind==MusicKind.artist&&!independentY&&p is IdentitySearchProvider&&candidates.isEmpty&&verifiedAlternate==null){
+        final alternate=anchors.map((a)=>a.root.title).where((n)=>norm(n)!=norm(query)&&scriptCandidate(n,query)).firstOrNull;
+        if(alternate!=null){
+          final (result,error,ms,metrics)=await searchName(alternate);cancellation?.check();
+          addSearch(alternate,result,error,ms,metrics);
+          if(error!=null)reports[p.platform]!['search_error']=error;
+          else if(result!=null)reports[p.platform]!.remove('search_error');
+        }
+      }
+      reports[p.platform]!['identity_queries']=searchReports;
+      final channelReports=<Json>[];
+      if(independentY)reports[p.platform]!['channel_evidence']=channelReports;
+      final proofAnchors = [
+        ...anchors,
+        if (verifiedAlternate != null)
+          ...pages.where((page) => page.evidence == 'shared_channel_videos'),
+      ];
+      final found=<ResolvedPage>[];
+      final urls=candidates.values.where((u)=>!(queried[p.platform]?.contains(u)??false)).toSet().take(3).toList();
+      final samples=await Future.wait(urls.map((u){
+        final id=Uri.tryParse(u)?.pathSegments.lastOrNull;
+        return read(p,u,provenOwnerId:id!=null&&(ownerEvidence[id]?.length??0)>=2?id:null);
+      }));
+      for(final d in samples.whereType<SourceDetail>()){
+        if(existing.any((x)=>x.root.id==d.root.id))continue;
+        var best=<String>[];var evidence='';
+        if(independentY){
+          final overlap=_channelOverlap(d,pageVideoIds,item.name);
+          final owners=ownerEvidence[d.root.id]??<String>{};
+          final proof={...overlap,...owners};
+          channelReports.add({'channel_id':d.root.id,'sample_videos':d.children.where((h)=>h.kind=='tracks').length,'exact_page_overlap_ids':overlap.toList(),'direct_owner_ids':owners.toList(),'distinct_evidence_ids':proof.length,'accepted':proof.length>=2});
+          if(proof.length>=2){evidence='shared_channel_videos';best=proof.toList();}
+        }
+        for(final a in proofAnchors){
+          if(evidence.isNotEmpty&&item.kind!=MusicKind.track)break;
+          if(a.root.platform==p.platform)continue;
+          if(sameResource(a.root,d.root)){evidence='shared_youtube_resource';break;}
+          if (item.kind == MusicKind.track) {
+            if (_track(a.root, d.root)) evidence = 'recording_metadata';
+            if (a.root.isrc.isNotEmpty &&
+                a.root.isrc.toUpperCase() == d.root.isrc.toUpperCase()) {
+              evidence = 'recording_isrc';
+              break;
+            }
+            continue;
+          }
+          final shared=_shared(a.sample,d);if(shared.length>best.length)best=shared;
+          if(item.kind==MusicKind.artist){
+            // A different Y channel needs actual shared video IDs from YM,
+            // not just title matches with an uploader's reuploads.
+            if(p.platform=='Y'){
+              final ids=_artistPageVideos(a.sample,item.name).map((h)=>h.youtubeId).toSet();
+              final overlap=_channelOverlap(d,ids,item.name);
+              if(overlap.length>=2){evidence='shared_channel_videos';best=overlap.toList();break;}
+            }else if(shared.length>=2){evidence='shared_catalog_works';break;}
+          }else{
+            if (_releaseMismatch(a.sample,d)==null) {evidence='shared_tracklist';break;}
+          }
+        }
+        if (item.kind == MusicKind.track && proofAnchors.any((a)=>conflictingRecordingCodes(a.root,d.root))) {
+          reject(p.platform,d.root.url,'conflicting_isrc',name:d.root.title);
+          continue;
+        }
+        if(evidence.isEmpty){
+          final reason=item.kind==MusicKind.album && proofAnchors.isNotEmpty
+              ? _releaseMismatch(proofAnchors.first.sample,d) : null;
+          reject(p.platform,d.root.url,reason??'insufficient_page_evidence',name:d.root.title);
+          continue;
+        }
+        if(!found.any((x)=>x.root.id==d.root.id))found.add(ResolvedPage(d,evidence,sharedWorks:best));
+      }
+      if (found.length > 1 && (p.platform != 'Y' || item.kind != MusicKind.artist)) {
+        final exact = found.where((page) => page.evidence == 'shared_youtube_resource' ||
+            page.evidence == 'recording_isrc').toList();
+        final uniqueExact = exact.length == 1 ? exact.single : null;
+        for (final page in found.where((page) => !identical(page, uniqueExact))) {
+          reject(p.platform, page.root.url, 'multiple_proven_candidates', name: page.root.title);
+        }
+        return uniqueExact == null ? [] : [uniqueExact];
+      }
+      return found;
+    }
+    final extra=await Future.wait(active.map(discover));cancellation?.check();
+    final discovered=extra.expand((x)=>x).toList();
+    for(final page in discovered) {
+      if(discovered.any((peer)=>conflictingRecordingCodes(peer.root,page.root))) {
+        reject(page.root.platform,page.root.url,'conflicting_candidate_isrcs',name:page.root.title);
+      } else { pages.add(page); }
+    }
+    if (ym == null && item.kind != MusicKind.artist) {
+      final discoveredYm = pages.where((page) => page.root.platform == 'YM').firstOrNull;
+      if (discoveredYm != null) await addSharedYouTubePage(discoveredYm.root);
+    }
+    // The initial providers run concurrently. A separate YouTube channel can
+    // establish a spelling that was unavailable when those searches began.
+    // Retry only unresolved providers that have made a single spelling query.
+    if (resolveMissing && item.kind == MusicKind.artist) {
+      final alternates = <String, String>{
+        for (final page in pages)
+          if (page.evidence == 'shared_channel_videos' &&
+              scriptCandidate(item.name, page.root.title))
+            norm(page.root.title): page.root.title,
+      };
+      if (alternates.length == 1) {
+        final alternate = alternates.values.single;
+        final retries = active.where((provider) {
+          if (provider.platform == 'Y' || provider is! IdentitySearchProvider ||
+              pages.any((page) => page.root.platform == provider.platform)) {
+            return false;
+          }
+          final queries = reports[provider.platform]?['identity_queries'] as List<Json>?;
+          return queries?.length == 1 &&
+              norm(queries!.single['query'] as String) != norm(alternate);
+        });
+        final recovered = await Future.wait(retries.map(
+            (provider) => discover(provider, verifiedAlternate: alternate)));
+        cancellation?.check();
+        pages.addAll(recovered.expand((matches) => matches));
+      }
+    }
+    // Prefer independent Y channel catalogs without losing the linked Topic page.
+    int rank(ResolvedPage p)=>p.evidence=='shared_channel_videos'&&p.hasCatalog?0:p.evidence=='shared_youtube_resource'?2:1;
+    pages.sort((a,b){final c=platforms.indexOf(a.root.platform).compareTo(platforms.indexOf(b.root.platform));return c!=0?c:rank(a).compareTo(rank(b));});
+    for(final p in providers){final matched=pages.where((x)=>x.root.platform==p.platform).toList();reports[p.platform]={...?reports[p.platform],'status':p is! DetailProvider?'unsupported':matched.isNotEmpty?(matched.any((x)=>x.evidence!='shared_youtube_resource')?'resolved':'shared_resource'):unresolved.containsKey(p.platform)?'unresolved':!resolveMissing?'not_requested':anchors.isEmpty?'no_anchor':reports[p.platform]?['search_error']!=null?'error':'not_found','pages':matched.length,'attempts':attempts[p.platform]??[]};}
+    return ResolvedIdentity(item,pages,reports,unresolved,watch.elapsedMilliseconds);
+  }
+}

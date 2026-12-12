@@ -1,0 +1,46 @@
+# Dart / Flutter / build artifacts
+**/.dart_tool/
+**/.packages
+**/.pub-cache/
+**/.pub/
+**/build/
+**/coverage/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.gradle/
+**/.cxx/
+**/ephemeral/
+**/Pods/
+**/DerivedData/
+**/xcuserdata/
+**/local.properties
+
+# Local data and generated evidence
+.cache/
+cache/
+.identity*.json
+**/__pycache__/
+*.pyc
+*.log
+*.apk
+*.aab
+reports/live/
+reports/benchmarks/
+
+# Local credentials / signing
+.env
+.env.*
+!.env.example
+**/key.properties
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+
+# Editors and OS
+.idea/
+.vscode/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db
