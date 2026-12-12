@@ -1,44 +1,75 @@
 # TuneHub architecture — Goal 4.3
 
-Status: migration in progress; not yet approved for the playback milestone.
+Status: refactoring candidate; final host verification and historical regression
+test commit are required before merging PR #1 or starting Goal 5.
 
-## Boundaries
+## Architecture
 
-- Root package: pure Dart music discovery. Public entry points remain tunehub_core.dart and identity_file_store.dart.
-- Domain: music models, matching, artwork ranking and pagination values. Application: search, identity, catalog and detail orchestration. Infrastructure: provider adapters, caches and request telemetry. Existing domain/infrastructure coupling is retained where changing it would risk identity or pagination behavior; future extraction should introduce narrowly scoped ports, not duplicated models.
-- Flutter: app/ composition root and router; core/ infrastructure and policy; shared/ UI primitives; features/ capability-owned application, domain, data and presentation code.
-- Riverpod is restricted to Flutter application/presentation. The session provider injects one restored Discovery instance; preferences, search, provider policy and route-scoped detail state have dedicated Notifier controllers. No code generation or global service locator.
-- Feature pages are independent libraries. A routing contract implemented by the composition root prevents shared widgets from importing detail pages and removes the former screens.dart part library.
-- Row reconciliation, provider selection, canonical projection and identity index, persistent cache maintenance, diagnostics and storage serialization have independent testable units. CanonicalRepository owns verified URL relationships and exact-page artwork; CacheStorageService owns scoped persistent cache maintenance. Session coordination still owns cancellation and generation ordering. The detail registry, pagination bounds and cache maintenance queue are independent units. Route-scoped Riverpod controllers observe session-owned entries rather than owning provider requests. DetailEntry is an independent library that receives an explicit DetailSession contract; only the canonical and runtime cache extensions remain parts of Discovery. Per-entry cache invalidation is owned by DetailEntry. StorageScreen uses an injected cache application controller and reactive cache limits. Do not copy that coordination into new features.
-- Existing storage keys, preferences, cache schemas, provider settings, UI behavior and public core API are intended to remain unchanged. Runtime parity must be tested.
-- No empty future-feature directories or new playback, library, playlist or recommendation implementation.
+TuneHub is a feature-first modular monolith with pragmatic Clean Architecture,
+MVVM-style presentation controllers and Riverpod dependency injection.
+Pure Dart discovery is independent of Flutter and Riverpod.
+
+- `lib/src/domain`: models, matching, artwork, pagination, shared metadata rules.
+- `lib/src/application`: discovery, catalog, identity and detail orchestration.
+- `lib/src/infrastructure`: provider adapters, cache implementations and telemetry.
+- `lib/src/common`: platform-independent error normalization.
+- `app/lib/app`: bootstrap, composition root and injected router.
+- `app/lib/core`: storage, provider policy and diagnostic primitives.
+- `app/lib/features`: application controllers, data, domain and presentation as needed.
+- `app/lib/shared`: reusable UI, localization, theme and navigation.
 
 ## Dependency rules
 
-Presentation -> application controllers -> domain/services -> injected infrastructure adapters. New feature controllers must not import another feature's presentation. No Flutter/Riverpod in pure Dart core or feature domain. Composition root owns lifecycle and routing. Cache and user-owned data are distinct. Existing legacy dependencies are explicit migration exceptions, not examples for new code.
+- The public `tunehub_core.dart` and `identity_file_store.dart` entry points stay stable.
+  Domain cannot import application or infrastructure. Flutter/Riverpod cannot enter
+  the core or feature domain. Identity and catalog consume shared rules without
+  importing provider implementations. The engine's default adapter factory and
+  existing cache/application type dependencies are intentional compatibility exceptions.
+- Pages and shared widgets depend on controllers, view state or narrow capabilities;
+  no direct import of concrete Discovery or other feature presentation from controllers.
+  The composition root wires one session and router; route-scoped state is disposed
+  independently from session-owned caches and in-flight operations.
+- CanonicalRepository owns verified identity and direct-page artwork. CanonicalProjector
+  filters views according to the current immutable ProviderSelection. Never infer
+  identity from name or artwork alone.
+- DetailEntry implements detail acquisition against DetailSession capabilities and
+  owns per-entry invalidation. DetailRegistry owns entry reuse/eviction.
+  CatalogLimits owns pagination bounds. CacheStorageService owns persistent cache
+  operations. MaintenanceQueue serializes maintenance. SettingsStorage owns durable
+  preferences; cache operations must not touch personal storage.
+- Discovery remains a session coordinator for search, provider generation changes,
+  identity registration, and atomic cancellation/cache invalidation. Its canonical
+  and runtime cache extensions are retained together to preserve these invariants.
+  This is a documented pragmatic boundary, not a claim of strictly independent
+  domain/application/infrastructure in every legacy path. Do not add playback,
+  playlists, recommendations or other unrelated responsibilities to this coordinator.
+- New features own their domain/services/controllers and expose explicit interfaces.
+  Do not create empty abstractions or duplicate core music models. Playback must own
+  its own state machine and lifecycle; future library data must be independent of
+  disposable metadata and artwork caches.
 
-## Remaining work before Goal 5
+## Verification and release gate
 
-1. Restore the remaining historical offline regression tests from the private Goal 4.2.1 backup, adapting imports; avoid raw response captures and secrets.
-2. Run both analyzers, offline tests, native Linux smoke and Android build; regenerate app/pubspec.lock after resolving Riverpod. Review dependency changes.
-3. Complete runtime cache/session coordination and settings persistence separation from Discovery; preserve cancellation, generation guards, ordering and exact provider identity.
-4. Verify shared artwork/item action adapters and finish remaining session-specific presentation dependencies. Add state/lifecycle and provider-policy tests where necessary.
-5. Remove transitional adapters only after parity; compare cold/warm search, catalog pagination, artwork and disabled-provider behavior against the existing baseline.
+Host verification at `af12a91`: both analyzers clean, 127 core tests (including
+restored historical tests in the owner's local working tree), 22 Flutter tests,
+149 total. Those restored tests and regenerated app/pubspec.lock must still be
+committed. Earlier manual smoke passed after the initial migration, not after
+all subsequent commits.
 
-## Verification commands
+The following candidate changes await host execution: remaining UI/session
+boundaries, core shared predicates/errors, settings storage, history projection,
+and restored historical Flutter tests. Historical Flutter offline suite has been
+prepared from the private archive; native/live integration tests remain outside
+this candidate's executed evidence.
 
-Root: dart pub get; dart analyze lib bin example test; dart test.
-App: flutter pub get; flutter analyze; flutter test; flutter run -d linux --release.
-Regenerate and commit the Flutter lockfile with the host SDK. Do not mark this migration verified until those commands and native smoke tests pass.
+Before merge:
+1. Restore and commit the sanitized historical core and Flutter tests/fixtures
+   and regenerated app/pubspec.lock; inspect git status and diff.
+2. Run root `dart analyze lib bin example test` and `dart test`;
+   app `flutter analyze` and `flutter test`. Resolve all failures.
+3. Build/run Linux release and build Android debug. Smoke search, detail,
+   provider disable/re-enable, Load More, gallery, history, cache clear, RTL,
+   restart and pending-request policy changes. Compare to the known baseline.
+4. Review the PR diff and record final test/build counts before marking ready.
 
-## Baseline verification
-
-- User verified `e36d335`: core and Flutter analyzers clean, 1 core and 5 Flutter tests passed; manual runtime smoke successful.
-- User verified `fb5d811`: both analyzers clean, 1 core and 9 Flutter tests passed.
-- Subsequent canonical repository and persistent cache service extraction adds three offline tests; execution pending. The host-generated app/pubspec.lock still needs to be committed by the owner.
-
-- User verified `7f2c93d`: both analyzers clean, 1 core and 12 Flutter tests passed. The following detail-state, registry, catalog limits and maintenance-queue changes are awaiting host verification.
-
-- User verified `cd98fbc`: both analyzers clean, 1 core and 18 Flutter tests passed. The DetailSession boundary, per-entry invalidation and cache page controller changes require host verification.
-
-- User verified 20 Flutter tests after fix `a176ca2`; core previously passed at `46b89e3`. Shared artwork access and item commands are now injected; host checks pending.
+No new playback, Library or Recommendation functionality is included in Goal 4.3.

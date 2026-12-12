@@ -12,6 +12,11 @@ void main() {
       'lib/features/cache/presentation/cache_screens.dart',
       'lib/features/settings/presentation/settings_page.dart',
       'lib/features/discovery/application/detail_entry.dart',
+      'lib/features/search/presentation/search_page.dart',
+      'lib/features/discovery/presentation/detail_page.dart',
+      'lib/features/history/presentation/recently_viewed_page.dart',
+      'lib/features/diagnostics/presentation/diagnostics_page.dart',
+      'lib/app/router.dart',
     ]) {
       final source = File(path).readAsStringSync();
       expect(source.contains('application/discovery.dart'), isFalse,

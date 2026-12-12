@@ -19,6 +19,7 @@ import 'detail_registry.dart';
 import 'package:tunehub_app/core/storage/maintenance_queue.dart';
 import 'detail_entry.dart';
 import 'detail_session.dart';
+import 'package:tunehub_app/features/settings/data/settings_storage.dart';
 
 export 'detail_entry.dart';
 export 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart' show preserveFields, reconcileRows;
@@ -33,6 +34,7 @@ part 'canonical.dart';
 
 class Discovery extends ChangeNotifier implements DetailSession {
   final LocalRepository repository;
+  late final _settingsStorage = SettingsStorage(repository);
   final IdentityCacheStore identityStore;
   late final _cacheStorage = CacheStorageService(repository, identityStore);
   final ArtworkCache? _artwork;
@@ -68,26 +70,18 @@ class Discovery extends ChangeNotifier implements DetailSession {
   List<String> history = [];
   int searchLimit = 128;
   void setSearchLimit(int entries) {
-    searchLimit = entries.clamp(16, 256);
+    searchLimit = SettingsStorage.boundSearch(entries);
     _engine.setSearchCacheLimit(searchLimit);
-    _persist(
-      repository.write(Collection.settings, 'search_cache', {
-        'entries': searchLimit,
-      }),
-    );
+    _persist(_settingsStorage.writeSearchLimit(searchLimit));
     notifyListeners();
   }
 
   int artworkLimitMiB = 64;
   void setArtworkLimit(int limit) {
-    artworkLimitMiB = limit.clamp(8, 128);
+    artworkLimitMiB = SettingsStorage.boundArtwork(limit);
     PaintingBinding.instance.imageCache.maximumSizeBytes =
         artworkLimitMiB * 1024 * 1024;
-    _persist(
-      repository.write(Collection.settings, 'artwork', {
-        'memory_mib': artworkLimitMiB,
-      }),
-    );
+    _persist(_settingsStorage.writeArtworkLimit(artworkLimitMiB));
     notifyListeners();
   }
 
@@ -120,28 +114,20 @@ class Discovery extends ChangeNotifier implements DetailSession {
   }
 
   Future<void> restore() async {
-    final saved = await repository.read(Collection.settings, 'providers');
+    final saved = await _settingsStorage.readPreferences();
     if (saved != null) {
-      _providerSelection = ProviderSelection(
-        order: (saved['order'] as List? ?? []).whereType<String>(),
-        active: (saved['enabled'] as List?)?.whereType<String>(),
-      );
+      _providerSelection = saved.providers;
       theme = ThemeMode.values.firstWhere(
-        (mode) => mode.name == saved['theme'],
+        (mode) => mode.name == saved.themeName,
         orElse: () => ThemeMode.system,
       );
-      persian = saved['persian'] == true;
+      persian = saved.persian;
       _engine.close();
       _buildEngine();
     }
-    final searchPreferences = await repository.read(
-      Collection.settings,
-      'search_cache',
-    );
-    searchLimit = (searchPreferences?['entries'] as int? ?? 128).clamp(16, 256);
+    searchLimit = await _settingsStorage.readSearchLimit();
     _engine.setSearchCacheLimit(searchLimit);
-    final artwork = await repository.read(Collection.settings, 'artwork');
-    artworkLimitMiB = (artwork?['memory_mib'] as int? ?? 64).clamp(8, 128);
+    artworkLimitMiB = await _settingsStorage.readArtworkLimit();
     PaintingBinding.instance.imageCache.maximumSizeBytes =
         artworkLimitMiB * 1024 * 1024;
     final store = repository.store;
@@ -234,13 +220,9 @@ class Discovery extends ChangeNotifier implements DetailSession {
     }
     theme = mode ?? theme;
     persian = usePersian ?? persian;
-    _persist(
-      repository.write(Collection.settings, 'providers', {
-        ..._providerSelection.toJson(),
-        'theme': theme.name,
-        'persian': persian,
-      }),
-    );
+    _persist(_settingsStorage.writePreferences(
+      _providerSelection, themeName: theme.name, persian: persian,
+    ));
     notifyListeners();
   }
 
