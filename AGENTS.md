@@ -7,3 +7,10 @@
 - Keep artwork roles and entity associations accurate. Separate source resolution, decode size and display size; retain higher-quality validated images and deduplicate gallery variants.
 - Before changing code, inspect manifests and run analyzers. Restore relevant historical regression tests from the private development archive or add new sanitized tests. Run tests when present and report actual outcomes. Do not claim validation that was not performed.
 - Keep user data, secrets, generated logs, response captures and build outputs out of Git. Do not push or deploy without explicit approval. Keep changes focused and document known limitations.
+
+## Architecture rules
+
+- Follow docs/architecture/OVERVIEW.md. New features are feature-first; controllers expose read-only state through Riverpod. Do not extend the legacy Discovery coordinator with new feature responsibilities.
+- Domain logic is pure Dart; no Flutter or Riverpod imports in tunehub_core. Keep public exports stable. Use explicit dependencies and test doubles; widgets never call provider adapters directly.
+- Personal user data is separate from disposable caches. Preserve existing storage schemas, provider generations, identity precision, artwork and request limits.
+- Run scoped Dart analysis and Flutter analysis separately. Add offline regression tests with sanitized fixtures. Do not merge architecture changes without passing checks and reviewing native smoke tests.

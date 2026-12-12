@@ -33,7 +33,7 @@ From the repository root:
 
 ```sh
 dart pub get
-dart analyze
+dart analyze lib bin example
 dart run bin/search.dart "Reza Pishro"
 ```
 
@@ -60,8 +60,12 @@ Existing Dart public class names (including `UnifiedMusicSearch`) are retained f
 
 ## Development baseline
 
-This clean source distribution is derived from the Goal 4.2.1 artwork-consistency snapshot. Historical test suites, fixtures, benchmark captures, task handoffs and generated reports were deliberately omitted from this distribution; retain the original archive privately to restore regression coverage during future development. Native Xcode template test stubs remain because the Xcode targets reference them. The rename and cleanup were statically checked, not compiled or runtime-tested.
+This clean source distribution is derived from the Goal 4.2.1 artwork-consistency snapshot. Historical test suites, fixtures, benchmark captures, task handoffs and generated reports were omitted from the initial distribution. Restore sanitized regression coverage from the private archive during architecture migration. Native Xcode template test stubs remain because the Xcode targets reference them. The rename and cleanup were statically checked, not compiled or runtime-tested.
 
 The provisional native application identifier is `dev.tunehub.app`. A changed app identifier can create a separate local data directory; previous app settings and caches are not automatically migrated. Branding availability and release signing have not been verified.
 
 No project license has been selected in this distribution. The owner should choose one before public redistribution and review third-party dependency licenses and provider terms.
+
+## Architecture migration
+
+See [Goal 4.3 architecture](docs/architecture/OVERVIEW.md) for current boundaries, verification gates and remaining migration work.

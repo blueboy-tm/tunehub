@@ -1,0 +1,59 @@
+import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+import 'package:tunehub_app/core/storage/local_repository.dart';
+
+typedef StoredPreferences = ({
+  ProviderSelection providers,
+  String? themeName,
+  bool persian,
+});
+
+/// Durable user preferences. These records are never owned by cache clearing.
+/// Keep the existing key/schema so upgrades preserve user settings.
+class SettingsStorage {
+  final LocalRepository repository;
+  const SettingsStorage(this.repository);
+
+  static int boundSearch(int entries) => entries.clamp(16, 256);
+  static int boundArtwork(int mib) => mib.clamp(8, 128);
+
+  Future<StoredPreferences?> readPreferences() async {
+    final saved = await repository.read(Collection.settings, 'providers');
+    if (saved == null) return null;
+    return (
+      providers: ProviderSelection(
+        order: (saved['order'] as List? ?? []).whereType<String>(),
+        active: (saved['enabled'] as List?)?.whereType<String>(),
+      ),
+      themeName: saved['theme'] is String ? saved['theme'] as String : null,
+      persian: saved['persian'] == true,
+    );
+  }
+
+  Future<void> writePreferences(ProviderSelection providers, {
+    required String themeName, required bool persian,
+  }) => repository.write(Collection.settings, 'providers', {
+    ...providers.toJson(),
+    'theme': themeName,
+    'persian': persian,
+  });
+
+  Future<int> readSearchLimit() async {
+    final saved = await repository.read(Collection.settings, 'search_cache');
+    return boundSearch(saved?['entries'] as int? ?? 128);
+  }
+
+  Future<int> readArtworkLimit() async {
+    final saved = await repository.read(Collection.settings, 'artwork');
+    return boundArtwork(saved?['memory_mib'] as int? ?? 64);
+  }
+
+  Future<void> writeSearchLimit(int entries) =>
+      repository.write(Collection.settings, 'search_cache', {
+        'entries': boundSearch(entries),
+      });
+
+  Future<void> writeArtworkLimit(int mib) =>
+      repository.write(Collection.settings, 'artwork', {
+        'memory_mib': boundArtwork(mib),
+      });
+}

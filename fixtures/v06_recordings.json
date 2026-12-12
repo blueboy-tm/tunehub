@@ -1,0 +1,330 @@
+{
+  "Numb": [
+    {
+      "kind": "tracks",
+      "platform": "SC",
+      "id": "1480715986",
+      "title": "Numb",
+      "url": "https://soundcloud.com/linkinpark/numb-1",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 187559,
+      "isrc": "USWB11201339",
+      "youtube_id": "",
+      "rank": 0,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "SC",
+      "id": "255824765",
+      "title": "Numb",
+      "url": "https://soundcloud.com/linkinpark/numb",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 187559,
+      "isrc": "USWB10300474",
+      "youtube_id": "",
+      "rank": 1,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Spotify",
+      "id": "004vSRphGFusJCsBSAXi0E",
+      "title": "Numb",
+      "url": "https://open.spotify.com/track/004vSRphGFusJCsBSAXi0E",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 187520,
+      "isrc": "",
+      "youtube_id": "",
+      "rank": 2,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Spotify",
+      "id": "2nLtzopw4rPReszdYBJU6h",
+      "title": "Numb",
+      "url": "https://open.spotify.com/track/2nLtzopw4rPReszdYBJU6h",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 187520,
+      "isrc": "",
+      "youtube_id": "",
+      "rank": 3,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Y",
+      "id": "5qZQEq_C3vc",
+      "title": "Numb",
+      "url": "https://www.youtube.com/watch?v=5qZQEq_C3vc",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 188000,
+      "isrc": "",
+      "youtube_id": "5qZQEq_C3vc",
+      "rank": 4,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Y",
+      "id": "dxp9w9Ggehc",
+      "title": "Numb",
+      "url": "https://www.youtube.com/watch?v=dxp9w9Ggehc",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 188000,
+      "isrc": "",
+      "youtube_id": "dxp9w9Ggehc",
+      "rank": 5,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Y",
+      "id": "u-IcadiJCrE",
+      "title": "Numb",
+      "url": "https://www.youtube.com/watch?v=u-IcadiJCrE",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 188000,
+      "isrc": "",
+      "youtube_id": "u-IcadiJCrE",
+      "rank": 6,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "YM",
+      "id": "5qZQEq_C3vc",
+      "title": "Numb",
+      "url": "https://music.youtube.com/watch?v=5qZQEq_C3vc",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 188000,
+      "isrc": "",
+      "youtube_id": "5qZQEq_C3vc",
+      "rank": 7,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "YM",
+      "id": "dxp9w9Ggehc",
+      "title": "Numb",
+      "url": "https://music.youtube.com/watch?v=dxp9w9Ggehc",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 188000,
+      "isrc": "",
+      "youtube_id": "dxp9w9Ggehc",
+      "rank": 8,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "YM",
+      "id": "u-IcadiJCrE",
+      "title": "Numb",
+      "url": "https://music.youtube.com/watch?v=u-IcadiJCrE",
+      "artists": [
+        "Linkin Park"
+      ],
+      "duration_ms": 188000,
+      "isrc": "",
+      "youtube_id": "u-IcadiJCrE",
+      "rank": 9,
+      "tentative": false
+    }
+  ],
+  "Numb / Encore": [
+    {
+      "kind": "tracks",
+      "platform": "SC",
+      "id": "1799046727",
+      "title": "Numb / Encore",
+      "url": "https://soundcloud.com/linkinpark/numb-encore",
+      "artists": [
+        "Jay-Z",
+        "Linkin Park"
+      ],
+      "duration_ms": 206341,
+      "isrc": "USWB12400678",
+      "youtube_id": "",
+      "rank": 0,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "SC",
+      "id": "255898146",
+      "title": "Numb / Encore",
+      "url": "https://soundcloud.com/jay-z-official/numb-encore-1",
+      "artists": [
+        "Jay-Z",
+        "Linkin Park"
+      ],
+      "duration_ms": 205733,
+      "isrc": "USWB10403681",
+      "youtube_id": "",
+      "rank": 1,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Spotify",
+      "id": "5sNESr6pQfIhL3krM8CtZn",
+      "title": "Numb / Encore",
+      "url": "https://open.spotify.com/track/5sNESr6pQfIhL3krM8CtZn",
+      "artists": [
+        "Jay-Z",
+        "Linkin Park"
+      ],
+      "duration_ms": 205733,
+      "isrc": "",
+      "youtube_id": "",
+      "rank": 2,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Spotify",
+      "id": "7dyluIqv7QYVTXXZiMWPHW",
+      "title": "Numb / Encore",
+      "url": "https://open.spotify.com/track/7dyluIqv7QYVTXXZiMWPHW",
+      "artists": [
+        "Jay-Z",
+        "Linkin Park"
+      ],
+      "duration_ms": 205280,
+      "isrc": "",
+      "youtube_id": "",
+      "rank": 3,
+      "tentative": false
+    }
+  ],
+  "Superman": [
+    {
+      "kind": "tracks",
+      "platform": "SC",
+      "id": "256257307",
+      "title": "Superman (feat. Dina Rae)",
+      "url": "https://soundcloud.com/eminemofficial/superman-album-version",
+      "artists": [
+        "Eminem"
+      ],
+      "duration_ms": 350354,
+      "isrc": "USIR10211062",
+      "youtube_id": "",
+      "rank": 0,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Spotify",
+      "id": "0WO99YVSgvRzdfLLlSZIEA",
+      "title": "Superman",
+      "url": "https://open.spotify.com/track/0WO99YVSgvRzdfLLlSZIEA",
+      "artists": [
+        "Eminem",
+        "Dina Rae"
+      ],
+      "duration_ms": 350320,
+      "isrc": "",
+      "youtube_id": "",
+      "rank": 1,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Spotify",
+      "id": "4OfR5KGQ4CcXrT8EHXjini",
+      "title": "Superman",
+      "url": "https://open.spotify.com/track/4OfR5KGQ4CcXrT8EHXjini",
+      "artists": [
+        "Eminem",
+        "Dina Rae"
+      ],
+      "duration_ms": 350066,
+      "isrc": "",
+      "youtube_id": "",
+      "rank": 2,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Spotify",
+      "id": "4woTEX1wYOTGDqNXuavlRC",
+      "title": "Superman",
+      "url": "https://open.spotify.com/track/4woTEX1wYOTGDqNXuavlRC",
+      "artists": [
+        "Eminem",
+        "Dina Rae"
+      ],
+      "duration_ms": 350320,
+      "isrc": "",
+      "youtube_id": "",
+      "rank": 3,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "Y",
+      "id": "K_8yRH2KPVo",
+      "title": "Superman (feat. Dina Rae)",
+      "url": "https://www.youtube.com/watch?v=K_8yRH2KPVo",
+      "artists": [
+        "Eminem"
+      ],
+      "duration_ms": 351000,
+      "isrc": "",
+      "youtube_id": "K_8yRH2KPVo",
+      "rank": 4,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "YM",
+      "id": "K_8yRH2KPVo",
+      "title": "Superman (feat. Dina Rae)",
+      "url": "https://music.youtube.com/watch?v=K_8yRH2KPVo",
+      "artists": [
+        "Eminem"
+      ],
+      "duration_ms": 351000,
+      "isrc": "",
+      "youtube_id": "K_8yRH2KPVo",
+      "rank": 5,
+      "tentative": false
+    },
+    {
+      "kind": "tracks",
+      "platform": "YM",
+      "id": "lPlePBCS6Ic",
+      "title": "Superman (feat. Dina Rae)",
+      "url": "https://music.youtube.com/watch?v=lPlePBCS6Ic",
+      "artists": [
+        "Eminem"
+      ],
+      "duration_ms": 351000,
+      "isrc": "",
+      "youtube_id": "lPlePBCS6Ic",
+      "rank": 6,
+      "tentative": false
+    }
+  ]
+}

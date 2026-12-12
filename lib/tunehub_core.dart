@@ -1,11 +1,11 @@
-export 'src/model.dart';
-export 'src/engine.dart';
-export 'src/providers.dart' show YouTubeMusicProvider, YouTubeProvider, SpotifyProvider, SoundCloudProvider;
-export 'src/matching.dart' show mergeHits, norm;
-export 'src/identity.dart';
-export 'src/catalog.dart';
-export 'src/identity_cache.dart' show IdentityCacheStore, ManagedCacheStore, MemoryIdentityCacheStore;
-export 'src/catalog_cache.dart';
-export 'src/request_telemetry.dart' show ProviderRequestPolicy;
+export 'src/domain/model.dart';
+export 'src/application/engine.dart';
+export 'src/infrastructure/providers/providers.dart' show YouTubeMusicProvider, YouTubeProvider, SpotifyProvider, SoundCloudProvider;
+export 'src/domain/matching.dart' show mergeHits, norm;
+export 'src/application/identity.dart';
+export 'src/application/catalog.dart';
+export 'src/infrastructure/cache/identity_cache.dart' show IdentityCacheStore, ManagedCacheStore, MemoryIdentityCacheStore;
+export 'src/infrastructure/cache/catalog_cache.dart';
+export 'src/infrastructure/network/request_telemetry.dart' show ProviderRequestPolicy;
 
-export 'src/artwork.dart';
+export 'src/domain/artwork.dart';

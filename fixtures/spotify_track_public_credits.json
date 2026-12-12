@@ -1,0 +1,29 @@
+{
+  "data": {
+    "trackUnion": {
+      "uri": "spotify:track:7IQx3bMB3zDDYllOzEbWQl",
+      "name": "Aghaz Injast",
+      "duration": {
+        "totalMilliseconds": 269505
+      },
+      "firstArtist": {
+        "items": [
+          {
+            "uri": "spotify:artist:0u4qrFczDmAsJesHPgbnru",
+            "profile": {
+              "name": "Reza Pishro"
+            }
+          }
+        ],
+        "totalCount": 1
+      },
+      "otherArtists": {
+        "items": []
+      },
+      "albumOfTrack": {
+        "uri": "spotify:album:13wZC5pAixcNW3MhnvZPne",
+        "name": "Aghaz Injast"
+      }
+    }
+  }
+}
