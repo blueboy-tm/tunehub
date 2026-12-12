@@ -1,7 +1,7 @@
-import 'catalog.dart';
-import 'identity.dart';
+import '../../application/catalog.dart';
+import '../../application/identity.dart';
 import 'identity_cache.dart';
-import 'model.dart';
+import '../../domain/model.dart';
 
 /// Display data restored from disk. Fetch a resolved catalog to revalidate
 /// current provider coverage and obtain fresh in-process continuations.

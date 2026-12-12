@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'model.dart';
-import 'matching.dart';
+import '../../domain/model.dart';
+import '../../domain/matching.dart';
 
 /// Public playlist links emitted by YouTube's playlist search, including
 /// user-curated PL lists and release OLAK lists.

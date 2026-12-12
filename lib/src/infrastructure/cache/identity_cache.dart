@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'identity.dart';
-import 'model.dart';
+import '../../application/identity.dart';
+import '../../domain/model.dart';
 
 /// Local, application-owned storage. Values contain public artist identity
 /// references, not session credentials, raw catalogs or continuation tokens.

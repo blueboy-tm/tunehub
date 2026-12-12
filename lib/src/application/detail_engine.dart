@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'model.dart';
-import 'matching.dart';
-import 'providers.dart';
+import '../domain/model.dart';
+import '../domain/matching.dart';
+import '../infrastructure/providers/providers.dart';
 
 class _Timed<T>{final DateTime at=DateTime.now();final T value;_Timed(this.value);}
 /// Bounded, in-memory cache. Errors/partial data are not cached as complete.

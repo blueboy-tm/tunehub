@@ -1,12 +1,12 @@
 import 'dart:async';
-import 'model.dart';
-import 'matching.dart';
-import 'providers.dart';
+import '../domain/model.dart';
+import '../domain/matching.dart';
+import '../infrastructure/providers/providers.dart';
 import 'detail_engine.dart';
 import 'identity.dart';
-import 'identity_cache.dart';
+import '../infrastructure/cache/identity_cache.dart';
 import 'catalog.dart';
-import 'request_telemetry.dart';
+import '../infrastructure/network/request_telemetry.dart';
 
 enum IdentityResolutionMode { automatic, knownOnly, missingOnly, revalidate }
 enum CachePolicy { reuse, bypass }

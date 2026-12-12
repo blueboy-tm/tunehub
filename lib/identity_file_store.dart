@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'src/identity_cache.dart';
-import 'src/model.dart';
+import 'src/infrastructure/cache/identity_cache.dart';
+import 'src/domain/model.dart';
 
 /// Optional native (Flutter mobile/desktop/CLI) JSON storage. Pass an
 /// app-owned file path. A single store serializes its own writes. Do not share

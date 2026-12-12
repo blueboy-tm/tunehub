@@ -1,11 +1,11 @@
-import 'artwork.dart';
+import '../domain/artwork.dart';
 import 'dart:async';
 import 'identity.dart';
-import 'matching.dart';
-import 'request_telemetry.dart';
-import 'model.dart';
-import 'providers.dart' show safeError;
-import 'youtube_page.dart' show hasVideoMetadata;
+import '../domain/matching.dart';
+import '../infrastructure/network/request_telemetry.dart';
+import '../domain/model.dart';
+import '../infrastructure/providers/providers.dart' show safeError;
+import '../infrastructure/providers/youtube_page.dart' show hasVideoMetadata;
 
 /// Full replacement snapshot. Keys include platform AND ID, so an official
 /// channel and a Topic channel never overwrite one another.

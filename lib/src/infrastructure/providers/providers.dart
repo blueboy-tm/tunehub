@@ -7,12 +7,12 @@ import 'package:http/http.dart' as http;
 import 'package:ytmusicapi_dart/ytmusicapi_dart.dart' as ym;
 import 'package:ytmusicapi_dart/enums.dart' as ym_enums;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
-import 'model.dart';
-import 'artwork.dart';
-import 'catalog_paging.dart';
-import 'matching.dart';
+import '../../domain/model.dart';
+import '../../domain/artwork.dart';
+import '../../domain/catalog_paging.dart';
+import '../../domain/matching.dart';
 import 'youtube_page.dart';
-import 'request_telemetry.dart';
+import '../network/request_telemetry.dart';
 part 'provider_details.dart';
 
 Json map(dynamic x)=>x is Map?Map<String,dynamic>.from(x):{};
