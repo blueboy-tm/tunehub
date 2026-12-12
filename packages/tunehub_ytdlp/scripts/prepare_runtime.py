@@ -100,7 +100,10 @@ def prepare(target, output, lock):
     cache.mkdir(exist_ok=True)
     # Serialize builds sharing the same cache/output parent.
     with build_lock(output.parent / '.prepare.lock'):
-        _prepare(target, output, lock, cache)
+        if target.startswith('macos-'):
+            _prepare_macos(target, output, lock, cache)
+        else:
+            _prepare(target, output, lock, cache)
 
 
 def safe_windows_parts(name):
@@ -116,7 +119,7 @@ def safe_windows_parts(name):
     return parts
 
 
-def unpack_windows_yt(archive_path, stage):
+def unpack_windows_yt(archive_path, stage, *, executable='yt-dlp.exe', posix=False):
     """Keep the official tree intact; discover its unique executable."""
     seen = {}
     members = set()
@@ -131,6 +134,8 @@ def unpack_windows_yt(archive_path, stage):
             name = info.orig_filename
             if name != info.filename:
                 raise ValueError('unsafe Windows archive path')
+            if posix and not name.isascii():
+                raise ValueError('non-ASCII macOS archive path')
             parts = safe_windows_parts(name[:-1] if info.is_dir() else name)
             mode = stat.S_IFMT(info.external_attr >> 16)
             if mode not in (0, stat.S_IFDIR if info.is_dir() else stat.S_IFREG):
@@ -155,10 +160,12 @@ def unpack_windows_yt(archive_path, stage):
             dest.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(info) as source, dest.open('xb') as out:
                 shutil.copyfileobj(source, out)
-            if parts[-1].lower() == 'yt-dlp.exe':
+            if posix:
+                dest.chmod(0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
+            if parts[-1].lower() == executable:
                 executables.append(dest.relative_to(stage).as_posix())
     if len(executables) != 1:
-        raise ValueError('expected one yt-dlp.exe in official archive')
+        raise ValueError(f'expected one {executable} in official archive')
     return executables[0]
 
 
@@ -239,6 +246,66 @@ def _prepare(target, output, lock, cache):
         else:
             for name in (*files, 'manifest.json'):
                 os.replace(stage / name, output / name)
+        return manifest
+
+
+def _prepare_macos(target, output, lock, cache):
+    """Stage original signed bytes; never thin or re-sign the upstream binaries."""
+    spec = lock['targets'][target]
+    ytv, dv = lock['yt_dlp_version'], lock['deno_version']
+    yt = spec['yt_dlp']
+    yfile = verified_asset(cache, f"https://github.com/yt-dlp/yt-dlp/releases/download/{ytv}/{yt['asset']}", yt['sha256'])
+    expected_denos = {'macos-arm64': {'deno-arm64'}, 'macos-x64': {'deno-x64'},
+                      'macos-universal': {'deno-arm64', 'deno-x64'}}[target]
+    if set(spec['denos']) != expected_denos:
+        raise ValueError('incorrect macOS Deno architecture set')
+    with tempfile.TemporaryDirectory(dir=output.parent, prefix='.stage-') as temp:
+        stage = Path(temp)
+        yt_name = unpack_windows_yt(yfile, stage, executable='yt-dlp_macos', posix=True)
+        if yt_name != 'yt-dlp/yt-dlp_macos':
+            raise ValueError('unexpected macOS yt-dlp layout')
+        (stage / yt_name).chmod(0o755)
+        for name, deno in spec['denos'].items():
+            dfile = verified_asset(cache, f"https://github.com/denoland/deno/releases/download/v{dv}/{deno['asset']}", deno['sha256'])
+            with zipfile.ZipFile(dfile) as archive:
+                entries = [info for info in archive.infolist() if info.orig_filename == 'deno']
+                if (len(entries) != 1 or entries[0].file_size > LIMIT or entries[0].is_dir()
+                        or stat.S_IFMT(entries[0].external_attr >> 16) not in (0, stat.S_IFREG)):
+                    raise ValueError('unexpected Deno archive')
+                with archive.open(entries[0]) as source, (stage / name).open('xb') as dest:
+                    shutil.copyfileobj(source, dest)
+            (stage / name).chmod(0o755)
+        files = tree_files(stage)
+        manifest = {'schema': 2, 'target': target, 'yt_dlp_version': ytv,
+                    'deno_version': dv, 'yt_dlp_executable': yt_name, 'files': files}
+        # Preserve archive permissions as well as bytes; only executable members
+        # need an executable mode. Rebuild if any staged mode was changed.
+        if output.is_dir():
+            try:
+                if (json.loads((output / 'manifest.json').read_text()) == manifest
+                        and tree_files(output) == {**files, 'manifest.json': digest(output / 'manifest.json')}
+                        and (os.name == 'nt' or all(
+                            stat.S_IMODE((output / n).stat().st_mode) == stat.S_IMODE((stage / n).stat().st_mode)
+                            for n in files))):
+                    return manifest
+            except (OSError, ValueError):
+                pass
+        (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        output.mkdir(exist_ok=True)
+        allowed = {'yt-dlp', 'deno-arm64', 'deno-x64', 'manifest.json'}
+        if any(p.name not in allowed for p in output.iterdir()):
+            raise ValueError('unexpected files in managed runtime directory')
+        (output / 'manifest.json').unlink(missing_ok=True)
+        for name in allowed - {'manifest.json'}:
+            old = output / name
+            if old.is_symlink() or getattr(old, 'is_junction', lambda: False)():
+                raise ValueError('unexpected runtime link')
+            if old.is_dir():
+                shutil.rmtree(old)
+            elif old.exists():
+                old.unlink()
+        for child in sorted(stage.iterdir(), key=lambda p: p.name == 'manifest.json'):
+            os.replace(child, output / child.name)
         return manifest
 
 

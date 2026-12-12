@@ -18,6 +18,46 @@
     "windows-arm64": {
       "yt_dlp": {"asset": "yt-dlp_win_arm64.zip", "sha256": "ff524d2f4765d60ad5c34b09516bbfcd33a9870b698649c12b22af56e2fbc117"},
       "deno": {"asset": "deno-aarch64-pc-windows-msvc.zip", "sha256": "ff26a561821d20dde72a982a69d5db2dfc70cec75abdfdf620666f4f076d9d41"}
+    },
+    "macos-arm64": {
+      "yt_dlp": {
+        "asset": "yt-dlp_macos.zip",
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
+      },
+      "denos": {
+        "deno-arm64": {
+          "asset": "deno-aarch64-apple-darwin.zip",
+          "sha256": "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f"
+        }
+      }
+    },
+    "macos-x64": {
+      "yt_dlp": {
+        "asset": "yt-dlp_macos.zip",
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
+      },
+      "denos": {
+        "deno-x64": {
+          "asset": "deno-x86_64-apple-darwin.zip",
+          "sha256": "a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb"
+        }
+      }
+    },
+    "macos-universal": {
+      "yt_dlp": {
+        "asset": "yt-dlp_macos.zip",
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
+      },
+      "denos": {
+        "deno-arm64": {
+          "asset": "deno-aarch64-apple-darwin.zip",
+          "sha256": "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f"
+        },
+        "deno-x64": {
+          "asset": "deno-x86_64-apple-darwin.zip",
+          "sha256": "a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb"
+        }
+      }
     }
   }
 }

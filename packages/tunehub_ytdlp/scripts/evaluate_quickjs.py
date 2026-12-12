@@ -133,7 +133,10 @@ def run_once(runtime, engine, executable, url, timeout, require_solver):
         # GNU time is optional, for development only; peak RSS is not aggregate
         # process-tree memory. The benchmark works without it.
         time_file = private / 'rss'
-        measure = Path('/usr/bin/time').is_file() and os.access('/usr/bin/time', os.X_OK)
+        # macOS ships BSD time, which does not support GNU -f/-o.
+        measure = (platform.system() == 'Linux'
+                   and Path('/usr/bin/time').is_file()
+                   and os.access('/usr/bin/time', os.X_OK))
         if measure:
             command = ['/usr/bin/time', '-f', '%M', '-o', str(time_file), '--', *command]
         start = time.monotonic()

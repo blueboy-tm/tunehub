@@ -70,10 +70,9 @@ other JS runtimes. This is not a general OS sandbox. Local cookie file paths
 are made absolute before launching the child. No user-provided executable path
 or environment override is accepted by the production provider.
 
-On Linux and Windows, absence of runtime yields a typed error (e.g. `runtime_missing`,
-`runtime_integrity_failed`); other OS targets yield `runtime_platform_not_supported`.
-macOS runtime packaging and Android/iOS embedded engines remain future
-work. No hot update, audio/video download, UI or player implemented here.
+On Linux, Windows and macOS, absence of runtime yields a typed error (e.g.
+`runtime_missing`, `runtime_integrity_failed`); other OS targets yield
+`runtime_platform_not_supported`. Android/iOS embedded engines remain future work. No hot update, audio/video download, UI or player implemented here.
 
 ## Windows: phase 2.3.1 one-folder runtime candidate
 
@@ -152,6 +151,72 @@ candidate was prepared using Linux-hosted synthetic fixtures, not Windows/VS.
 The prior one-file x64 integration passed native tests on the owner host;
 the new one-folder integration and ARM64 still require native verification.
 No player, updater, Spotify changes or platform-wide networking changes.
+
+## macOS: phase 2.4 one-folder runtime candidate
+
+The official Universal `yt-dlp_macos.zip` includes CPython, EJS and native
+libraries. The Xcode Runner build phase selects `macos-arm64`, `macos-x64`, or
+`macos-universal` from `ARCHS`. A universal build uses one intact yt-dlp tree
+and two native Deno executables, not two copies of Python. The Dart loader
+selects Deno using the current process ABI, verifies all bundled files, and
+requires executable permissions on the actual tool entrypoints. The build
+rejects ZIP links, traversal, unsafe or ambiguous paths, oversized archives,
+and unexpected layout. The conservative archive parser also rejects non-ASCII
+member names; the pinned archive must pass this validation on the owner host.
+
+Local build candidate: the mixed PyInstaller tree is preserved under
+`Contents/Resources/tunehub-runtime`, with the original upstream signed bytes.
+The build verifies the upstream yt-dlp and Deno signatures and copies before
+Xcode signs the containing app. No `--deep` signing, lipo, App Sandbox or
+Gatekeeper changes, or runtime modification after signing. This is **not** a
+validated Developer ID / notarization or Mac App Store layout. A separate
+release-signing pass must review nested code locations, sign all necessary
+components inside-out, preserve required helper entitlements, regenerate the
+manifest after any byte-changing signature operation, and sign the app last.
+Do not distribute this candidate until the release gates are resolved. Direct
+child processes are expected to inherit the parent's sandbox restrictions;
+actual in-app extraction is a required native smoke test.
+
+Intel: build configuration supported; native execution intentionally untested.
+Apple Silicon: owner verified raw one-folder startup median 0.251 s vs 7.644 s
+one-file (first one-folder run 7.907 s), SC 3.157 s / 2 formats and YM 4.087 s /
+44 raw formats, 5/5 stable for each provider with an empty parent PATH. These
+are raw runtime tests, not proof of installed bundle or sandbox behavior.
+The owner also verified the raw upstream tool signatures. Xcode integration,
+Dart tests, and the in-app smoke entrypoint still need native verification.
+
+From repository root (Python 3.8+; no runtime dependency on host Python):
+
+```sh
+python3 -m unittest discover -s packages/tunehub_ytdlp/scripts -p 'test_*.py'
+cd app
+flutter analyze --no-pub
+flutter test --no-pub test/media_extraction_test.dart test/bundled_runtime_test.dart
+flutter build macos --release
+APP="$PWD/build/macos/Build/Products/Release/TuneHub.app"
+codesign --verify --deep --strict --verbose=2 "$APP"
+ls -lah "$APP/Contents/Resources/tunehub-runtime"
+dart compile exe tool/extract_media.dart -o build/extract_media_smoke
+env PATH= ./build/extract_media_smoke --runtime-dir "$APP/Contents/Resources/tunehub-runtime" SC 'https://soundcloud.com/reza-pishro-rail/mirrors'
+env PATH= ./build/extract_media_smoke --runtime-dir "$APP/Contents/Resources/tunehub-runtime" YM 'https://music.youtube.com/watch?v=qyP_Vi_DHIQ'
+```
+
+The CLI tests the installed files but is not sandboxed. Use the separate
+explicit Flutter entrypoint for a release-mode in-app smoke, with the existing
+Runner sandbox entitlements and default runtime resolution. It prints only
+provider, duration, count, versions and sanitized warnings, then exits. Close
+the normal app first. This temporarily replaces the local release app; rebuild
+with the ordinary entrypoint immediately afterward, even if the test fails.
+
+```sh
+flutter build macos --release --target=tool/macos_runtime_smoke.dart
+codesign --verify --deep --strict --verbose=2 "$APP"
+env PATH= "$APP/Contents/MacOS/TuneHub"
+flutter build macos --release --target=lib/main.dart
+```
+
+The phase adds only build-time provisioning and extraction integration; no
+player, updater, provider changes, remote components, FFmpeg or FFprobe.
 
 ## Flutter usage (future consumer)
 

@@ -17,26 +17,32 @@ void main() {
     });
     tearDown(() async => root.delete(recursive: true));
 
-    final ytName = Platform.isWindows ? 'yt-dlp/official/yt-dlp.exe' : 'yt-dlp';
-    final denoName = Platform.isWindows ? 'deno.exe' : 'deno';
+    final oneFolder = Platform.isWindows || Platform.isMacOS;
+    final ytName = Platform.isWindows ? 'yt-dlp/official/yt-dlp.exe'
+        : Platform.isMacOS ? 'yt-dlp/yt-dlp_macos' : 'yt-dlp';
+    final denoName = Platform.isWindows ? 'deno.exe' : Platform.isMacOS
+        ? (BundledRuntime.currentTarget() == 'macos-arm64' ? 'deno-arm64' : 'deno-x64')
+        : 'deno';
+    final dependency = Platform.isMacOS ? 'yt-dlp/_internal/certifi/cacert.pem'
+        : 'yt-dlp/official/_internal/python.dll';
 
     Future<void> fixture({String? target}) async {
-      for (final name in [ytName, denoName,
-          if (Platform.isWindows) 'yt-dlp/official/_internal/python.dll']) {
+      final names = {ytName, denoName, if (oneFolder) dependency,
+        if (target == 'macos-universal') ...['deno-arm64', 'deno-x64']};
+      for (final name in names) {
         final file = await File('${root.path}/$name').create(recursive: true);
         if (!Platform.isWindows) {
-          final result = await Process.run('/bin/chmod', ['755', file.path]);
+          final result = await Process.run('/bin/chmod', [name == dependency ? '644' : '755', file.path]);
           expect(result.exitCode, 0);
         }
       }
       await File('${root.path}/manifest.json').writeAsString(jsonEncode({
-        'schema': Platform.isWindows ? 2 : 1,
-        if (Platform.isWindows) 'yt_dlp_executable': ytName,
+        'schema': oneFolder ? 2 : 1,
+        if (oneFolder) 'yt_dlp_executable': ytName,
         'target': target ?? BundledRuntime.currentTarget(),
         'yt_dlp_version': 'fixture',
         'deno_version': 'fixture',
-        'files': {ytName: emptyHash, denoName: emptyHash,
-          if (Platform.isWindows) 'yt-dlp/official/_internal/python.dll': emptyHash},
+        'files': {for (final name in names) name: emptyHash},
       }));
     }
 
@@ -90,22 +96,22 @@ void main() {
         throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_integrity_failed')));
     });
 
-    test('Windows rejects tampered dependency', () async {
+    test('One-folder rejects tampered dependency', () async {
       await fixture();
-      await File('${root.path}/yt-dlp/official/_internal/python.dll')
+      await File('${root.path}/$dependency')
           .writeAsString('changed');
       await expectLater(BundledRuntime.load(directory: root),
         throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_integrity_failed')));
-    }, skip: !Platform.isWindows);
+    }, skip: !oneFolder);
 
-    test('Windows rejects unlisted dependency', () async {
+    test('One-folder rejects unlisted dependency', () async {
       await fixture();
-      await File('${root.path}/yt-dlp/official/_internal/extra.dll').create();
+      await File('${root.path}/yt-dlp/extra.dll').create();
       await expectLater(BundledRuntime.load(directory: root),
         throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_integrity_failed')));
-    }, skip: !Platform.isWindows);
+    }, skip: !oneFolder);
 
-    test('Windows rejects traversal in manifest', () async {
+    test('One-folder rejects traversal in manifest', () async {
       await fixture();
       final manifest = File('${root.path}/manifest.json');
       final json = jsonDecode(await manifest.readAsString()) as Map<String, dynamic>;
@@ -113,12 +119,31 @@ void main() {
       await manifest.writeAsString(jsonEncode(json));
       await expectLater(BundledRuntime.load(directory: root),
         throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_manifest_invalid')));
-    }, skip: !Platform.isWindows);
+    }, skip: !oneFolder);
+
+    test('macOS universal selects native Deno and validates both engines', () async {
+      await fixture(target: 'macos-universal');
+      final runtime = await BundledRuntime.load(directory: root);
+      expect(runtime.denoExecutable, endsWith('/$denoName'));
+      expect(runtime.target, BundledRuntime.currentTarget());
+      final other = denoName == 'deno-arm64' ? 'deno-x64' : 'deno-arm64';
+      await File('${root.path}/$other').writeAsString('tampered');
+      await expectLater(BundledRuntime.load(directory: root),
+        throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_integrity_failed')));
+    }, skip: !Platform.isMacOS);
+
+    test('macOS non-executable helper rejected', () async {
+      await fixture();
+      final result = await Process.run('/bin/chmod', ['644', '${root.path}/$denoName']);
+      expect(result.exitCode, 0);
+      await expectLater(BundledRuntime.load(directory: root),
+        throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_not_executable')));
+    }, skip: !Platform.isMacOS);
 
     test('wrong architecture rejected', () async {
       await fixture(target: 'linux-other');
       await expectLater(BundledRuntime.load(directory: root),
         throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_manifest_invalid')));
     });
-  }, skip: !Platform.isLinux && !Platform.isWindows);
+  }, skip: !Platform.isLinux && !Platform.isWindows && !Platform.isMacOS);
 }

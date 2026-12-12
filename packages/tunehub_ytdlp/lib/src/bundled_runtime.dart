@@ -58,7 +58,7 @@ class BundledRuntime {
   }
 
   static String currentTarget() {
-    if (!Platform.isLinux && !Platform.isWindows) {
+    if (!Platform.isLinux && !Platform.isWindows && !Platform.isMacOS) {
       throw const RuntimeException('runtime_platform_not_supported');
     }
     return switch (Abi.current()) {
@@ -66,6 +66,8 @@ class BundledRuntime {
       Abi.linuxArm64 => 'linux-arm64',
       Abi.windowsX64 => 'windows-x64',
       Abi.windowsArm64 => 'windows-arm64',
+      Abi.macosArm64 => 'macos-arm64',
+      Abi.macosX64 => 'macos-x64',
       _ => throw const RuntimeException('runtime_arch_not_supported'),
     };
   }
@@ -87,11 +89,15 @@ class BundledRuntime {
   static Future<BundledRuntime> load({Directory? directory}) async {
     final target = currentTarget();
     final suffix = Platform.isWindows ? '.exe' : '';
-    final denoName = 'deno$suffix';
+    final oneFolder = Platform.isWindows || Platform.isMacOS;
+    final denoName = Platform.isMacOS
+        ? (target == 'macos-arm64' ? 'deno-arm64' : 'deno-x64')
+        : 'deno$suffix';
     final separator = Platform.pathSeparator;
-    final root = directory ?? Directory(
-      '${File(Platform.resolvedExecutable).parent.path}${separator}runtime',
-    );
+    final executableDir = File(Platform.resolvedExecutable).parent;
+    final root = directory ?? (Platform.isMacOS
+        ? Directory('${executableDir.parent.path}/Resources/tunehub-runtime')
+        : Directory('${executableDir.path}${separator}runtime'));
     try {
       if (!await root.exists()) {
         throw const RuntimeException('runtime_missing');
@@ -101,22 +107,29 @@ class BundledRuntime {
       if (!await manifest.exists()) {
         throw const RuntimeException('runtime_missing');
       }
-      if (await manifest.length() > (Platform.isWindows ? 1024 * 1024 : 16384)) {
+      if (await manifest.length() > (oneFolder ? 1024 * 1024 : 16384)) {
         throw const RuntimeException('runtime_manifest_invalid');
       }
       final json = jsonDecode(await manifest.readAsString());
-      if (json is! Map<String, dynamic> || json['schema'] != (Platform.isWindows ? 2 : 1) ||
-          json['target'] != target || json['files'] is! Map ||
+      if (json is! Map<String, dynamic> || json['schema'] != (oneFolder ? 2 : 1) ||
+          (json['target'] != target &&
+              !(Platform.isMacOS && json['target'] == 'macos-universal')) ||
+          json['files'] is! Map ||
           json['yt_dlp_version'] is! String || json['deno_version'] is! String) {
         throw const RuntimeException('runtime_manifest_invalid');
       }
       final hashes = json['files'] as Map;
-      final ytName = Platform.isWindows ? json['yt_dlp_executable'] : 'yt-dlp';
+      final ytName = oneFolder ? json['yt_dlp_executable'] : 'yt-dlp';
+      final denoNames = <String>{denoName,
+        if (Platform.isMacOS && json['target'] == 'macos-universal')
+          ...['deno-arm64', 'deno-x64'],
+      };
       if (ytName is! String || !hashes.containsKey(ytName) ||
-          !hashes.containsKey(denoName) ||
+          !denoNames.every(hashes.containsKey) ||
+          (Platform.isMacOS && ytName != 'yt-dlp/yt-dlp_macos') ||
           (Platform.isWindows && (!ytName.startsWith('yt-dlp/') ||
               ytName.split('/').last.toLowerCase() != 'yt-dlp.exe')) ||
-          hashes.length > 4097) {
+          hashes.length > (Platform.isMacOS ? 4098 : 4097)) {
         throw const RuntimeException('runtime_manifest_invalid');
       }
       final names = <String>{};
@@ -125,15 +138,15 @@ class BundledRuntime {
         final expected = entry.value;
         if (name is! String || expected is! String ||
             !RegExp(r'^[a-f0-9]{64}$').hasMatch(expected) ||
-            (Platform.isWindows
-                ? (name != denoName && !name.startsWith('yt-dlp/')) ||
+            (oneFolder
+                ? (!denoNames.contains(name) && !name.startsWith('yt-dlp/')) ||
                     !_safeWindowsPath(name)
                 : name != ytName && name != denoName) ||
-            !names.add(Platform.isWindows ? name.toLowerCase() : name)) {
+            !names.add(oneFolder ? name.toLowerCase() : name)) {
           throw const RuntimeException('runtime_manifest_invalid');
         }
       }
-      if (Platform.isWindows) {
+      if (oneFolder) {
         // Reject unexpected files (including an obsolete one-file executable)
         // and links before loading any executable or dependency.
         final actual = <String>{};
@@ -160,7 +173,9 @@ class BundledRuntime {
         if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file) {
           throw const RuntimeException('runtime_missing');
         }
-        if (!Platform.isWindows && ((await file.stat()).mode & 0x49) == 0) {
+        if (!Platform.isWindows &&
+            (!Platform.isMacOS || name == ytName || denoNames.contains(name)) &&
+            ((await file.stat()).mode & 0x49) == 0) {
           throw const RuntimeException('runtime_not_executable');
         }
         final digest = await sha256.bind(file.openRead()).first;

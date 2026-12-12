@@ -15,9 +15,12 @@ class DesktopYtDlpBackend implements ExtractionBackend {
   );
   final Duration timeout;
   final int maxOutputBytes;
+  // Optional developer diagnostics: fixed categories only, never raw stderr.
+  final void Function(int exitCode, List<String> categories)? diagnostic;
 
   DesktopYtDlpBackend({this.runtimeDirectory,
-    this.timeout = const Duration(seconds: 60), this.maxOutputBytes = 16 * 1024 * 1024});
+    this.timeout = const Duration(seconds: 60), this.maxOutputBytes = 16 * 1024 * 1024,
+    this.diagnostic});
 
   Future<BundledRuntime> runtimeInfo() async {
     try {
@@ -82,8 +85,35 @@ class DesktopYtDlpBackend implements ExtractionBackend {
         process.kill();
         throw const ExtractionException('timeout');
       });
-      if (parts[2] != 0) throw const ExtractionException('engine_failed');
+      final code = parts[2] as int;
       final stderr = utf8.decode(parts[1] as List<int>, allowMalformed: true).toLowerCase();
+      if (diagnostic != null) {
+        final categories = <String>[
+          if (stderr.contains('ffmpeg') && (stderr.contains('not found') ||
+              stderr.contains('not installed'))) 'ffmpeg_missing',
+          if (stderr.contains('http error 429') || stderr.contains('too many requests')) 'http_429',
+          if (stderr.contains('http error 403') || stderr.contains('403 forbidden')) 'http_403',
+          if (stderr.contains('http error 5') || stderr.contains('server error')) 'http_5xx',
+          if (stderr.contains('sign in') || stderr.contains('confirm you') ||
+              stderr.contains('not a bot')) 'authentication_or_challenge',
+          if (stderr.contains('timed out') || stderr.contains('timeout')) 'network_timeout',
+          if (stderr.contains('connection reset') || stderr.contains('connection refused') ||
+              stderr.contains('network is unreachable') || stderr.contains('unable to download')) 'network_or_download',
+          if (stderr.contains('certificate verify failed') || stderr.contains('sslerror') ||
+              stderr.contains('tls handshake')) 'tls',
+          if (stderr.contains('operation not permitted') || stderr.contains('permission denied') ||
+              stderr.contains('sandbox')) 'permission_or_sandbox',
+          if (stderr.contains('javascript runtime') || stderr.contains('challenge solving failed') ||
+              stderr.contains('challenge solver') || stderr.contains('deno: error')) 'javascript',
+          if (stderr.contains('requested format is not available') ||
+              stderr.contains('no video formats') || stderr.contains('no formats')) 'no_formats',
+          if (stderr.contains('video unavailable') || stderr.contains('not available in your country')) 'media_unavailable',
+          if (stderr.contains('warning:')) 'warning_present',
+          if (stderr.contains('error:')) 'error_present',
+        ];
+        diagnostic!(code, List.unmodifiable(categories));
+      }
+      if (code != 0) throw const ExtractionException('engine_failed');
       final warnings = <String>[
         if (stderr.contains('warning:')) 'engine_warning',
         if (stderr.contains('javascript runtime')) 'javascript_runtime_warning',
