@@ -47,7 +47,9 @@ class _ArtworkState extends State<Artwork> {
     if (widget.presentation != ArtworkContext.thumbnail ||
         widget.discovery.artwork.clearing || _refreshScheduled ||
         !_observed.entries.any((e) =>
-            widget.discovery.artwork.dimensions(e.key) != e.value)) return;
+            widget.discovery.artwork.dimensions(e.key) != e.value)) {
+      return;
+    }
     _refreshScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshScheduled = false;

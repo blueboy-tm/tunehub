@@ -10,7 +10,9 @@ extension CatalogIdentities on Discovery {
         saved <= 0 ||
         DateTime.now().millisecondsSinceEpoch - saved >
             const Duration(hours: 24).inMilliseconds ||
-        raw['artwork'] is! List) return;
+        raw['artwork'] is! List) {
+      return;
+    }
     final kind = MusicKind.values.where((k) => k.plural == raw['kind']).firstOrNull;
     if (kind == null || raw['platform'] is! String || raw['url'] is! String) return;
     // Read only the fields needed for artwork, not a cached release's children.
@@ -31,7 +33,9 @@ extension CatalogIdentities on Discovery {
     if (merged.isEmpty) return;
     final stamp = prior != null && prior.$1 > saved ? prior.$1 : saved;
     if (prior != null && prior.$1 == stamp &&
-        jsonEncode(prior.$2) == jsonEncode(merged)) return;
+        jsonEncode(prior.$2) == jsonEncode(merged)) {
+      return;
+    }
     _directArtwork.remove(key);
     _directArtwork[key] = (stamp, merged);
     if (_directArtwork.length > 256) {
@@ -45,7 +49,7 @@ extension CatalogIdentities on Discovery {
     if (kind is! String || row['links'] is! Map) return;
     _viewRevision++;
     _verified[key] = row;
-    for (final url in _rowUrls(row)) {
+    for (final url in rowUrls(row)) {
       _identityKeys['$kind:$url'] = key;
     }
   }
@@ -139,7 +143,7 @@ extension CatalogIdentities on Discovery {
       final provider = identity.selected.links.entries
           .firstWhere((e) => e.value == url)
           .key;
-      final remaining = _omitProvider(old, provider);
+      final remaining = omitProvider(old, provider);
       (remaining['source_rows'] as Map).remove(url);
       _identityKeys.removeWhere((_, v) => v == id);
       _verified.remove(id);
@@ -169,7 +173,7 @@ extension CatalogIdentities on Discovery {
           if (!urls.containsValue(url) || !urls.values.any(valid.contains)) {
             return row;
           }
-          final detached = _omitProvider(row, provider);
+          final detached = omitProvider(row, provider);
           if (row['profiles'] is List) {
             detached['profiles'] = [
               for (final member in (row['profiles'] as List).whereType<Json>())

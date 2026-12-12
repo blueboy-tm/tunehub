@@ -1,8 +1,10 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:tunehub_core/identity_file_store.dart';
 import 'package:tunehub_core/tunehub_core.dart';
+
+import 'cache_types.dart';
+export 'cache_types.dart';
 
 /// Namespaces leave room for future libraries without recording playback.
 enum Collection { settings, entity, catalog, history, recent }
@@ -71,25 +73,6 @@ class LocalRepository {
           .whereType<Map>()
           .map(Json.from)
           .toList();
-}
-
-enum CacheCategory {
-  search,
-  identity,
-  catalog,
-  metadata,
-  negative,
-  artwork,
-  decodedArtwork,
-}
-
-class CacheUsage {
-  int entries = 0;
-  int bytes = 0;
-  void add(Object? value) {
-    entries++;
-    bytes += utf8.encode(jsonEncode(value)).length;
-  }
 }
 
 extension CacheMaintenance on LocalRepository {

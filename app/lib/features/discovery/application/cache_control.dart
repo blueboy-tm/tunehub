@@ -1,60 +1,5 @@
 part of 'discovery.dart';
 
-class CacheSelection {
-  final Set<CacheCategory> categories;
-  final String? provider;
-  final MusicItem? item;
-  final bool expiredOnly;
-  const CacheSelection(
-    this.categories, {
-    this.provider,
-    this.item,
-    this.expiredOnly = false,
-  });
-
-  bool _itemMatches(Map? links) =>
-      item == null ||
-      item!.links.values.any((url) => links?.containsValue(url) == true);
-
-  bool matches(Map? links) =>
-      _itemMatches(links) &&
-      (provider == null || links?.containsKey(provider) == true);
-
-  bool stale(Object? timestamp, Duration ttl) =>
-      !expiredOnly ||
-      timestamp is int &&
-          DateTime.now().millisecondsSinceEpoch - timestamp >=
-              ttl.inMilliseconds;
-}
-
-/// A cached display envelope can contain several independent providers. Keep
-/// the remaining projections when clearing just one catalog.
-Json _omitProvider(Map source, String provider) {
-  dynamic project(dynamic value) {
-    if (value is List) {
-      return [
-        for (final child in value)
-          if (child != provider &&
-              !(child is Map && child['platform'] == provider) &&
-              !(child is Map &&
-                  child['links'] is Map &&
-                  (child['links'] as Map).keys.every((p) => p == provider)))
-            project(child),
-      ];
-    }
-    if (value is Map) {
-      return {
-        for (final e in value.entries)
-          if (e.key != provider && !e.key.toString().startsWith('$provider:'))
-            e.key.toString(): project(e.value),
-      };
-    }
-    return value;
-  }
-
-  return Json.from(project(source) as Map);
-}
-
 extension DiscoveryCacheControl on Discovery {
   Future<Map<CacheCategory, CacheUsage>> cacheUsage() async {
     await repository.settled;
@@ -133,7 +78,7 @@ extension DiscoveryCacheControl on Discovery {
     }
     Json? remainingIdentity(Json row) {
       if (provider == null) return null;
-      final reduced = _omitProvider(row, provider);
+      final reduced = omitProvider(row, provider);
       if ((reduced['links'] as Map).length < 2) return null;
       (reduced['source_rows'] as Map).removeWhere(
         (_, v) => v['platform'] == provider,
@@ -194,7 +139,7 @@ extension DiscoveryCacheControl on Discovery {
     });
     if (detailCategories.isNotEmpty) {
       for (final entry in _entries.values) {
-        if (!selection._itemMatches(entry.item.links) ||
+        if (!selection.itemMatches(entry.item.links) ||
             provider != null &&
                 !entry.item.links.containsKey(provider) &&
                 entry._pending == null &&
@@ -237,7 +182,7 @@ extension DiscoveryCacheControl on Discovery {
           if (provider != null &&
               entry.item.links.keys.any((p) => p != provider) &&
               entry.snapshot != null) {
-            entry.snapshot = _omitProvider(entry.snapshot!, provider);
+            entry.snapshot = omitProvider(entry.snapshot!, provider);
           } else {
             entry.snapshot = null;
             entry._saved = null;
@@ -267,7 +212,7 @@ extension DiscoveryCacheControl on Discovery {
               if (provider == null) {
                 view.remove(field);
               } else if (view[field] is Map) {
-                view[field] = _omitProvider(view[field] as Map, provider);
+                view[field] = omitProvider(view[field] as Map, provider);
               }
             }
           }
@@ -312,7 +257,7 @@ extension DiscoveryCacheControl on Discovery {
                 selection.matches(row['links'] as Map?) &&
                 selection.stale(row['saved_ms'], DetailEntry.freshness)) {
               if (provider != null && (row['links'] as Map).length > 1) {
-                entries[key] = _omitProvider(row, provider);
+                entries[key] = omitProvider(row, provider);
               } else {
                 entries.remove(key);
               }
@@ -324,7 +269,7 @@ extension DiscoveryCacheControl on Discovery {
           final links =
               (snapshot?['item'] as Map?)?['links'] as Map? ??
               row['links'] as Map?;
-          if (!selection._itemMatches(links)) continue;
+          if (!selection.itemMatches(links)) continue;
           final negative = Map<String, dynamic>.from(
             row['negative_until'] as Map? ?? {},
           );
@@ -362,13 +307,13 @@ extension DiscoveryCacheControl on Discovery {
             if (provider != null &&
                 (links?.length ?? 0) > 1 &&
                 snapshot != null) {
-              final projected = _omitProvider(snapshot, provider);
+              final projected = omitProvider(snapshot, provider);
               entries[key] = {
                 ...row,
                 'snapshot': projected,
                 'negative_until': negative,
                 if (row['selection'] is Map)
-                  'selection': _omitProvider(row['selection'] as Map, provider),
+                  'selection': omitProvider(row['selection'] as Map, provider),
                 'policy': (row['policy'] as String?)
                     ?.split(',')
                     .where((p) => p != provider)
@@ -392,7 +337,7 @@ extension DiscoveryCacheControl on Discovery {
                 for (final field in ['sources', 'fields']) {
                   final values = snapshot[field];
                   if (values is Map) {
-                    snapshot[field] = _omitProvider(values, provider);
+                    snapshot[field] = omitProvider(values, provider);
                   }
                 }
               }
