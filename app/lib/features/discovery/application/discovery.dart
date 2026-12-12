@@ -17,8 +17,10 @@ import 'package:tunehub_app/features/cache/data/cache_storage_service.dart';
 import 'package:tunehub_app/features/discovery/domain/canonical_repository.dart';
 import 'detail_registry.dart';
 import 'package:tunehub_app/core/storage/maintenance_queue.dart';
-import '../domain/catalog_limits.dart';
+import 'detail_entry.dart';
+import 'detail_session.dart';
 
+export 'detail_entry.dart';
 export 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart' show preserveFields, reconcileRows;
 export 'package:tunehub_app/features/cache/domain/cache_selection.dart' show CacheSelection;
 
@@ -26,11 +28,10 @@ import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 
 export 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 
-part 'detail_entry.dart';
 part 'cache_control.dart';
 part 'canonical.dart';
 
-class Discovery extends ChangeNotifier {
+class Discovery extends ChangeNotifier implements DetailSession {
   final LocalRepository repository;
   final IdentityCacheStore identityStore;
   late final _cacheStorage = CacheStorageService(repository, identityStore);
@@ -58,7 +59,9 @@ class Discovery extends ChangeNotifier {
   late UnifiedMusicSearch _engine;
   ProviderSelection _providerSelection = ProviderSelection();
   ProviderSelection get providerSelection => _providerSelection;
+  @override
   List<String> get priority => _providerSelection.priority;
+  @override
   Set<String> get enabled => _providerSelection.enabled;
   ThemeMode theme = ThemeMode.system;
   bool persian = false;
@@ -256,6 +259,7 @@ class Discovery extends ChangeNotifier {
   }
 
   List<Json> get diagnostics => _diagnostics.events;
+  @override
   void record(String stage, Json data) => _diagnostics.record(stage, data);
 
   String exportDiagnostics() => const JsonEncoder.withIndent('  ').convert({
@@ -359,6 +363,7 @@ class Discovery extends ChangeNotifier {
     return entry;
   }
 
+  @override
   Map<String, SourceDetail> knownAlbumDetails(MusicItem item) {
     if (item.kind != MusicKind.album) return const {};
     final eligible = item.links.entries
@@ -369,7 +374,7 @@ class Discovery extends ChangeNotifier {
       for (final entry in _entries.values)
         if (!entry.isStale)
           for (final source
-              in entry._live?.sources.values ?? const <SourceDetail>[])
+              in entry.liveSources)
             for (final album in source.children)
               if (eligible.contains(album.url) &&
                   album.kind == 'albums' &&
@@ -381,6 +386,52 @@ class Discovery extends ChangeNotifier {
                 ),
     };
   }
+
+  @override
+  int get policyGeneration => _policyGeneration;
+  @override
+  int get viewRevision => _viewRevision;
+  @override
+  Future<void>? get maintenance => _maintenance;
+  @override
+  bool hasAdapter(String provider) => _adapters.containsKey(provider);
+  @override
+  MusicItem? project(MusicKind kind, Json row) => _project(kind, row);
+  @override
+  List<MusicItem> visible(MusicKind kind, List<Json> rows, {
+    bool preserveSlots = false,
+  }) => _visible(kind, rows, preserveSlots: preserveSlots);
+  @override
+  Future<Json?> readDetail(String key) => repository.detail(key);
+  @override
+  void saveDetail(String key, Json row) => _persist(repository.writeDetail(key, row));
+  @override
+  UnifiedMusicSearch engineFor({String? only}) =>
+      only == null ? _engine : _createEngine(only: only);
+  @override
+  Map<String, SourceDetail> knownProofSamples(MusicItem selection) => {
+    for (final e in _proofSamples.entries)
+      if (DateTime.now().difference(e.value.$1) < const Duration(minutes: 5) &&
+          selection.links.containsValue(e.key))
+        e.key: e.value.$2,
+  };
+  @override
+  void rememberArtworkSample(Json sample) => _rememberArtworkSample(sample);
+  @override
+  void reprojectAfterDetail() {
+    if (search case final existing?) {
+      _publishSearch(existing, register: false);
+    }
+    _cacheChanged();
+  }
+  @override
+  void forgetContradictions(ResolvedIdentity identity) => _forgetContradictions(identity);
+  @override
+  void registerIdentity(ResolvedIdentity identity, {String? anchor}) =>
+      _registerIdentity(identity, anchor: anchor);
+  @override
+  void indexLinks(String key, String kind, Iterable<String> urls) =>
+      _indexLinks(key, kind, urls);
 
   @override
   void dispose() {

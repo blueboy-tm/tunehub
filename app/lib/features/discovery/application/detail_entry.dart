@@ -1,8 +1,18 @@
-part of 'discovery.dart';
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/core/storage/cache_types.dart';
+import 'package:tunehub_app/features/cache/data/cache_storage_service.dart';
+import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
+import '../domain/catalog_limits.dart';
+import '../domain/row_reconciliation.dart';
+import 'detail_session.dart';
 
 class DetailEntry extends ChangeNotifier {
   static const freshness = Duration(minutes: 15);
-  final Discovery discovery;
+  final DetailSession discovery;
   final String key;
   final MusicItem seed;
   late MusicItem item = seed;
@@ -86,15 +96,15 @@ class DetailEntry extends ChangeNotifier {
   bool get isStale =>
       _saved != null && DateTime.now().difference(_saved!) >= freshness;
 
-  MusicItem? get visibleItem => discovery._project(seed.kind, item.toJson());
+  MusicItem? get visibleItem => discovery.project(seed.kind, item.toJson());
   final _views = <String, List<MusicItem>>{};
   (Json?, int, int)? _viewVersion;
 
   List<MusicItem> _section(MusicKind kind, String field) {
     final version = (
       snapshot,
-      discovery._policyGeneration,
-      discovery._viewRevision,
+      discovery.policyGeneration,
+      discovery.viewRevision,
     );
     if (version != _viewVersion) {
       _views.clear();
@@ -102,7 +112,7 @@ class DetailEntry extends ChangeNotifier {
     }
     return _views.putIfAbsent(
       field,
-      () => discovery._visible(kind, [
+      () => discovery.visible(kind, [
         for (final row in (snapshot?[field] as List? ?? []).whereType<Map>())
           Json.from(row),
       ], preserveSlots: seed.kind == MusicKind.album && field == 'tracks'),
@@ -141,7 +151,7 @@ class DetailEntry extends ChangeNotifier {
     IdentityResolutionMode mode = IdentityResolutionMode.automatic,
     CachePolicy cachePolicy = CachePolicy.reuse,
   }) {
-    final maintenance = discovery._maintenance;
+    final maintenance = discovery.maintenance;
     if (maintenance != null) {
       return maintenance.then<void>((_) async {
         if (_disposed) return;
@@ -204,7 +214,7 @@ class DetailEntry extends ChangeNotifier {
   }) async {
     final watch = Stopwatch()..start();
     if (snapshot == null) {
-      final disk = await discovery.repository.detail(key);
+      final disk = await discovery.readDetail(key);
       if (token.isCancelled || _disposed) return;
       if (disk?['negative_until'] is Map) {
         _negativeUntil.addAll(
@@ -213,12 +223,12 @@ class DetailEntry extends ChangeNotifier {
       }
       if (disk != null && disk['snapshot'] is Map && disk['saved_ms'] is int) {
         snapshot = Json.from(disk['snapshot'] as Map);
-        final beforeArtwork = discovery._viewRevision;
+        final beforeArtwork = discovery.viewRevision;
         for (final e in (disk['source_samples'] as Map? ?? {}).entries) {
           if (e.key is String && e.value is Map) {
             final sample = Json.from(e.value as Map);
             _savedSamples[e.key as String] = sample;
-            discovery._rememberArtworkSample(sample);
+            discovery.rememberArtworkSample(sample);
           }
         }
         _saved = DateTime.fromMillisecondsSinceEpoch(disk['saved_ms'] as int);
@@ -241,11 +251,8 @@ class DetailEntry extends ChangeNotifier {
             cachedPolicy.any((provider) => !item.links.containsKey(provider))) {
           _signature = null;
         }
-        if (discovery._viewRevision != beforeArtwork) {
-          if (discovery.search case final existing?) {
-            discovery._publishSearch(existing, register: false);
-          }
-          discovery._cacheChanged();
+        if (discovery.viewRevision != beforeArtwork) {
+          discovery.reprojectAfterDetail();
         }
         discovery.record('catalog_cache_hit', {
           'age_ms': DateTime.now().difference(_saved!).inMilliseconds,
@@ -261,7 +268,7 @@ class DetailEntry extends ChangeNotifier {
         !isStale &&
         _signature != null &&
         discovery.enabled
-            .where(discovery._adapters.containsKey)
+            .where(discovery.hasAdapter)
             .every(
               (p) =>
                   (item.links.containsKey(p) &&
@@ -285,8 +292,8 @@ class DetailEntry extends ChangeNotifier {
     final retryMissing = target != null && !item.links.containsKey(target);
     if (retryMissing) mode = IdentityResolutionMode.missingOnly;
     final engine = target == null || retryMissing
-        ? discovery._engine
-        : discovery._createEngine(only: target);
+        ? discovery.engineFor()
+        : discovery.engineFor(only: target);
     final policy = _policy;
     loading = true;
     error = null;
@@ -514,11 +521,7 @@ class DetailEntry extends ChangeNotifier {
           mode: mode,
           knownSamples: {
             if (!force)
-              for (final e in discovery._proofSamples.entries)
-                if (DateTime.now().difference(e.value.$1) <
-                        const Duration(minutes: 5) &&
-                    selection.links.containsValue(e.key))
-                  e.key: e.value.$2,
+              ...discovery.knownProofSamples(selection),
             ...freshSources,
           },
           referenceSamples: selection.links.isEmpty
@@ -617,13 +620,13 @@ class DetailEntry extends ChangeNotifier {
         _live = result;
         _previousSources = null;
       }
-      discovery._forgetContradictions(result.identity);
+      discovery.forgetContradictions(result.identity);
       for (final url in result.identity.contradictedUrls) {
         _savedSamples.remove(url);
       }
-      discovery._registerIdentity(result.identity, anchor: key);
+      discovery.registerIdentity(result.identity, anchor: key);
       publish(result);
-      discovery._indexLinks(key, seed.kind.name, item.links.values);
+      discovery.indexLinks(key, seed.kind.name, item.links.values);
       if (target == null) {
         _signature =
             mode == IdentityResolutionMode.knownOnly &&
@@ -653,16 +656,12 @@ class DetailEntry extends ChangeNotifier {
         };
       }
       for (final sample in _savedSamples.values) {
-        discovery._rememberArtworkSample(sample);
+        discovery.rememberArtworkSample(sample);
       }
       // Reproject search, catalog and recently viewed representations after
       // exact-page artwork improves, even for a single-provider entity.
-      if (discovery.search case final existing?) {
-        discovery._publishSearch(existing, register: false);
-      }
-      discovery._cacheChanged();
-      discovery._persist(
-        discovery.repository.writeDetail(key, {
+      discovery.reprojectAfterDetail();
+      discovery.saveDetail(key, {
           'source_samples': Map.of(_savedSamples),
           'saved_ms': _saved!.millisecondsSinceEpoch,
           'policy': _signature,
@@ -671,8 +670,7 @@ class DetailEntry extends ChangeNotifier {
           'presentation_schema': 2,
           'snapshot': displaySnapshot(snapshot!),
           'negative_until': Map.of(_negativeUntil),
-        }),
-      );
+        });
       discovery.record(
         more
             ? 'pagination'
@@ -737,6 +735,100 @@ class DetailEntry extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  Iterable<SourceDetail> get liveSources =>
+      _live?.sources.values ?? const <SourceDetail>[];
+
+  /// Invalidate only this entry's cached state; the coordinator handles
+  /// global request generations and durable cache maintenance.
+  void applyCacheSelection(CacheSelection selection) {
+    final categories = selection.categories;
+    final provider = selection.provider;
+    if (!selection.itemMatches(item.links) ||
+        provider != null &&
+            !item.links.containsKey(provider) &&
+            _pending == null &&
+            !(categories.contains(CacheCategory.negative) &&
+                _negativeUntil.keys.any(
+                  (key) => clearNegative(selection, key, 0),
+                ))) {
+      return;
+    }
+    if (selection.expiredOnly &&
+        !isStale &&
+        !_negativeUntil.entries.any(
+          (e) => clearNegative(selection, e.key, e.value),
+        )) {
+      return;
+    }
+    invalidate();
+    if (categories.any(
+      {
+        CacheCategory.catalog,
+        CacheCategory.identity,
+        CacheCategory.metadata,
+      }.contains,
+    )) {
+      _savedSamples.removeWhere(
+        (_, row) => provider == null || row['root']['platform'] == provider,
+      );
+    }
+    if (categories.contains(CacheCategory.negative)) {
+      _evidenceBackoff.clear();
+      _negativeUntil.removeWhere(
+        (key, until) => clearNegative(selection, key, until),
+      );
+    }
+    if (categories.contains(CacheCategory.catalog) &&
+        selection.stale(
+          _saved?.millisecondsSinceEpoch,
+          DetailEntry.freshness,
+        )) {
+      if (provider != null &&
+          item.links.keys.any((p) => p != provider) &&
+          snapshot != null) {
+        snapshot = omitProvider(snapshot!, provider);
+      } else {
+        snapshot = null;
+        _saved = null;
+      }
+      _signature = null;
+    }
+    if (!selection.expiredOnly &&
+        (categories.contains(CacheCategory.identity) ||
+            categories.contains(CacheCategory.metadata))) {
+      final view = snapshot == null
+          ? null
+          : Json.from(snapshot!);
+      if (categories.contains(CacheCategory.identity)) {
+        item = provider == null
+            ? seed
+            : MusicItem.fromRow(seed.kind, {
+                ...item.toJson(),
+                'links': {...item.links}
+                  ..remove(provider)
+                  ..addAll(seed.links),
+              });
+        view?.remove('identity');
+        if (view != null) view['item'] = item.toJson();
+      }
+      if (categories.contains(CacheCategory.metadata) && view != null) {
+        for (final field in ['sources', 'fields']) {
+          if (provider == null) {
+            view.remove(field);
+          } else if (view[field] is Map) {
+            view[field] = omitProvider(view[field] as Map, provider);
+          }
+        }
+      }
+      snapshot = view;
+      _signature = null;
+    }
+    if (categories.contains(CacheCategory.negative)) {
+      _signature = null;
+    }
+    notifyCacheChange();
   }
 
   void invalidate({bool keepSources = false}) {
