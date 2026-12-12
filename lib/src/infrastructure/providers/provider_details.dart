@@ -39,13 +39,14 @@ class _YouTubeMusicSectionState extends CatalogPageState {
 }
 
 Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,DetailOptions o,{SourceDetail? previous,bool retainVideoPreviews=false})async{
-  final id=_detailId(url,'music.youtube.com',item.kind);final c=await _youtubeMusicClient();final children=<Hit>[];final warnings=<String,String>{};
+  final id=_detailId(url,'music.youtube.com',item.kind);final c=await p._clientFactory();final children=<Hit>[];final warnings=<String,String>{};
   try{
     if(item.kind==MusicKind.artist){
       final a=map(await c.getArtist(id));final name=firstText([a['name'],a['title']]);if(name.isEmpty)throw StateError('YM artist name missing');
       final sectionCoverage=<String,dynamic>{};
       final sectionStates = <String, CatalogPageState>{};
       final ownerPreviews = <Hit>[];
+      final releaseSections = <List<Hit>>[];
       // Follow only the exact section endpoints exposed by this artist page.
       // Keep the small identity probe bounded; the actual Catalog call supplies
       // a previous sample, even after a persistent identity cache hit.
@@ -62,15 +63,28 @@ Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,
             previousSection.playlistId == playlistId ? previousSection : null;
         var fetched=<dynamic>[];var followed=false;int? reportedTotal;
         String? failure;
+        final standalone = isRelease && params.isEmpty &&
+            _standaloneDiscographyId.hasMatch(browse);
+        _YmDiscographyGrid? grid;
         try{
-          final canFollowRelease=isRelease&&browse.isNotEmpty&&params.isNotEmpty;
+          final canFollowRelease=isRelease&&browse.isNotEmpty&&(params.isNotEmpty||standalone);
           if (reusable != null) {
             reportedTotal = reusable.reportedTotal;
           } else if((canFollowRelease||playlistId!=null)&&sectionWatch.elapsedMilliseconds>=8000){
             failure='Section time budget reached; preview retained';
           }else if(canFollowRelease){
             followed=true;
-            fetched=await c.getArtistAlbums(browse,params,limit:limit).timeout(const Duration(seconds:5));
+            if (standalone) {
+              final response = await c.sendRequest('browse', {'browseId': browse})
+                  .timeout(const Duration(seconds:5));
+              grid = _parseStandaloneDiscography(response, limit);
+              fetched = grid.rows;
+              if (grid.skippedRows > 0) {
+                failure = 'Some standalone discography rows could not be parsed; preview retained';
+              }
+            } else {
+              fetched=await c.getArtistAlbums(browse,params,limit:limit).timeout(const Duration(seconds:5));
+            }
           }else if(playlistId!=null){
             followed=true;
             final page=map(await c.getPlaylist(playlistId,limit:limit).timeout(const Duration(seconds:5)));
@@ -93,7 +107,9 @@ Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,
           if(h==null)continue;
           final old=byId[h.id];byId[h.id]=old==null?h:retainHit(old,h);
         }
-        children.addAll(byId.values.take(limit));
+        final sectionRows = byId.values.take(limit).toList();
+        children.addAll(sectionRows);
+        if (isRelease) releaseSections.add(sectionRows);
         if (retainVideoPreviews && section == 'videos') {
           for (final raw in preview.take(15)) {
             final id = str(map(raw)['videoId']);
@@ -109,7 +125,23 @@ Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,
             reportedTotal > 0 && fetched.length == reportedTotal && byId.length == reportedTotal) {
           sectionStates[section] = _YouTubeMusicSectionState(playlistId, reportedTotal, byId.values);
         }
-        sectionCoverage[section]={'preview_rows':preview.length,'endpoint_available':browse.isNotEmpty,'followed_endpoint':followed,'reused_section':reusable!=null,'fetched_rows':fetched.length,'unique_rows':byId.length,'returned':math.min(limit,byId.length),'limit':limit,if(reportedTotal!=null)'reported_total':reportedTotal,'coverage':failure!=null?'partial':reusable!=null?'reused_complete_section':!followed?'preview_only':reportedTotal!=null&&reportedTotal>0&&byId.length>=reportedTotal&&byId.length<=limit?'reported_total_reached':byId.length>=limit?'limit_reached':'bounded_endpoint',if(failure!=null)'warning':failure};
+        sectionCoverage[section]={'preview_rows':preview.length,'endpoint_available':browse.isNotEmpty,'followed_endpoint':followed,'reused_section':reusable!=null,'fetched_rows':fetched.length,'unique_rows':byId.length,'returned':math.min(limit,byId.length),'limit':limit,if(reportedTotal!=null)'reported_total':reportedTotal,
+          if (standalone) 'endpoint_mode': 'standalone_grid',
+          if (grid != null) ...{
+            'grid_continuation_available': grid.hasContinuation,
+            'grid_rows_truncated': grid.truncated,
+            'grid_skipped_rows': grid.skippedRows,
+          },
+          'coverage':failure!=null?'partial':reusable!=null?'reused_complete_section':!followed?'preview_only':grid!=null&&(grid.hasContinuation||grid.truncated)?'bounded_endpoint':reportedTotal!=null&&reportedTotal>0&&byId.length>=reportedTotal&&byId.length<=limit?'reported_total_reached':byId.length>=limit?'limit_reached':'bounded_endpoint',if(failure!=null)'warning':failure};
+      }
+      // The shared release cap must not silently exclude the Singles section.
+      // Keep the small identity/owner probe's historical ordering unchanged.
+      final discoveredReleaseCount = children.where((h) => h.kind == 'albums')
+          .map((h) => h.id).toSet().length;
+      if (!retainVideoPreviews) {
+        final retained = _ymFairRows(releaseSections, o.albumLimit);
+        children.removeWhere((h) => h.kind == 'albums');
+        children.insertAll(0, retained);
       }
       // Album pages supply actual tracklists, not search results.
       final oldAlbums={for(final h in previous?.children??<Hit>[])if(h.kind=='albums')h.id:h};
@@ -131,6 +163,12 @@ Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,
               artwork:[...h.artwork,..._artwork([a['thumbnails']])],releaseMetadata:_safeMeta(a,['description','thumbnails','year','trackCount','type','duration']));children.addAll(tracks);if(complete)expanded.add(h.id);
         }catch(e){warnings['album:${h.id}']=safeError(e);}
       }
+      final discoveredTrackCount = children.where((h) => h.kind == 'tracks')
+          .map((h) => h.id).toSet().length;
+      // Keep the historical Songs -> Videos -> release-track priority under
+      // the shared track cap. Interleaving these sections can displace tracks
+      // previously visible in a saturated catalog. Release tracklists remain
+      // attached to their native releases even when the flat cap is reached.
       warnings['coverage']='Artist top songs/videos and bounded releases; not an exhaustive catalog';
       final boundedChildren = _uniqueChildren(children, o);
       // Preserve the provider's preview video IDs ahead of extra section
@@ -140,7 +178,7 @@ Future<SourceDetail> _ymDetail(YouTubeMusicProvider p,MusicItem item,String url,
         ...ownerPreviews,
         ...boundedChildren.where((hit) => hit.kind != 'tracks' || !previewIds.contains(hit.id)),
       ];
-      return SourceDetail(_root(item,'YM',id,url,title:name,youtubeId:id).copyWith(artwork:googleArtworkVariants(_artwork([a['thumbnails']]))),children:evidenceChildren,metadata:{..._safeMeta(a,['description','thumbnails','subscribers','views']),'catalog':{'sections':sectionCoverage,'releases_found':children.where((h)=>h.kind=='albums').map((h)=>h.id).toSet().length,'expanded_releases':expanded.length,'expanded_release_ids':expanded.toList(),'reused_releases':reused,'track_limit':o.trackLimit,'expansion_requested':o.expandAlbums}},warnings:warnings,catalogState:sectionStates);
+      return SourceDetail(_root(item,'YM',id,url,title:name,youtubeId:id).copyWith(artwork:googleArtworkVariants(_artwork([a['thumbnails']]))),children:evidenceChildren,metadata:{..._safeMeta(a,['description','thumbnails','subscribers','views']),'catalog':{'sections':sectionCoverage,'releases_found':discoveredReleaseCount,'releases_returned':boundedChildren.where((h)=>h.kind=='albums').length,'tracks_found':discoveredTrackCount,'tracks_returned':boundedChildren.where((h)=>h.kind=='tracks').length,'expanded_releases':expanded.length,'expanded_release_ids':expanded.toList(),'reused_releases':reused,'track_limit':o.trackLimit,'expansion_requested':o.expandAlbums}},warnings:warnings,catalogState:sectionStates);
     }
     if(item.kind==MusicKind.album){
       final browse=id.startsWith('OLAK')?await c.getAlbumBrowseId(id):id;if(browse==null||browse.isEmpty)throw StateError('YM album browseId missing');

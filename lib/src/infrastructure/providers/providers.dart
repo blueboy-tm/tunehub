@@ -16,6 +16,7 @@ import '../network/request_telemetry.dart';
 import '../../common/provider_errors.dart';
 export '../../common/provider_errors.dart' show safeError;
 part 'provider_details.dart';
+part 'ym_discography.dart';
 
 Json map(dynamic x)=>x is Map?Map<String,dynamic>.from(x):{};
 List<dynamic> list(dynamic x)=>x is List?x:[];
@@ -178,6 +179,11 @@ Future<ym.YTMusic> _youtubeMusicClient() async {
 /// Anonymous YouTube Music: separate quotas for Songs and Videos.
 class YouTubeMusicProvider implements IncrementalDetailProvider, TrackSearchProvider,
     IdentitySearchProvider, ArtistEvidenceProvider {
+  YouTubeMusicProvider({Future<ym.YTMusic> Function()? clientFactory})
+      : _clientFactory = clientFactory ?? _youtubeMusicClient;
+
+  final Future<ym.YTMusic> Function() _clientFactory;
+
   @override
   Future<SourceDetail> fetchArtistEvidence(MusicItem item, String url, DetailOptions options) =>
       _ymDetail(this, item, url, options, retainVideoPreviews: true);
@@ -193,7 +199,7 @@ class YouTubeMusicProvider implements IncrementalDetailProvider, TrackSearchProv
     final warnings=<String,String>{};
     final batches=await Future.wait(filters.entries.map((entry)async{
       try{
-        final client=await _youtubeMusicClient();
+        final client=await _clientFactory();
         try{
           final results=await client.search(query,filter:entry.value,limit:limit);
           final out=<Hit>[];
