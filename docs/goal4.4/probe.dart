@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+import 'package:tunehub_core/src/domain/matching.dart' show titleKey;
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:ytmusicapi_dart/ytmusicapi_dart.dart';
 
@@ -15,16 +16,54 @@ Json metadata(Hit hit) => {
   'url': hit.url,
   'title': hit.title,
   'raw_title': hit.rawTitle,
+  'title_key': titleKey(hit),
   'artists': hit.artists,
   'artist_ids': hit.artistIds,
   'duration_ms': hit.durationMs,
   'isrc': hit.isrc,
   'year': hit.year,
+  'release_date': hit.releaseDate,
   'release_type': hit.releaseType.name,
+  'raw_release_type': hit.rawReleaseType,
+  'youtube_id': hit.youtubeId,
   'channel_id': hit.channelId,
+  'profile_name': hit.profileName,
   'video_type': hit.videoType,
   'tentative': hit.tentative,
 };
+
+Json recordingFields(Json page) {
+  // Keep structured recording fields and explicit distribution statements.
+  // A description, thumbnail or arbitrary external ID is not needed here.
+  final description = page['shortDescription'];
+  final music = page['music'] as List? ?? [];
+  return {
+    if (description is String)
+      'distribution_lines':
+          description
+              .split('\n')
+              .map((line) => line.trim())
+              .where(
+                (line) =>
+                    line.startsWith('Provided to YouTube by ') ||
+                    line.startsWith('Released on: ') ||
+                    line.startsWith('℗ '),
+              )
+              .take(6)
+              .toList(),
+    if (music.isNotEmpty)
+      'structured_music': [
+        for (final row in music.whereType<Map>())
+          {
+            for (final key in ['song', 'artist', 'album']) key: row[key],
+          },
+      ],
+    if (page['trackNumber'] != null) 'track_number': page['trackNumber'],
+    if (page['discNumber'] != null) 'disc_number': page['discNumber'],
+    if (page['trackCount'] ?? page['totalTracks'] case final Object count)
+      'track_count': count,
+  };
+}
 
 String failure(Object error) =>
     error is DioException
@@ -71,10 +110,13 @@ class TrackTrace implements DetailProvider, IdentitySearchProvider {
     final page = await delegate.fetchDetail(item, url, options);
     emit({
       'direct': platform,
+      'requested_url': url,
       ...metadata(page.root),
       'related': page.children.map(metadata).toList(),
-      'date': page.metadata['date'],
+      'date': page.metadata['date'] ?? page.metadata['release_date'],
       'label': page.metadata['label'],
+      'warnings': page.warnings,
+      ...recordingFields(page.metadata),
     });
     return page;
   }
