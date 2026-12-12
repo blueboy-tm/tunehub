@@ -24,13 +24,31 @@ class CanonicalProjector {
 
   MusicItem? project(MusicKind kind, Json input) {
     final direct = Map<String, String>.from(input['links'] as Map? ?? {});
+    final provenance = input['link_provenance'] as Map? ?? {};
+    final isTrack = kind == MusicKind.track;
+    bool matchesMember(String key, MapEntry<String, String> link) {
+      final links = _verified[key]?['links'] as Map?;
+      if (isTrack) return links?[link.key] == link.value;
+      return links?.containsValue(link.value) == true;
+    }
+
     final keys = {
-      for (final url in direct.values)
-        if (_identityKeys['${kind.name}:$url'] case final key?)
-          if ((_verified[key]?['links'] as Map?)?.containsValue(url) == true)
-            key,
+      for (final link in direct.entries)
+        if (!isTrack || provenance[link.key] != 'shared_id_alias')
+          if (_identityKeys['${kind.name}:${link.value}'] case final key?)
+            if (matchesMember(key, link)) key,
     };
-    final verified = keys.length == 1 ? _verified[keys.single] : null;
+    final match = keys.length == 1 ? _verified[keys.single] : null;
+    final storedLinks = match?['links'] as Map? ?? {};
+    final conflicts =
+        isTrack &&
+        direct.entries.any(
+          (link) =>
+              provenance[link.key] != 'shared_id_alias' &&
+              storedLinks.containsKey(link.key) &&
+              storedLinks[link.key] != link.value,
+        );
+    final verified = conflicts ? null : match;
     final all = {...direct, ...?verified?['links'] as Map?};
     final aliasY = direct['Y'];
     final verifiedY = verified?['links']?['Y'];
@@ -40,7 +58,20 @@ class CanonicalProjector {
       verified?['source_rows'],
       input['source_rows'],
     );
-    final provenance = input['link_provenance'] as Map? ?? {};
+    bool isVerifiedLink(String provider, String url) =>
+        verified?['links']?[provider] == url;
+    String linkProvenance(String provider, String url) {
+      if (isTrack && isVerifiedLink(provider, url)) {
+        if (verified?['source_rows']?[url]?['evidence'] ==
+            'shared_youtube_resource') {
+          return 'shared_youtube_resource';
+        }
+        if (provenance[provider] == 'shared_id_alias') return 'verified_page';
+      }
+      if (direct[provider] != url) return 'verified_page';
+      return (provenance[provider] as String?) ?? 'direct_reference';
+    }
+
     bool allowed(String p) {
       if (!enabled.contains(p)) return false;
       return provenance[p] != 'shared_id_alias' ||
@@ -74,9 +105,7 @@ class CanonicalProjector {
       },
       'link_provenance': {
         for (final link in links.entries)
-          link.key: direct[link.key] == link.value
-              ? (provenance[link.key] ?? 'direct_reference')
-              : 'verified_page',
+          link.key: linkProvenance(link.key, link.value),
       },
       'artwork': {
         for (final link in links.entries)
@@ -170,5 +199,4 @@ class CanonicalProjector {
     }
     return visible;
   }
-
 }

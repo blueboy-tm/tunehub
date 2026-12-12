@@ -40,20 +40,18 @@ extension CatalogIdentities on Discovery {
       final provider = identity.selected.links.entries
           .firstWhere((e) => e.value == url)
           .key;
-      final remaining = omitProvider(old, provider);
-      (remaining['source_rows'] as Map).remove(url);
+      final remaining = remainingIdentity(old, provider);
       _canonical.forgetVerified(id);
       _canonical.invalidateProjection();
       _identityEpoch++;
       if (enrichment != null && !searching) _searchToken?.cancel();
       _proofSamples.remove(url);
       _engine.invalidateSearch(provider: provider, entityUrls: {url});
-      final retain = (remaining['links'] as Map).length >= 2;
-      if (retain) _restoreVerified(id!, remaining);
+      if (remaining != null) _restoreVerified(id!, remaining);
       _persist(
         repository.editCache((entries) {
           final record = 'v1:verified:$id';
-          if (retain) {
+          if (remaining != null) {
             entries[record] = remaining;
           } else {
             entries.remove(record);
@@ -105,14 +103,25 @@ extension CatalogIdentities on Discovery {
 
   void _registerIdentity(ResolvedIdentity identity, {String? anchor}) {
     if (identity.pages.length < 2) return;
+    final kind = identity.selected.kind;
+    final direct = identity.pages.where(
+      (page) =>
+          page.root.kind == kind.plural &&
+          (kind == MusicKind.track
+              ? const {'selected_page', 'recording_metadata', 'recording_isrc'}
+                  .contains(page.evidence)
+              : page.evidence != 'shared_youtube_resource' &&
+                  page.evidence != 'shared_id_alias'),
+    );
     final first =
-        identity.pages
+        direct
             .where(
               (p) => p.root.url == identity.selected.links.values.firstOrNull,
             )
             .firstOrNull ??
-        identity.pages.first;
-    Json describe(ResolvedPage p) => {
+        direct.firstOrNull;
+    if (first == null) return;
+    Json describe(ResolvedPage p, {ResolvedPage? peer}) => {
       'platform': p.root.platform,
       'id': p.root.id,
       'url': p.root.url,
@@ -120,26 +129,35 @@ extension CatalogIdentities on Discovery {
       'artists': p.root.artists,
       'release_type': p.root.releaseType.name,
       'evidence': p.evidence,
+      if (kind == MusicKind.track && p.root.isrc.isNotEmpty)
+        'isrc': p.root.isrc,
+      if (peer != null) 'shared_with': peer.root.url,
       if (p.root.artwork.isNotEmpty) 'artwork': observedArtwork(p.root),
     };
     final members = [describe(first)];
-    for (final page in identity.pages) {
+    for (final page in direct) {
       if (identical(page, first) ||
           members.any((p) => p['platform'] == page.root.platform)) {
         continue;
       }
-      if (page.evidence == 'shared_youtube_resource') continue;
       if (page.evidence == 'selected_page' && !provenPagePair(first, page)) {
         continue;
       }
       members.add(describe(page));
     }
-    _rememberVerified(
-      identity.selected.kind,
-      members,
-      'direct_identity',
-      anchor: anchor,
-    );
+    if (kind == MusicKind.track) {
+      for (final page in identity.pages) {
+        if (members.any((member) => member['platform'] == page.root.platform)) {
+          continue;
+        }
+        final peer = directSharedTrackPeer(identity, page);
+        if (peer != null &&
+            members.any((member) => member['url'] == peer.root.url)) {
+          members.add(describe(page, peer: peer));
+        }
+      }
+    }
+    _rememberVerified(kind, members, 'direct_identity', anchor: anchor);
   }
 
   void _registerSearchEvidence(Json row) {

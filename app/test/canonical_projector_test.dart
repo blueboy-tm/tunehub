@@ -76,4 +76,36 @@ void main() {
     expect(item!.links, {'YM': ym, 'Spotify': spotify});
     expect(item.source['canonical_id'], key);
   });
+
+  test('inferred aliases and competing editions cannot select a track group', () {
+    const key = 'track:fixture';
+    const otherSpotify = 'https://open.spotify.com/track/other';
+    final projector = CanonicalProjector(
+      policy: ProviderSelection(),
+      identityKeys: {'track:$alias': key, 'track:$spotify': key, 'track:$ym': key},
+      verified: {
+        key: {
+          ...row,
+          'canonical_id': key,
+          'links': {'YM': ym, 'Spotify': spotify, 'Y': alias},
+          'source_rows': {
+            ...row['source_rows'] as Map,
+            alias: {'platform': 'Y', 'evidence': 'shared_youtube_resource'},
+          },
+        },
+      },
+      directArtwork: const {},
+    );
+    final aliasOnly = projector.project(MusicKind.track, {
+      'name': 'Fixture', 'links': {'Y': alias},
+      'link_provenance': {'Y': 'shared_id_alias'},
+    });
+    expect(aliasOnly!.links, {'Y': alias});
+    expect(aliasOnly.source['canonical_id'], isNull);
+    final edition = projector.project(MusicKind.track, {
+      'name': 'Fixture', 'links': {'Y': alias, 'Spotify': otherSpotify},
+    });
+    expect(edition!.links, {'Y': alias, 'Spotify': otherSpotify});
+    expect(edition.source['canonical_id'], isNull);
+  });
 }

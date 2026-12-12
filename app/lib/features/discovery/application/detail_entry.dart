@@ -6,6 +6,7 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/core/storage/cache_types.dart';
 import 'package:tunehub_app/features/cache/data/cache_storage_service.dart';
 import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
+import '../domain/canonical_repository.dart';
 import '../domain/catalog_limits.dart';
 import '../domain/row_reconciliation.dart';
 import 'detail_session.dart';
@@ -637,8 +638,21 @@ class DetailEntry extends ChangeNotifier {
       if (target == null || _saved == null) _saved = DateTime.now();
       for (final source in result.sources.values) {
         final root = source.root;
+        final page = result.identity.pages
+            .where((p) => p.root.url == root.url)
+            .firstOrNull;
+        final sharedPeer = page == null
+            ? null
+            : directSharedTrackPeer(result.identity, page);
+        final sharedEvidence = <String, dynamic>{
+          if (sharedPeer != null) 'identity_evidence': 'shared_youtube_resource',
+          if (sharedPeer != null) 'shared_with': sharedPeer.root.url,
+        };
         if (freshSources.containsKey(root.url) &&
             _savedSamples.containsKey(root.url)) {
+          if (sharedPeer != null) {
+            _savedSamples[root.url]!.addAll({...sharedEvidence, 'proven': false});
+          }
           continue;
         }
         if (result.providers[root.platform]?['status'] == 'error') continue;
@@ -648,11 +662,8 @@ class DetailEntry extends ChangeNotifier {
           'children': source.children.map((h) => h.toJson()).toList(),
           'metadata': source.metadata,
           'warnings': source.warnings,
-          'proven': result.identity.pages.any(
-            (p) =>
-                p.root.url == root.url &&
-                p.evidence != 'shared_youtube_resource',
-          ),
+          'proven': page != null && page.evidence != 'shared_youtube_resource',
+          ...sharedEvidence,
         };
       }
       for (final sample in _savedSamples.values) {

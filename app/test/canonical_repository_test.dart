@@ -45,4 +45,28 @@ void main() {
     expect(restored.keyFor(track('Spotify', spotify)), 'track:$spotify');
     expect(restored.verifiedEntries, isEmpty);
   });
+
+  test('an extension cannot join a track group with a conflicting stored ISRC', () {
+    const youtube = 'https://www.youtube.com/watch?v=example';
+    final repository = CanonicalRepository();
+    final initial = repository.rememberVerified(
+      MusicKind.track,
+      [source('YM', ym), {...source('Spotify', spotify), 'isrc': 'TEST0000001'}],
+      'direct_identity',
+      hasOpenEntry: (_) => false,
+    )!;
+    expect(repository.rememberVerified(
+      MusicKind.track,
+      [source('YM', ym), {
+        ...source('Y', youtube),
+        'isrc': 'TEST0000002',
+        'evidence': 'shared_youtube_resource',
+        'shared_with': ym,
+      }],
+      'direct_identity',
+      hasOpenEntry: (_) => false,
+    ), isNull);
+    expect(repository.verifiedKey(MusicKind.track, youtube), isNull);
+    expect(repository.verifiedRow(initial.key)!['links'], {'YM': ym, 'Spotify': spotify});
+  });
 }
