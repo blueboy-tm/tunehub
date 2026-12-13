@@ -7,9 +7,10 @@ import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 import '../application/media_extractor.dart';
 
 /// Desktop bundled runtime adapter. Never resolves a tool using the system PATH.
-/// Does not download executables or update itself.
+/// Uses the same runtime lease as desktop installation and rollback.
 class DesktopYtDlpBackend implements ExtractionBackend {
   final Directory? runtimeDirectory;
+  final Future<DesktopRuntimeStore> Function()? runtimeStore;
   late final Future<BundledRuntime> _runtime = BundledRuntime.load(
     directory: runtimeDirectory,
   );
@@ -18,13 +19,15 @@ class DesktopYtDlpBackend implements ExtractionBackend {
   // Optional developer diagnostics: fixed categories only, never raw stderr.
   final void Function(int exitCode, List<String> categories)? diagnostic;
 
-  DesktopYtDlpBackend({this.runtimeDirectory,
+  DesktopYtDlpBackend({this.runtimeDirectory, this.runtimeStore,
     this.timeout = const Duration(seconds: 60), this.maxOutputBytes = 16 * 1024 * 1024,
     this.diagnostic});
 
   Future<BundledRuntime> runtimeInfo() async {
     try {
-      return await _runtime;
+      final loadStore = runtimeStore;
+      if (loadStore == null) return await _runtime;
+      return (await (await loadStore()).inspect()).runtime;
     } on RuntimeException catch (error) {
       throw ExtractionException(error.code);
     }
@@ -73,7 +76,21 @@ class DesktopYtDlpBackend implements ExtractionBackend {
 
   @override
   Future<ExtractionPayload> extract(Uri url, {String? cookieFile}) async {
-    final runtime = await runtimeInfo();
+    final loadStore = runtimeStore;
+    if (loadStore == null) {
+      return _extract(await runtimeInfo(), url, cookieFile);
+    }
+    try {
+      final store = await loadStore();
+      return await store.use((selection) => _extract(selection.runtime, url, cookieFile));
+    } on RuntimeException catch (error) {
+      throw ExtractionException(error.code);
+    }
+  }
+
+  Future<ExtractionPayload> _extract(
+    BundledRuntime runtime, Uri url, String? cookieFile,
+  ) async {
     if (cookieFile != null && !await File(cookieFile).exists()) {
       throw const ExtractionException('cookie_file_missing');
     }
@@ -154,7 +171,9 @@ class DesktopYtDlpBackend implements ExtractionBackend {
     } on FormatException {
       throw const ExtractionException('invalid_json');
     } finally {
-      process.kill();
+      process.kill(Platform.isWindows ? ProcessSignal.sigterm : ProcessSignal.sigkill);
+      // Keep the runtime leased until the process exits, even after timeout.
+      await process.exitCode;
     }
   }
 }

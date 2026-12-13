@@ -20,6 +20,7 @@ import java.util.zip.ZipInputStream
 internal object TuneHubPython {
     val worker = Executors.newSingleThreadExecutor()
     private var home: File? = null
+    private var cleanedHomes = false
     // Shared across Activity/FlutterEngine recreation. Never queue a second extraction.
     val extractionBusy = AtomicBoolean(false)
 
@@ -29,6 +30,10 @@ internal object TuneHubPython {
         val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val runtime = runtimeHome(context)
         val report = nativeExtract(runtime.absolutePath, url, debug)
+        if (!cleanedHomes && !report.startsWith("{\"ok\":false,\"error\":\"python_init_failed\"") &&
+            !report.startsWith("{\"ok\":false,\"error\":\"engine_failed\"")) {
+            cleanObsoleteHomes(runtime)
+        }
         // Successful payloads use compact JSON; do not parse or log them here.
         if (debug && !report.startsWith("{\"ok\":true,")) {
             try {
@@ -74,7 +79,12 @@ internal object TuneHubPython {
 
     fun soundcloudSmoke(context: Context): String = nativeSoundCloudSmoke(runtimeHome(context).absolutePath)
 
-    fun smoke(context: Context): String = nativeSmoke(runtimeHome(context).absolutePath)
+    fun smoke(context: Context): String {
+        val runtime = runtimeHome(context)
+        val report = nativeSmoke(runtime.absolutePath)
+        if (JSONObject(report).optBoolean("ok")) cleanObsoleteHomes(runtime)
+        return report
+    }
 
     fun httpsSmoke(context: Context): String = nativeHttpsSmoke(runtimeHome(context).absolutePath)
 
@@ -103,6 +113,31 @@ internal object TuneHubPython {
         home = runtime
         timing(debug, "loader_total", start)
         return runtime
+    }
+
+    // App replacement stops the old Android process. The serial worker owns
+    // this process's only runtime home and publishes it before pruning siblings.
+    private fun cleanObsoleteHomes(active: File) {
+        if (cleanedHomes) return
+        cleanedHomes = true
+        val ownedName = Regex("(arm64-v8a|x86_64)-[0-9a-f]{64}|\\.stage-[A-Za-z0-9_-]+\\.tmp")
+        val parent = active.parentFile?.canonicalFile ?: return
+        for (candidate in parent.listFiles().orEmpty()) {
+            if (candidate.name == active.name || !ownedName.matches(candidate.name)) continue
+            runCatching {
+                if (candidate.canonicalFile == candidate.absoluteFile && candidate.isDirectory) {
+                    deleteRuntimeTree(candidate)
+                }
+            }
+        }
+    }
+
+    private fun deleteRuntimeTree(file: File) {
+        // Never follow symlinks in an obsolete tree.
+        if (file.canonicalFile == file.absoluteFile && file.isDirectory) {
+            file.listFiles()?.forEach(::deleteRuntimeTree)
+        }
+        file.delete()
     }
 
     // Export active system roots through AndroidCAStore, not raw system files:
@@ -156,19 +191,25 @@ internal object TuneHubPython {
             it.readText().trim()
         }
         check(digest.matches(Regex("[0-9a-f]{64}")))
-        val parent = File(context.noBackupFilesDir, "tunehub-python")
-        check(parent.isDirectory || parent.mkdirs())
+        val parent = File(context.noBackupFilesDir.canonicalFile, "tunehub-python")
+        check((parent.isDirectory || parent.mkdirs()) && parent.canonicalFile == parent)
         val target = File(parent, "$abi-$digest")
         val marker = File(target, "runtime.sha256")
         val encodings = "lib/python3.14/encodings/__init__.py"
-        if (marker.isFile && marker.readText().trim() == digest && File(target, encodings).isFile) {
+        val encodingModule = File(target, encodings)
+        if (target.canonicalFile == target && marker.canonicalFile == marker &&
+            marker.isFile && marker.length() <= 65 && marker.readText().trim() == digest &&
+            encodingModule.canonicalFile == encodingModule && encodingModule.isFile) {
             timing(debug, "cache_hit", lookupStart)
             return target
         }
         timing(debug, "cache_miss", lookupStart)
         // An incomplete directory is never used. The staging tree is on the same
         // filesystem so rename publishes the fully verified runtime atomically.
-        if (target.exists()) check(target.deleteRecursively())
+        if (target.exists()) {
+            deleteRuntimeTree(target)
+            check(!target.exists())
+        }
         val stage = File.createTempFile(".stage-", ".tmp", parent)
         check(stage.delete() && stage.mkdir())
         try {

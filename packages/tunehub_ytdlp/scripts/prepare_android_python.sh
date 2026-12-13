@@ -5,14 +5,15 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 GENERATED="$ROOT/app/android/.generated"
 CACHE="$GENERATED/python-downloads"
 EVAL="$ROOT/app/build/android-runtime-evaluation"
-VERSION=3.14.10
+PIN="$(dirname "$0")/read_runtime_pin.py"
+VERSION="$(python3 "$PIN" mobile python_version)"
 mkdir -p "$CACHE"
 STAGE="$(mktemp -d "$GENERATED/.python-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 
 check() { printf '%s  %s\n' "$1" "$2" | sha256sum -c; }
 # The same unmodified, pinned source distribution used by iOS.
-YTDLP_VERSION=2026.12.06
+YTDLP_VERSION="$(python3 "$PIN" yt_dlp_version)"
 YTDLP_SHA=cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f
 YTDLP_ARCHIVE="$CACHE/yt-dlp-$YTDLP_VERSION.tar.gz"
 if [ ! -f "$YTDLP_ARCHIVE" ]; then
@@ -29,7 +30,7 @@ test -f "$YTDLP/yt_dlp/__init__.py"
 test -f "$YTDLP/LICENSE"
 grep -F "__version__ = '$YTDLP_VERSION'" "$YTDLP/yt_dlp/version.py"
 # Pure-Python EJS wheel, pinned to the same bytes as iOS. No runtime fetch.
-EJS_VERSION=0.9.0
+EJS_VERSION="$(python3 "$PIN" ejs_version)"
 EJS_WHEEL="yt_dlp_ejs-$EJS_VERSION-py3-none-any.whl"
 EJS_SHA=26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b
 if [ ! -f "$CACHE/$EJS_WHEEL" ]; then

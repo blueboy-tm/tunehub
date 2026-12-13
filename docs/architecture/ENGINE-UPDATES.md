@@ -1,0 +1,88 @@
+# Phase 2.7 engine updates
+
+Settings reads the engine inventory through Riverpod, independently of Discovery
+and extraction. The shared [runtime lock](../../packages/tunehub_ytdlp/lib/runtime.lock.json)
+provides expected bundled versions. Desktop inventory also reads the installed
+manifest and reports the selected runtime and its verification status. The desktop
+yt-dlp executable includes its own Python; TuneHub tracks the separate CPython
+version only on mobile. A mobile inventory reports the versions packaged in the app.
+
+Manual checks and opt-in automatic checks query the
+[official yt-dlp stable release endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
+Automatic checks run while TuneHub is open, every 24 hours by default, with a
+configurable 6-hour to 7-day interval. Checks share one pending request and retain
+the last sanitized result in memory for the session. Manual checks share a
+30-second freshness window. The client caps response size and total request
+duration, uses standard TLS verification, and follows no redirects. A failed check
+retains the previously seen version and reports the failed attempt. Extraction
+does not query the releases endpoint.
+
+An upstream version is informational until its exact desktop component set is
+approved for the current target. On Android and iOS, a newer upstream release
+indicates that a signed app update is required to obtain it. It does not assert
+that a replacement app release is already available. See the
+[Google Play executable code policy](https://support.google.com/googleplay/android-developer/answer/16559646)
+and [Apple App Review guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements).
+
+## Approving and installing a desktop runtime
+
+1. Review official release provenance and hashes from the pinned upstream
+   repositories. The [yt-dlp release project](https://github.com/yt-dlp/yt-dlp#release-files)
+   publishes signed SHA-256 checksum metadata. Prepare the full runtime tree
+   with `prepare_runtime.py` against the reviewed build-time pins.
+2. Validate the exact set of yt-dlp, Deno and EJS versions and run the native
+   smoke checks for each target. In the app's trusted `desktop_updates` list,
+   add an entry with `target`, `manifest_sha256`, `yt_dlp_version`,
+   `deno_version` and `ejs_version`. The digest covers the exact bytes of
+   `manifest.json`, which pins every executable and dependency. A universal
+   macOS entry must cover both Deno binaries. Ship the approval in the trusted
+   application bundle. The current list is empty pending a reviewed successor.
+3. Distribute the prepared tree through the normal release channel. When an
+   approved successor is available, Settings accepts the full path to its local
+   prepared folder. The app must have read access to the path. A sandboxed
+   macOS app currently needs the prepared folder within its container.
+4. The desktop store verifies the source and staged copy, publishes an immutable
+   version directory, then atomically renames a flushed activation record into
+   place. Extraction, activation and rollback share a lease. A caller timeout
+   keeps the lease until the yt-dlp process exits. A missing or corrupt active
+   runtime falls back to the verified previous runtime or installed app bundle.
+   Settings offers rollback when a managed runtime is active.
+
+Release API metadata and the input folder cannot authorize new code. Paths from
+the manifest must match the supported runtime layout and remain inside its tree.
+The store bounds input size, rejects unexpected files and symlinks, and checks
+the full managed tree before use. The trust root is the app-shipped allowlist.
+The mechanism assumes an intact app and its OS-protected data area.
+
+Interrupted imports leave the prior journal intact and incomplete staging trees
+are ignored and removed on the next installation or rollback. Managed desktop
+version directories are retained so rollback and lingering child processes keep
+their files. There is no desktop payload downloader, remotely extensible trust
+list, or desktop garbage collector in this phase. Atomic publication covers
+process interruption. No stronger power-loss durability is asserted.
+
+## Signed mobile updates
+
+Android and iOS update the engine through the app distributor. Both keep their
+build-time packaged Python, yt-dlp, QuickJS-NG and EJS. iOS uses the installed
+bundle directly and has no extracted runtime directories to prune. On Android
+the signed APK provides the runtime ZIP and digest. After the current packaged
+runtime is activated and Python starts, the serial worker prunes obsolete,
+strictly named runtime directories and interrupted staging directories within
+its dedicated no-backup directory. It leaves the active runtime and unrelated
+data intact. The debug integration test verifies this lifecycle without any
+media-provider request.
+
+## Validation
+
+Run root `dart analyze` and `dart test`, then app `flutter analyze` and
+`flutter test`. The app's update tests use a fake clock, fake release endpoint
+and inert runtime fixtures. Run the package's Python tests with
+`python3 -m unittest discover -s packages/tunehub_ytdlp/scripts -p 'test_*.py'`.
+
+For the Android cleanup smoke test, run from `app` with an isolated Android
+test device or emulator:
+
+```sh
+flutter test integration_test/android_runtime_update_test.dart -d <device>
+```

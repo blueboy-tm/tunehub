@@ -244,13 +244,12 @@ routing. Expiration is a hint, not proof of availability. Avoid DRM formats.
 
 ## Runtime updates, integrity and distribution
 
-To upgrade, review upstream release notes, update versions/asset names/SHA-256
-in `runtime.lock.json` from official release metadata, rebuild and rerun
-extraction and integration tests. No updater runs on end-user devices yet.
-Build hashes pin the downloaded bytes; the generated manifest records the
-unpacked hashes for installed-file corruption checks, not a signature against
-an attacker replacing the entire bundle. Release signing and any dynamic
-update manifest/signature/rollback mechanism are future work.
+To refresh the build-time bundle, review upstream release notes and update the
+versions, asset names and SHA-256 digests in
+`packages/tunehub_ytdlp/lib/runtime.lock.json`. Rebuild and rerun extraction
+and integration tests. Build hashes pin the downloaded bytes. Generated
+manifests record each installed file's digest. See [Engine updates](ENGINE-UPDATES.md)
+for runtime inventory, release checks, desktop rollback and signed mobile updates.
 
 Sources:
 - https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06

@@ -5,7 +5,10 @@ ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 DEST="$ROOT/app/ios/.generated"
 CACHE="$ROOT/app/build/ios-runtime-evaluation/python-ios.tar.gz"
 SHA=703ff822529f46edcbcd8b88096b2544f6990f3109ad38b4b4b61bb489a7c1ee
-URL=https://github.com/beeware/Python-Apple-support/releases/download/3.14-b14/Python-3.14-iOS-support.b14.tar.gz
+PIN="$(dirname "$0")/read_runtime_pin.py"
+RELEASE="$(python3 "$PIN" mobile ios_python_release)"
+ASSET="$(python3 "$PIN" mobile ios_python_asset)"
+URL="https://github.com/beeware/Python-Apple-support/releases/download/$RELEASE/$ASSET"
 mkdir -p "$DEST" "$(dirname "$CACHE")"
 STAGE="$(mktemp -d "$DEST/.python-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT

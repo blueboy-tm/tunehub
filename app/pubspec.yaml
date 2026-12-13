@@ -27,3 +27,5 @@ dev_dependencies:
   http: ^1.2.2
 flutter:
   uses-material-design: true
+  assets:
+    - packages/tunehub_ytdlp/runtime.lock.json

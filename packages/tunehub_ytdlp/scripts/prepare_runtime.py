@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 import time
 
-LOCK = Path(__file__).resolve().parents[1] / 'runtime.lock.json'
+LOCK = Path(__file__).resolve().parents[1] / 'lib' / 'runtime.lock.json'
 LIMIT = 256 * 1024 * 1024
 
 
@@ -208,6 +208,8 @@ def _prepare(target, output, lock, cache):
         files = tree_files(stage)
         manifest = {'schema': 2 if windows else 1, 'target': target,
                     'yt_dlp_version': ytv, 'deno_version': dv, 'files': files}
+        if 'ejs_version' in lock:
+            manifest['ejs_version'] = lock['ejs_version']
         if windows:
             manifest['yt_dlp_executable'] = yt_name
         # Cache is pinned by archive hashes, not by a possibly edited manifest.
@@ -278,6 +280,8 @@ def _prepare_macos(target, output, lock, cache):
         files = tree_files(stage)
         manifest = {'schema': 2, 'target': target, 'yt_dlp_version': ytv,
                     'deno_version': dv, 'yt_dlp_executable': yt_name, 'files': files}
+        if 'ejs_version' in lock:
+            manifest['ejs_version'] = lock['ejs_version']
         # Preserve archive permissions as well as bytes; only executable members
         # need an executable mode. Rebuild if any staged mode was changed.
         if output.is_dir():

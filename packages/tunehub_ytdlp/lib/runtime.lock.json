@@ -2,6 +2,14 @@
   "schema": 1,
   "yt_dlp_version": "2026.12.06",
   "deno_version": "2.9.9",
+  "ejs_version": "0.9.0",
+  "mobile": {
+    "python_version": "3.14.10",
+    "ios_python_release": "3.14-b14",
+    "ios_python_asset": "Python-3.14-iOS-support.b14.tar.gz",
+    "quickjs_version": "0.18.0"
+  },
+  "desktop_updates": [],
   "targets": {
     "linux-x64": {
       "yt_dlp": {"asset": "yt-dlp_linux", "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046"},

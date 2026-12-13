@@ -3,9 +3,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 DEST="$ROOT/app/ios/.generated"
-CACHE="$ROOT/app/build/ios-runtime-evaluation/quickjs-amalgam-0.18.0.zip"
+PIN="$(dirname "$0")/read_runtime_pin.py"
+VERSION="$(python3 "$PIN" mobile quickjs_version)"
+CACHE="$ROOT/app/build/ios-runtime-evaluation/quickjs-amalgam-$VERSION.zip"
 SHA=6c05066a6b62b483e2ba0f83d7a16688c6958182b214bfd693529434cef84a9e
-URL=https://github.com/quickjs-ng/quickjs/releases/download/v0.18.0/quickjs-amalgam.zip
+URL="https://github.com/quickjs-ng/quickjs/releases/download/v$VERSION/quickjs-amalgam.zip"
 mkdir -p "$DEST" "$(dirname "$CACHE")"
 STAGE="$(mktemp -d "$DEST/.quickjs-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT

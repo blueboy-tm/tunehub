@@ -1,0 +1,363 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
+
+import '../application/engine_update_providers.dart';
+
+class EngineSettings extends ConsumerWidget {
+  const EngineSettings({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final button = ref.watch(engineUpdatesProvider);
+    final inventory = ref.watch(engineInventoryProvider);
+    final compatibility = ref.watch(engineCompatibilityProvider).value;
+    final approved = ref.watch(approvedEngineUpdateProvider).value;
+    final controller = ref.read(engineUpdatesProvider.notifier);
+    final state = button.value;
+    final check = state?.check;
+    final localizations = MaterialLocalizations.of(context);
+    final checkedAt = check?.checkedAt.toLocal();
+    final details = <String>[
+      if (compatibility != null)
+        switch (compatibility) {
+          UpdateCompatibility.unknown => tr(
+            context,
+            'Release status unknown',
+            'وضعیت انتشار نامشخص است',
+          ),
+          UpdateCompatibility.current => tr(
+            context,
+            'Engine is up to date',
+            'موتور به‌روز است',
+          ),
+          UpdateCompatibility.reviewRequired => tr(
+            context,
+            'New upstream version awaiting compatibility review',
+            'نسخهٔ جدید در انتظار بررسی سازگاری است',
+          ),
+          UpdateCompatibility.approved => tr(
+            context,
+            'An approved desktop runtime is available',
+            'نسخهٔ تأییدشدهٔ موتور دسکتاپ موجود است',
+          ),
+          UpdateCompatibility.appUpdateRequired => tr(
+            context,
+            'A newer upstream version requires a signed app update',
+            'نسخهٔ جدید موتور به به‌روزرسانی امضاشدهٔ برنامه نیاز دارد',
+          ),
+        },
+      if (check?.latest case final latest?)
+        '${tr(context, 'Upstream yt-dlp', 'نسخهٔ منتشرشدهٔ yt-dlp')} $latest',
+      if (checkedAt != null)
+        '${tr(context, 'Last checked', 'آخرین بررسی')} ${localizations.formatMediumDate(checkedAt)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(checkedAt))}',
+      if (check?.error != null)
+        tr(
+          context,
+          'The last update check failed. Try again later.',
+          'آخرین بررسی به‌روزرسانی ناموفق بود. بعداً دوباره تلاش کنید.',
+        ),
+      if (button.hasError)
+        tr(
+          context,
+          'Could not load update settings.',
+          'تنظیمات به‌روزرسانی بارگیری نشد.',
+        ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          tr(context, 'Extraction engine', 'موتور استخراج'),
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        if (inventory.value case final value?)
+          _InventoryDetails(inventory: value)
+        else if (inventory.hasError)
+          ListTile(
+            title: Text(
+              tr(
+                context,
+                'Engine status unavailable',
+                'وضعیت موتور در دسترس نیست',
+              ),
+            ),
+            trailing: IconButton(
+              tooltip: tr(
+                context,
+                'Refresh engine status',
+                'تازه‌سازی وضعیت موتور',
+              ),
+              onPressed: () => ref.invalidate(engineInventoryProvider),
+              icon: const Icon(Icons.refresh),
+            ),
+          ),
+        ListTile(
+          title: Text(
+            tr(context, 'Check for engine updates', 'بررسی به‌روزرسانی موتور'),
+          ),
+          subtitle: details.isEmpty ? null : Text(details.join('\n')),
+          onTap: state == null || state.checking ? null : controller.checkNow,
+          trailing: state?.checking == true
+              ? const SizedBox.square(
+                  dimension: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.system_update_alt),
+        ),
+        if (approved != null)
+          ListTile(
+            title: Text(
+              tr(context, 'Install approved runtime', 'نصب موتور تأییدشده'),
+            ),
+            subtitle: Text('yt-dlp ${approved.versions.ytDlp}'),
+            onTap: () => _install(context, controller, approved),
+          ),
+        if (inventory.value case final value?
+            when value.active != null && value.active != value.bundled)
+          ListTile(
+            title: Text(
+              tr(context, 'Roll back runtime', 'بازگردانی نسخهٔ موتور'),
+            ),
+            onTap: () => _maintain(context, controller.rollback),
+          ),
+        if (state != null)
+          SwitchListTile(
+            title: Text(
+              tr(context, 'Check automatically', 'بررسی خودکار به‌روزرسانی'),
+            ),
+            subtitle: Text(
+              tr(
+                context,
+                'Checks use GitHub while TuneHub is open',
+                'بررسی هنگام باز بودن برنامه از طریق گیت‌هاب انجام می‌شود',
+              ),
+            ),
+            value: state.preferences.automatic,
+            onChanged: (enabled) => _save(context, controller, (
+              automatic: enabled,
+              interval: state.preferences.interval,
+            )),
+          ),
+        if (state?.preferences.automatic == true)
+          ListTile(
+            title: Text(tr(context, 'Check interval', 'فاصلهٔ بین بررسی‌ها')),
+            trailing: PopupMenuButton<int>(
+              tooltip: tr(
+                context,
+                'Change check interval',
+                'تغییر فاصلهٔ بین بررسی‌ها',
+              ),
+              onSelected: (hours) => _save(context, controller, (
+                automatic: true,
+                interval: Duration(hours: hours),
+              )),
+              itemBuilder: (context) => [
+                for (final hours in [6, 12, 24, 72, 168])
+                  PopupMenuItem(
+                    value: hours,
+                    child: Text(_hours(context, hours)),
+                  ),
+              ],
+              child: Text(_hours(context, state!.preferences.interval.inHours)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Future<void> _save(
+    BuildContext context,
+    EngineUpdatesController controller,
+    ({bool automatic, Duration interval}) preferences,
+  ) async {
+    try {
+      await controller.setPreferences(preferences);
+    } on Exception {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr(
+              context,
+              'Could not save update settings.',
+              'تنظیمات به‌روزرسانی ذخیره نشد.',
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
+  String _hours(BuildContext context, int hours) =>
+      '${MaterialLocalizations.of(context).formatDecimal(hours)} ${tr(context, 'hours', 'ساعت')}';
+
+  Future<void> _install(
+    BuildContext context,
+    EngineUpdatesController controller,
+    ApprovedRuntime approval,
+  ) async {
+    final path = await showDialog<String>(
+      context: context,
+      builder: (context) => const _RuntimeDirectoryDialog(),
+    );
+    if (!context.mounted || path == null) return;
+    await _maintain(context, () => controller.install(path, approval));
+  }
+
+  Future<void> _maintain(
+    BuildContext context,
+    Future<void> Function() action,
+  ) async {
+    try {
+      await action();
+    } on RuntimeException catch (failure) {
+      if (!context.mounted) return;
+      final message = switch (failure.code) {
+        'runtime_busy' => tr(
+          context,
+          'The engine is in use. Try again after extraction finishes.',
+          'موتور در حال استفاده است. پس از پایان استخراج دوباره تلاش کنید.',
+        ),
+        'runtime_source_invalid' || 'runtime_missing' => tr(
+          context,
+          'Enter the full path to the prepared runtime folder.',
+          'مسیر کامل پوشهٔ موتور آماده‌شده را وارد کنید.',
+        ),
+        'runtime_integrity_failed' ||
+        'runtime_manifest_untrusted' ||
+        'runtime_incompatible' => tr(
+          context,
+          'This runtime failed verification. Use the approved build for this platform.',
+          'تأیید این موتور ناموفق بود. از بستهٔ تأییدشدهٔ این پلتفرم استفاده کنید.',
+        ),
+        _ => tr(
+          context,
+          'Could not change the active runtime.',
+          'تغییر موتور فعال ممکن نبود.',
+        ),
+      };
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+}
+
+class _RuntimeDirectoryDialog extends StatefulWidget {
+  const _RuntimeDirectoryDialog();
+
+  @override
+  State<_RuntimeDirectoryDialog> createState() =>
+      _RuntimeDirectoryDialogState();
+}
+
+class _RuntimeDirectoryDialogState extends State<_RuntimeDirectoryDialog> {
+  final _path = TextEditingController();
+
+  @override
+  void dispose() {
+    _path.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(tr(context, 'Install approved runtime', 'نصب موتور تأییدشده')),
+    content: TextField(
+      controller: _path,
+      autofocus: true,
+      textDirection: TextDirection.ltr,
+      decoration: InputDecoration(
+        labelText: tr(
+          context,
+          'Full path to prepared runtime folder',
+          'مسیر کامل پوشهٔ موتور آماده‌شده',
+        ),
+      ),
+      onSubmitted: (value) => Navigator.pop(context, value),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _path.text),
+        child: Text(tr(context, 'Install', 'نصب')),
+      ),
+    ],
+  );
+}
+
+class _InventoryDetails extends StatelessWidget {
+  const _InventoryDetails({required this.inventory});
+
+  final RuntimeInventory inventory;
+
+  String _versions(RuntimeVersions version) => [
+    'yt-dlp ${version.ytDlp}',
+    if (version.python case final python?) 'Python $python',
+    if (version.deno case final deno?) 'Deno $deno',
+    if (version.quickJs case final quickJs?) 'QuickJS-NG $quickJs',
+    if (version.ejs case final ejs?) 'EJS $ejs',
+  ].join(' · ');
+
+  @override
+  Widget build(BuildContext context) {
+    final status = switch (inventory.integrity) {
+      RuntimeIntegrity.verified => tr(
+        context,
+        'Runtime integrity verified',
+        'یکپارچگی موتور تأیید شده است',
+      ),
+      RuntimeIntegrity.recovered => tr(
+        context,
+        'Recovered using a verified fallback',
+        'موتور پشتیبان تأییدشده فعال است',
+      ),
+      RuntimeIntegrity.appPackaged => tr(
+        context,
+        'Runtime included in the signed app',
+        'موتور همراه برنامهٔ امضاشده نصب شده است',
+      ),
+      RuntimeIntegrity.unavailable => tr(
+        context,
+        'No verified runtime is available',
+        'موتور تأییدشده‌ای در دسترس نیست',
+      ),
+    };
+    final strategy = switch (inventory.strategy) {
+      UpdateStrategy.reviewedDesktopBundle => tr(
+        context,
+        'Updates use approved desktop runtime bundles',
+        'به‌روزرسانی با بسته‌های تأییدشدهٔ موتور دسکتاپ انجام می‌شود',
+      ),
+      UpdateStrategy.signedApplication => tr(
+        context,
+        'Update through your app distributor',
+        'برنامه را از طریق توزیع‌کنندهٔ آن به‌روز کنید',
+      ),
+    };
+    return ListTile(
+      title: Text(
+        '${inventory.platform} · ${inventory.architecture}',
+        textDirection: TextDirection.ltr,
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(tr(context, 'Bundled runtime', 'موتور همراه برنامه')),
+          Text(_versions(inventory.bundled), textDirection: TextDirection.ltr),
+          if (inventory.active case final active?
+              when active != inventory.bundled) ...[
+            Text(tr(context, 'Active runtime', 'موتور فعال')),
+            Text(_versions(active), textDirection: TextDirection.ltr),
+          ],
+          Text(status),
+          Text(strategy),
+        ],
+      ),
+    );
+  }
+}

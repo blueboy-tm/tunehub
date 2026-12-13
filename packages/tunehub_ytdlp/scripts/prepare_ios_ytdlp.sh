@@ -3,9 +3,11 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 DEST="$ROOT/app/ios/.generated"
-CACHE="$ROOT/app/build/ios-runtime-evaluation/yt-dlp-2026.12.06.tar.gz"
+PIN="$(dirname "$0")/read_runtime_pin.py"
+VERSION="$(python3 "$PIN" yt_dlp_version)"
+CACHE="$ROOT/app/build/ios-runtime-evaluation/yt-dlp-$VERSION.tar.gz"
 SHA=cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f
-URL=https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.tar.gz
+URL="https://github.com/yt-dlp/yt-dlp/releases/download/$VERSION/yt-dlp.tar.gz"
 mkdir -p "$DEST" "$(dirname "$CACHE")"
 STAGE="$(mktemp -d "$DEST/.ytdlp-stage.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
@@ -20,7 +22,7 @@ check "$CACHE"
 SRC="$STAGE/yt-dlp"
 test -f "$SRC/yt_dlp/__init__.py"
 test -f "$SRC/LICENSE"
-grep -F "__version__ = '2026.12.06'" "$SRC/yt_dlp/version.py"
+grep -F "__version__ = '$VERSION'" "$SRC/yt_dlp/version.py"
 mkdir "$STAGE/install"
 mv "$SRC/yt_dlp" "$STAGE/install/"
 cp "$SRC/LICENSE" "$STAGE/install/LICENSE"
