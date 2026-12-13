@@ -120,3 +120,60 @@ asset availability have not been independently verified.
 - Native ARM64 Android, Linux/Windows supported architectures, Intel macOS and
   notarized macOS remain final verification gates. Review applicable upstream
   license/source redistribution obligations before any public engine release.
+
+## Final verification — development milestone
+
+### Verified candidate
+
+- Commit: a9ffe0ead00b5373458d3404cd1528347fa9e49b
+- GitHub Actions run: 49173610649
+- Artifact ID: 16700528117
+- Bundled yt-dlp: 2026.12.06
+- Candidate yt-dlp: 2026.12.12
+- Release sequence: 202612120000
+- EJS: 0.9.0
+- Deno: 2.9.9
+- Candidate index SHA-256:
+  80460e601c1862cd5e8cf483d987f63f80bac5cfc8a3df66b84667bae4b15cf1
+
+### Verification results
+
+- GitHub Actions: all 56 Python regression tests passed.
+- All six platform packages were successfully generated.
+- The actual candidate was signed locally using separate temporary
+  Ed25519 keys. All six detached signatures were produced.
+- Linux x64: native bundled and candidate binaries executed successfully.
+- Linux x64: all 17 desktop downloader fixture tests passed.
+- Linux x64: real signed candidate automatic HTTPS installation,
+  native execution, rollback and anti-replay passed.
+- Android x86_64 emulator: real CI package staging, activation,
+  restart persistence, bundled restoration and anti-replay passed.
+- Android x86_64 emulator: automatic HTTPS delivery using the actual
+  application scheduler and native downloader passed, including HTTP
+  503 recovery, retry, signed metadata verification, staging,
+  restart activation, restoration and replay prevention.
+- Android HTTPS verification used an isolated test APK and temporary
+  local TLS configuration. Production source files were restored.
+
+### Production readiness
+
+The implementation and available-host development verification are
+complete. Production readiness is not yet certified.
+
+Production public keys and protected environments were configured
+by the repository owner. Private production keys remain offline.
+Publication remains disabled.
+
+Outstanding release gates:
+
+- Native Linux ARM64 and Windows x64/ARM64 verification.
+- Native Intel macOS and real macOS candidate verification.
+- Production macOS signing, notarization and Gatekeeper behavior.
+- Physical Android ARM64 and signed physical iOS verification.
+- Linux process-restart persistence and online extraction smoke tests.
+- Upstream redistribution and license review.
+- Protected production signing and actual GitHub release publication.
+- Production HTTPS feed verification with release application builds.
+
+These gates are deferred to production release preparation and do not
+block continued application development.
