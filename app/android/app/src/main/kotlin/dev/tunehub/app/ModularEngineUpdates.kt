@@ -9,6 +9,7 @@ import java.net.URI
 import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.HttpsURLConnection
 
 internal object ModularEngineUpdates {
@@ -27,6 +28,10 @@ internal object ModularEngineUpdates {
     private val busy = AtomicBoolean()
     private val cancelled = AtomicBoolean()
     private val commitGate = Any()
+    private val cancellationEpoch = AtomicLong()
+
+    // Capture at channel submission, not when the serial worker starts.
+    fun captureTicket(): Long = cancellationEpoch.get()
 
     fun status(context: Context): Map<String, Any?> {
         val available = offer?.approval
@@ -38,6 +43,7 @@ internal object ModularEngineUpdates {
     }
 
     fun cancel() = synchronized(commitGate) {
+        cancellationEpoch.incrementAndGet()
         if (step in setOf("checking", "downloading", "verifying")) {
             cancelled.set(true)
             connection?.disconnect()
@@ -48,13 +54,16 @@ internal object ModularEngineUpdates {
         if (cancelled.get()) throw EngineUpdateError("cancelled")
     }
 
-    private fun guarded(start: String, action: () -> Unit) {
+    private fun guarded(start: String, ticket: Long = captureTicket(), action: () -> Unit) {
         ModularEnginePackage.requireEnabled()
-        if (!busy.compareAndSet(false, true)) throw EngineUpdateError("update_busy")
-        cancelled.set(false)
-        failure = null
-        received = 0
-        step = start
+        synchronized(commitGate) {
+            if (ticket != cancellationEpoch.get()) throw EngineUpdateError("cancelled")
+            if (!busy.compareAndSet(false, true)) throw EngineUpdateError("update_busy")
+            cancelled.set(false)
+            failure = null
+            received = 0
+            step = start
+        }
         try {
             action()
         } catch (error: Exception) {
@@ -69,7 +78,7 @@ internal object ModularEngineUpdates {
         }
     }
 
-    fun check(context: Context) = guarded("checking") {
+    fun check(context: Context, ticket: Long = captureTicket()) = guarded("checking", ticket) {
         val store = ModularEngineStore.get(context)
         offer = null
         val raw = remote(ModularEnginePackage.MANIFEST) {
@@ -87,7 +96,7 @@ internal object ModularEngineUpdates {
         offer = Offer(raw, sig, approval)
     }
 
-    fun install(context: Context) = guarded("downloading") {
+    fun install(context: Context, ticket: Long = captureTicket()) = guarded("downloading", ticket) {
         val selected = offer ?: throw EngineUpdateError("no_approved_update")
         val store = ModularEngineStore.get(context)
         stage(store, selected) { output ->
@@ -178,10 +187,17 @@ internal object ModularEngineUpdates {
                             }
                         })
                     }
+                    500, 502, 503, 504 -> throw EngineUpdateError(
+                        if (https.getHeaderField("Retry-After") != null) "release_unavailable" else "network_transient"
+                    )
                     else -> throw EngineUpdateError("release_unavailable")
                 }
             } catch (_: java.net.SocketTimeoutException) {
                 throw EngineUpdateError("network_timeout")
+            } catch (_: java.net.UnknownHostException) {
+                throw EngineUpdateError("network_transient")
+            } catch (_: java.net.SocketException) {
+                throw EngineUpdateError("network_transient")
             } finally {
                 https.disconnect()
                 connection = null

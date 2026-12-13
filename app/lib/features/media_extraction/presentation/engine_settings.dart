@@ -156,7 +156,7 @@ class EngineSettings extends ConsumerWidget {
         if (state != null)
           SwitchListTile(
             title: Text(
-              signedDesktop
+              signedDesktop || modular
                   ? tr(
                       context,
                       'Update the engine automatically',
@@ -169,7 +169,13 @@ class EngineSettings extends ConsumerWidget {
                     ),
             ),
             subtitle: Text(
-              signedDesktop
+              modular
+                  ? tr(
+                      context,
+                      'Approved updates download automatically and activate after restart',
+                      'به‌روزرسانی‌های تأییدشده خودکار دریافت و پس از راه‌اندازی مجدد فعال می‌شوند',
+                    )
+                  : signedDesktop
                   ? tr(
                       context,
                       'Approved updates install while TuneHub is open',

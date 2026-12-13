@@ -42,12 +42,13 @@ class MainActivity : FlutterActivity() {
                         result.notImplemented()
                         return@setMethodCallHandler
                     }
+                    val ticket = ModularEngineUpdates.captureTicket()
                     val executor = if (method == "status" || method == "cancel") updateStatusWorker else ModularEngineUpdates.worker
                     executor.execute {
                         try {
                             when (method) {
-                                "check" -> ModularEngineUpdates.check(context)
-                                "install" -> ModularEngineUpdates.install(context)
+                                "check" -> ModularEngineUpdates.check(context, ticket)
+                                "install" -> ModularEngineUpdates.install(context, ticket)
                                 "cancel" -> ModularEngineUpdates.cancel()
                                 "rollback", "restore" -> ModularEngineStore.get(context).queueRollback(method == "restore")
                             }

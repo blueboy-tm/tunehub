@@ -150,10 +150,18 @@ final desktopUpdateRetryDelaysProvider = Provider<List<Duration>>(
   ],
 );
 
+final androidUpdateRetryDelaysProvider = Provider<List<Duration>>(
+  (ref) => ref.watch(desktopUpdateRetryDelaysProvider),
+);
+
 class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
   Timer? _timer;
   bool _checking = false;
-  bool _androidWorking = false;
+  Future<void>? _androidTask;
+  Future<void>? _androidCancellation;
+  Completer<void>? _androidInterrupt;
+  bool _androidAutomatic = false;
+  bool _androidMaintenance = false;
   Future<void>? _desktopTask;
   Future<void>? _desktopCancellation;
   Completer<void>? _desktopInterrupt;
@@ -165,16 +173,22 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
   @override
   Future<EngineUpdateState> build() async {
     _storage = SettingsStorage(ref.watch(discoveryProvider).repository);
+    final android = ref.watch(androidEngineUpdatesProvider);
     ref.onDispose(() {
       _timer?.cancel();
       _androidPoll?.cancel();
       _interruptDesktop();
+      _interruptAndroid();
+      if (_androidAutomatic && android != null) {
+        unawaited(_cancelNativeAndroid(android, publish: false));
+      }
     });
-    final android = ref.watch(androidEngineUpdatesProvider);
-    final preferences = await _storage.readEngineUpdates(
-      automaticByDefault: ref.read(desktopRuntimeDownloaderProvider) != null,
-    );
     final snapshot = await android?.status();
+    final preferences = await _storage.readEngineUpdates(
+      automaticByDefault:
+          snapshot?.enabled == true ||
+          ref.read(desktopRuntimeDownloaderProvider) != null,
+    );
     if (ref.mounted && preferences.automatic) _schedule(Duration.zero);
     if (ref.mounted && snapshot?.state == 'trial_activation') _pollAndroid();
     return (
@@ -216,8 +230,9 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
     _timer?.cancel();
     if (preferences.automatic) {
       _schedule(Duration.zero);
-    } else if (_desktopAutomatic) {
-      await cancelDesktopUpdate();
+    } else {
+      if (_desktopAutomatic) await cancelDesktopUpdate();
+      if (_androidAutomatic && ref.mounted) await _stopAndroidWorker();
     }
   }
 
@@ -465,9 +480,16 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
       return;
     }
     if (current.android?.enabled == true) {
-      await performAndroid(AndroidEngineAction.check);
-      if (ref.mounted && state.value?.preferences.automatic == true) {
-        _schedule(state.value!.preferences.interval);
+      try {
+        if (manual) {
+          await performAndroid(AndroidEngineAction.check);
+        } else {
+          await _automaticAndroidUpdate();
+        }
+      } finally {
+        if (ref.mounted && state.value?.preferences.automatic == true) {
+          _schedule(state.value!.preferences.interval);
+        }
       }
       return;
     }
@@ -516,45 +538,216 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
 
   void _pollAndroid() {
     _androidPoll?.cancel();
+    var reading = false;
     _androidPoll = Timer.periodic(const Duration(milliseconds: 350), (
       timer,
     ) async {
+      if (!ref.mounted) {
+        timer.cancel();
+        return;
+      }
       final current = state.value?.android;
-      if (!_androidWorking &&
+      if (_androidTask == null &&
           current?.state != 'trial_activation' &&
           current?.operation == null) {
         timer.cancel();
         return;
       }
+      if (reading) return;
+      reading = true;
       try {
         final snapshot = await ref.read(androidEngineUpdatesProvider)?.status();
         if (snapshot != null && timer.isActive) _updateAndroid(snapshot);
-      } on PlatformException {
+      } on Exception {
         timer.cancel();
+      } finally {
+        reading = false;
       }
     });
   }
 
-  Future<void> performAndroid(AndroidEngineAction action) async {
-    final android = ref.read(androidEngineUpdatesProvider);
-    if (android == null) return;
-    if (action == AndroidEngineAction.cancel) {
-      _updateAndroid(await android.perform(action));
-      return;
-    }
-    if (_androidWorking) return;
-    _androidWorking = true;
-    _pollAndroid();
+  Future<AndroidEngineStatus> _invokeAndroid(
+    AndroidEngineUpdates android,
+    AndroidEngineAction action,
+  ) async {
     try {
       final result = await android.perform(action);
-      _androidPoll?.cancel();
       _updateAndroid(result);
+      return result;
     } on PlatformException {
-      _androidPoll?.cancel();
-      if (ref.mounted) _updateAndroid(await android.status());
-    } finally {
-      _androidWorking = false;
+      // Native status retains the sanitized failure and actual journal state.
+      try {
+        if (ref.mounted) _updateAndroid(await android.status());
+      } on Exception {
+        // Preserve the original action error for retry classification.
+      }
+      rethrow;
     }
+  }
+
+  Future<void> _withAndroidWorker(
+    Future<void> Function(AndroidEngineUpdates, Completer<void>) run, {
+    bool automatic = false,
+    bool maintenance = false,
+  }) async {
+    final android = ref.read(androidEngineUpdatesProvider);
+    if (android == null ||
+        _androidTask != null ||
+        _androidCancellation != null ||
+        (_androidMaintenance && !maintenance) ||
+        state.value?.android?.enabled != true) {
+      return;
+    }
+    final interrupt = Completer<void>();
+    _androidInterrupt = interrupt;
+    _androidAutomatic = automatic;
+    final task = Future<void>.microtask(() async {
+      try {
+        if (!interrupt.isCompleted) await run(android, interrupt);
+      } on Exception {
+        // Native action errors are projected through status by _invokeAndroid.
+        // A disappearing channel must not leave an unhandled timer exception.
+      }
+    });
+    _androidTask = task;
+    _pollAndroid();
+    try {
+      await task;
+    } finally {
+      _androidPoll?.cancel();
+      _androidTask = null;
+      _androidInterrupt = null;
+      _androidAutomatic = false;
+      if (ref.mounted && state.value?.android?.state == 'trial_activation') {
+        _pollAndroid();
+      }
+    }
+  }
+
+  Future<void> _automaticAndroidUpdate() => _withAndroidWorker((
+    android,
+    interrupt,
+  ) async {
+    final delays = ref.read(androidUpdateRetryDelaysProvider);
+    for (var attempt = 0; !interrupt.isCompleted; attempt++) {
+      if (!ref.mounted || state.value?.preferences.automatic != true) return;
+      try {
+        final snapshot = await android.status();
+        _updateAndroid(snapshot);
+        if (interrupt.isCompleted ||
+            !snapshot.enabled ||
+            snapshot.requiresRestart ||
+            snapshot.state == 'trial_activation' ||
+            snapshot.state == 'rollback_required') {
+          return;
+        }
+        if (snapshot.operation != null) {
+          throw PlatformException(code: 'update_busy');
+        }
+        final checked = await _invokeAndroid(
+          android,
+          AndroidEngineAction.check,
+        );
+        if (interrupt.isCompleted ||
+            !ref.mounted ||
+            state.value?.preferences.automatic != true ||
+            !checked.enabled ||
+            checked.requiresRestart ||
+            checked.update == null ||
+            checked.updateFailure != null) {
+          return;
+        }
+        await _invokeAndroid(android, AndroidEngineAction.install);
+        return; // Native activation remains a natural process-restart operation.
+      } on PlatformException catch (failure) {
+        if (interrupt.isCompleted ||
+            attempt >= delays.length ||
+            !const {
+              'update_busy',
+              'network_timeout',
+              'network_transient',
+            }.contains(failure.code)) {
+          return;
+        }
+        final ready = Completer<void>();
+        final timer = Timer(delays[attempt], ready.complete);
+        try {
+          await Future.any([ready.future, interrupt.future]);
+        } finally {
+          timer.cancel();
+        }
+      }
+    }
+  }, automatic: true);
+
+  void _interruptAndroid() {
+    final interrupt = _androidInterrupt;
+    if (interrupt != null && !interrupt.isCompleted) interrupt.complete();
+  }
+
+  Future<void> _cancelNativeAndroid(
+    AndroidEngineUpdates android, {
+    bool publish = true,
+  }) async {
+    try {
+      final snapshot = await android.perform(AndroidEngineAction.cancel);
+      if (publish && ref.mounted) _updateAndroid(snapshot);
+    } on Exception {
+      // The native worker may already have finished or the channel may be gone.
+    }
+  }
+
+  Future<void> _stopAndroidWorker() async {
+    if (_androidCancellation case final pending?) return pending;
+    final android = ref.read(androidEngineUpdatesProvider);
+    if (android == null) return;
+    final task = _androidTask;
+    _interruptAndroid();
+    final cancellation = () async {
+      await _cancelNativeAndroid(android);
+      await task;
+      if (ref.mounted) {
+        try {
+          _updateAndroid(await android.status());
+        } on Exception {
+          // Keep the last known native state.
+        }
+      }
+    }();
+    _androidCancellation = cancellation;
+    try {
+      await cancellation;
+    } finally {
+      _androidCancellation = null;
+    }
+  }
+
+  Future<void> performAndroid(AndroidEngineAction action) async {
+    if (action == AndroidEngineAction.cancel) {
+      await _stopAndroidWorker();
+      return;
+    }
+    if (action == AndroidEngineAction.rollback ||
+        action == AndroidEngineAction.restore) {
+      if (_androidMaintenance) return;
+      _androidMaintenance = true;
+      try {
+        await _stopAndroidWorker();
+        if (!ref.mounted) return;
+        await _withAndroidWorker((android, _) async {
+          await _invokeAndroid(android, action);
+        }, maintenance: true);
+      } finally {
+        _androidMaintenance = false;
+        if (ref.mounted && state.value?.preferences.automatic == true) {
+          _schedule(state.value!.preferences.interval);
+        }
+      }
+      return;
+    }
+    await _withAndroidWorker((android, _) async {
+      await _invokeAndroid(android, action);
+    });
   }
 
   Future<void> install(String sourcePath, ApprovedRuntime approval) async {
