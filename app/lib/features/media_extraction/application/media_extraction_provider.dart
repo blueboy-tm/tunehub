@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 
+import '../data/android_ytdlp_backend.dart';
 import '../data/desktop_ytdlp_backend.dart';
 import '../data/ios_ytdlp_backend.dart';
 import 'media_extractor.dart';
@@ -10,6 +11,9 @@ import 'media_extractor.dart';
 final extractionBackendProvider = Provider<ExtractionBackend>((ref) {
   if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
     return IosYtDlpBackend();
+  }
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+    return AndroidYtDlpBackend();
   }
   return DesktopYtDlpBackend();
 });

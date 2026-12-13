@@ -19,7 +19,7 @@ android {
         applicationId = "dev.tunehub.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(flutter.minSdkVersion, 24)
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -46,4 +46,67 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Generated sources follow the official CPython Android testbed pattern.
+// The preparation and native compilation scripts run on the build host only.
+val tuneHubPython = rootProject.file(".generated/python")
+// Assets are not filtered by APK ABI splits. Select generated sources using
+// Flutter's explicit target list; use one target per slim APK invocation.
+val tuneHubPlatformToAbi = mapOf("android-arm64" to "arm64-v8a", "android-x64" to "x86_64")
+val tuneHubTargets = project.findProperty("target-platform")?.toString()?.split(",")
+// Keep IDE sync possible without a target; actual builds still require one.
+val tuneHubAbis = (tuneHubTargets ?: tuneHubPlatformToAbi.keys.toList())
+    .mapNotNull { tuneHubPlatformToAbi[it] }.distinct()
+val verifyTuneHubPython = tasks.register("verifyTuneHubPython") {
+    doLast {
+        val targets = tuneHubTargets
+        check(targets != null && targets.isNotEmpty() &&
+            targets.all { it in tuneHubPlatformToAbi }) {
+            "TuneHub Python supports only android-arm64 and android-x64. " +
+                "Use build_android_split_apks.sh for slim release APKs."
+        }
+        for (abi in tuneHubAbis) {
+            val prefix = tuneHubPython.resolve(abi)
+            for (relative in listOf(
+                "jniLibs/libpython3.14.so", "jniLibs/libcrypto_python.so",
+                "jniLibs/libssl_python.so", "jniLibs/libsqlite3_python.so",
+                "bridge/libtunehub_python.so", "assets/python/$abi/runtime.zip",
+                "assets/python/$abi/runtime.sha256",
+            )) {
+                check(prefix.resolve(relative).isFile) {
+                    "Missing Python runtime: $abi/$relative. Run prepare_android_python.sh " +
+                        "and build_android_python_bridge.sh from the repository root."
+                }
+            }
+        }
+    }
+}
+
+abstract class TuneHubPythonSources : Sync() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+}
+
+androidComponents.onVariants { variant ->
+    val suffix = variant.name.replaceFirstChar { it.uppercase() }
+    val native = tasks.register<TuneHubPythonSources>("generate${suffix}TuneHubPythonJni") {
+        dependsOn(verifyTuneHubPython)
+        into(outputDir)
+        for (abi in tuneHubAbis) {
+            into(abi) {
+                from(tuneHubPython.resolve("$abi/jniLibs")) { include("*.so") }
+                from(tuneHubPython.resolve("$abi/bridge")) { include("libtunehub_python.so") }
+            }
+        }
+    }
+    variant.sources.jniLibs!!.addGeneratedSourceDirectory(native, TuneHubPythonSources::outputDir)
+    val assets = tasks.register<TuneHubPythonSources>("generate${suffix}TuneHubPythonAssets") {
+        dependsOn(verifyTuneHubPython)
+        into(outputDir)
+        for (abi in tuneHubAbis) {
+            from(tuneHubPython.resolve("$abi/assets"))
+        }
+    }
+    variant.sources.assets!!.addGeneratedSourceDirectory(assets, TuneHubPythonSources::outputDir)
 }

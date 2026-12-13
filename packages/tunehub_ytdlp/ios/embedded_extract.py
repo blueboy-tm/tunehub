@@ -86,11 +86,91 @@ def _encode(info, warnings):
     return raw if len(raw) <= MAX_OUTPUT else _error('output_limit')
 
 
-def extract_json(url):
+# Fixed categories only. Inspect messages locally; never return them.
+_DIAGNOSTIC_MARKERS = (
+    ('bot_confirmation', ('not a bot', 'not a robot')),
+    ('age_restricted', ('confirm your age', 'age-restricted', 'age restricted')),
+    ('authentication_required', ('sign in', 'login required', 'login_required', 'log in')),
+    ('geo_restricted', ('not available in your country', 'not available in your region', 'geo-restricted')),
+    ('rate_limited', ('too many requests', 'rate limit')),
+    ('private_video', ('private video', 'video is private')),
+    ('members_only', ('members-only', 'members only', 'join this channel')),
+    ('video_unavailable', ('video unavailable', 'video is unavailable', 'video has been removed')),
+    ('tls_error', ('certificate verify failed', 'certificate verification', 'ssl:')),
+    ('network_timeout', ('timed out', 'read timeout', 'connection timeout')),
+    ('network_error', ('connection reset', 'connection refused', 'network is unreachable',
+                       'name resolution', 'getaddrinfo failed', 'unable to download')),
+    ('no_formats', ('no video formats', 'no formats found', 'requested format is not available')),
+    ('extractor_parse_error', ('unable to extract', 'failed to parse', 'invalid json')),
+)
+_DIAGNOSTIC_SITES = frozenset({
+    'raise_no_formats', 'raise_login_required', 'raise_geo_restricted',
+    '_real_extract', '_extract_player_responses', '_download_webpage',
+    '_download_json', '_extract_response', '_extract_player_response',
+    '_request_webpage', '_parse_json', 'extract_info',
+})
+
+
+def _failure_diagnostic(stage, exc, js_stats):
+    # Never include exception messages, URLs, headers or extracted payloads.
+    chain = []
+    seen = set()
+    pending = [exc]
+    status = None
+    expected = None
+    messages = []
+    site = None
+    while pending and len(chain) < 6:
+        current = pending.pop(0)
+        if not isinstance(current, BaseException) or id(current) in seen:
+            continue
+        seen.add(id(current))
+        chain.append(type(current).__name__)
+        flag = getattr(current, 'expected', None)
+        if type(flag) is bool:
+            expected = flag if expected is None else expected or flag
+        message = getattr(current, 'orig_msg', None)
+        if not isinstance(message, str):
+            message = getattr(current, 'msg', None)
+        if not isinstance(message, str):
+            message = str(current)
+        messages.append(message.lower())
+        tb = current.__traceback__
+        while tb is not None:
+            code = tb.tb_frame.f_code
+            if '/yt_dlp/' in code.co_filename.replace('\\', '/') and code.co_name in _DIAGNOSTIC_SITES:
+                site = code.co_name
+            tb = tb.tb_next
+        for key in ('status', 'code', 'status_code'):
+            value = getattr(current, key, None)
+            if type(value) is int and 100 <= value <= 599:
+                status = value
+                break
+        for key in ('cause', '__cause__', 'reason', '__context__'):
+            pending.append(getattr(current, key, None))
+    category = 'other'
+    if stage == 'encode' and isinstance(exc, ValueError) and 'Out of range float values' in str(exc):
+        category = 'nonfinite_json'
+    elif status == 429:
+        category = 'rate_limited'
+    else:
+        for candidate, markers in _DIAGNOSTIC_MARKERS:
+            if any(marker in message for marker in markers for message in messages):
+                category = candidate
+                break
+        if category == 'other' and status is not None:
+            category = 'http_error'
+    return {'stage': stage, 'exception_types': chain, 'http_status': status,
+            'category': category, 'expected': expected, 'extractor_site': site, **js_stats}
+
+
+def extract_json(url, diagnostics=False):
     provider = _source(url)
     if provider is None:
         return _error('unsupported_source')
     logger = _Logger()
+    stage = 'import'
+    js_stats = {'js_calls': 0, 'js_errors': 0, 'js_exception': None}
     try:
         import _tunehub_quickjs as native
         import yt_dlp
@@ -108,24 +188,30 @@ def extract_json(url):
                 return JsRuntimeInfo('quickjs-ng', '<embedded>', native.version(), (0, 18, 0))
 
         def run_js(_provider, source):
+            js_stats['js_calls'] += 1
             try:
                 result = evaluate_output(native, source)
                 output = json.loads(result)
                 if output.get('type') == 'error' or any(
                         r.get('type') == 'error' for r in output.get('responses', [])):
                     logger.warnings.add('javascript_runtime_warning')
+                    js_stats['js_errors'] += 1
                 return result
             except Exception as exc:
+                js_stats['js_errors'] += 1
+                js_stats['js_exception'] = type(exc).__name__
                 logger.warnings.add('javascript_runtime_warning')
                 raise JsChallengeProviderError(f'Embedded QuickJS: {type(exc).__name__}') from None
 
         # Preserve upstream EJS checks. Both private hooks are restored even on error.
         # Native worker serializes all use of these globals.
+        stage = 'runtime_hooks'
         previous_runtime = supported_js_runtimes.value['quickjs']
         previous_runner = QuickJSJCP._run_js_runtime
         try:
             supported_js_runtimes.value['quickjs'] = EmbeddedQuickJS
             QuickJSJCP._run_js_runtime = run_js
+            stage = 'ydl_init'
             with yt_dlp.YoutubeDL({
                 'logger': logger, 'quiet': True, 'skip_download': True, 'simulate': True,
                 'noplaylist': True, 'playlistend': 1, 'cachedir': False,
@@ -134,17 +220,30 @@ def extract_json(url):
                 'remote_components': [], 'plugin_dirs': [],
                 'ffmpeg_location': os.path.join(sys.prefix, 'tunehub-no-ffmpeg'),
             }) as ydl:
+                stage = 'extract'
                 info = ydl.extract_info(url, download=False)
+                stage = 'ydl_close'
         finally:
             QuickJSJCP._run_js_runtime = previous_runner
             supported_js_runtimes.value['quickjs'] = previous_runtime
+        stage = 'validate'
         if not isinstance(info, dict):
+            if diagnostics:
+                return json.dumps({'ok': False, 'error': 'engine_failed',
+                                   'diagnostic': {'stage': stage, 'category': 'invalid_info', **js_stats}})
             return _error('engine_failed')
         if info.get('entries') is not None or info.get('_type') in ('playlist', 'multi_video'):
             return _error('playlist_not_supported')
         if not isinstance(info.get('formats'), list) or not info['formats']:
             return _error('no_formats')
         # Raw ephemeral format payload goes directly to Dart, never a log/file.
+        stage = 'encode'
         return _encode(info, logger.warnings)
-    except Exception:
+    except Exception as exc:
+        if diagnostics:
+            try:
+                return json.dumps({'ok': False, 'error': 'engine_failed',
+                                   'diagnostic': _failure_diagnostic(stage, exc, js_stats)})
+            except Exception:
+                pass
         return _error('engine_failed')
