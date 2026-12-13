@@ -159,6 +159,70 @@ void main() {
   tearDown(() => root.delete(recursive: true));
 
   test(
+    'prunes owned obsolete versions while retaining recovery and execution pins',
+    () async {
+      final engine = store();
+      await install(engine, first, await envelope(first, 1));
+      final firstTree = Directory(
+        (await engine.inspect()).runtime.directory,
+      ).parent;
+      final firstId = firstTree.uri.pathSegments
+          .where((p) => p.isNotEmpty)
+          .last;
+      final marker = File('${managed.path}/.in-use-$firstId');
+      await engine.use((_) async {
+        expect(await marker.exists(), isTrue);
+        await expectLater(
+          install(store(), second, await envelope(second, 2)),
+          _failure('runtime_busy'),
+        );
+      });
+      expect(await marker.exists(), isFalse);
+      // Simulate the pin left by a process that exited while a child was alive.
+      await marker.create();
+      await install(engine, second, await envelope(second, 2));
+      final secondTree = Directory(
+        (await engine.inspect()).runtime.directory,
+      ).parent;
+      final preCleanupTree = await Directory(
+        '${managed.path}/signed-${second.runtime.manifestDigest}-earlier-build',
+      ).create();
+
+      final third = await _fixture(root, 'third', '2026.04.01');
+      await install(engine, third, await envelope(third, 3));
+      final thirdTree = Directory(
+        (await engine.inspect()).runtime.directory,
+      ).parent;
+      final fourth = await _fixture(root, 'fourth', '2026.05.01');
+      await install(engine, fourth, await envelope(fourth, 4));
+      final fourthTree = Directory(
+        (await engine.inspect()).runtime.directory,
+      ).parent;
+      expect(
+        await secondTree.exists(),
+        isTrue,
+        reason: 'Referenced by the recovery journal',
+      );
+      final fifth = await _fixture(root, 'fifth', '2026.06.01');
+      await install(engine, fifth, await envelope(fifth, 5));
+      expect(await secondTree.exists(), isFalse);
+      expect(await firstTree.exists(), isTrue);
+      expect(await preCleanupTree.exists(), isTrue);
+      expect(await thirdTree.exists(), isTrue);
+      expect(await fourthTree.exists(), isTrue);
+      await engine.rollback();
+      expect(
+        (await engine.inspect()).runtime.ytDlpVersion,
+        fourth.runtime.ytDlpVersion,
+      );
+      await expectLater(
+        install(engine, fifth, await envelope(fifth, 5)),
+        _failure('runtime_release_obsolete'),
+      );
+    },
+  );
+
+  test(
     'installs a signed successor, reopens, runs under a lease and rolls back',
     () async {
       final engine = store();

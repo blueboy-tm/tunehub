@@ -117,6 +117,7 @@ enum DesktopEngineStep {
   verifying,
   installing,
   deferred,
+  retrying,
   installed,
   failed,
 }
@@ -141,11 +142,23 @@ final engineUpdatesProvider =
       EngineUpdatesController.new,
     );
 
+final desktopUpdateRetryDelaysProvider = Provider<List<Duration>>(
+  (ref) => const [
+    Duration(seconds: 5),
+    Duration(seconds: 30),
+    Duration(minutes: 2),
+  ],
+);
+
 class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
   Timer? _timer;
   bool _checking = false;
   bool _androidWorking = false;
-  bool _desktopWorking = false;
+  Future<void>? _desktopTask;
+  Future<void>? _desktopCancellation;
+  Completer<void>? _desktopInterrupt;
+  bool _desktopAutomatic = false;
+  bool _rollingBack = false;
   Timer? _androidPoll;
   late SettingsStorage _storage;
 
@@ -155,9 +168,12 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
     ref.onDispose(() {
       _timer?.cancel();
       _androidPoll?.cancel();
+      _interruptDesktop();
     });
     final android = ref.watch(androidEngineUpdatesProvider);
-    final preferences = await _storage.readEngineUpdates();
+    final preferences = await _storage.readEngineUpdates(
+      automaticByDefault: ref.read(desktopRuntimeDownloaderProvider) != null,
+    );
     final snapshot = await android?.status();
     if (ref.mounted && preferences.automatic) _schedule(Duration.zero);
     if (ref.mounted && snapshot?.state == 'trial_activation') _pollAndroid();
@@ -172,7 +188,16 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
 
   void _schedule(Duration delay) {
     _timer?.cancel();
-    _timer = Timer(delay, () => unawaited(_check(manual: false)));
+    _timer = Timer(
+      delay,
+      () => unawaited(
+        Future.wait<void>([
+          _check(manual: false),
+          if (state.value?.preferences.automatic == true)
+            _automaticDesktopUpdate(),
+        ]),
+      ),
+    );
   }
 
   Future<void> setPreferences(EngineUpdatePreferences preferences) async {
@@ -189,7 +214,11 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
       desktop: latest.desktop,
     ));
     _timer?.cancel();
-    if (preferences.automatic) _schedule(Duration.zero);
+    if (preferences.automatic) {
+      _schedule(Duration.zero);
+    } else if (_desktopAutomatic) {
+      await cancelDesktopUpdate();
+    }
   }
 
   Future<void> checkNow() async {
@@ -215,111 +244,217 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
     ));
   }
 
-  Future<void> _checkDesktop() async {
+  Future<void> _withDesktopWorker(
+    Future<void> Function(DesktopRuntimeDownloader, Completer<void>) run, {
+    bool automatic = false,
+  }) async {
     final load = ref.read(desktopRuntimeDownloaderProvider);
     if (load == null ||
-        _desktopWorking ||
-        state.value == null ||
-        state.value?.desktop?.step == DesktopEngineStep.deferred) {
+        _desktopTask != null ||
+        _desktopCancellation != null ||
+        _rollingBack ||
+        state.value == null) {
       return;
     }
-    _desktopWorking = true;
-    _updateDesktop(DesktopEngineStep.checking);
+    final interrupt = Completer<void>();
+    _desktopInterrupt = interrupt;
+    _desktopAutomatic = automatic;
+    final task = () async {
+      try {
+        final downloader = await load();
+        if (!interrupt.isCompleted) await run(downloader, interrupt);
+      } on RuntimeException catch (failure) {
+        if (!interrupt.isCompleted) {
+          _updateDesktop(DesktopEngineStep.failed, error: failure.code);
+        }
+      } on Exception {
+        if (!interrupt.isCompleted) {
+          _updateDesktop(
+            DesktopEngineStep.failed,
+            error: 'runtime_download_failed',
+          );
+        }
+      }
+    }();
+    _desktopTask = task;
     try {
-      final offer = await (await load()).check();
-      _updateDesktop(
-        offer == null ? DesktopEngineStep.current : DesktopEngineStep.available,
-        offer: offer,
-      );
-    } on RuntimeException catch (failure) {
-      _updateDesktop(DesktopEngineStep.failed, error: failure.code);
-    } on Exception {
-      _updateDesktop(
-        DesktopEngineStep.failed,
-        error: 'runtime_download_failed',
-      );
+      await task;
     } finally {
-      _desktopWorking = false;
+      _desktopTask = null;
+      _desktopInterrupt = null;
+      _desktopAutomatic = false;
     }
   }
 
+  Future<void> _checkDesktop() async {
+    if (state.value?.desktop?.step == DesktopEngineStep.deferred) return;
+    await _withDesktopWorker((downloader, interrupt) async {
+      await _readDesktopOffer(downloader, interrupt);
+    });
+  }
+
+  Future<SignedDesktopRuntimeApproval?> _readDesktopOffer(
+    DesktopRuntimeDownloader downloader,
+    Completer<void> interrupt,
+  ) async {
+    _updateDesktop(DesktopEngineStep.checking);
+    final offer = await downloader.check();
+    if (interrupt.isCompleted) return null;
+    _updateDesktop(
+      offer == null ? DesktopEngineStep.current : DesktopEngineStep.available,
+      offer: offer,
+    );
+    return offer;
+  }
+
   Future<void> installDesktopUpdate() async {
-    final load = ref.read(desktopRuntimeDownloaderProvider);
     final status = state.value?.desktop;
     final offer = status?.offer;
-    if (load == null ||
-        _desktopWorking ||
-        offer == null ||
+    if (offer == null ||
         (status?.step != DesktopEngineStep.available &&
             status?.step != DesktopEngineStep.deferred)) {
       return;
     }
-    _desktopWorking = true;
-    final deferred = status!.step == DesktopEngineStep.deferred;
-    _updateDesktop(
-      deferred ? DesktopEngineStep.installing : DesktopEngineStep.downloading,
-      offer: offer,
-      bytes: deferred ? status.bytes : 0,
+    await _withDesktopWorker((downloader, interrupt) async {
+      try {
+        if (status!.step == DesktopEngineStep.available) {
+          _updateDesktop(DesktopEngineStep.downloading, offer: offer);
+        }
+        await _installDesktop(downloader, offer);
+      } on RuntimeException catch (failure) {
+        if (failure.code != 'runtime_busy') rethrow;
+        if (!interrupt.isCompleted) {
+          _updateDesktop(
+            DesktopEngineStep.available,
+            offer: offer,
+            error: failure.code,
+          );
+        }
+      }
+    });
+  }
+
+  Future<bool> _installDesktop(
+    DesktopRuntimeDownloader downloader,
+    SignedDesktopRuntimeApproval offer,
+  ) async {
+    final installed = await downloader.install(
+      offer,
+      progress: (progress) {
+        final step = switch (progress.phase) {
+          DesktopDownloadPhase.downloading => DesktopEngineStep.downloading,
+          DesktopDownloadPhase.verifying => DesktopEngineStep.verifying,
+          DesktopDownloadPhase.installing => DesktopEngineStep.installing,
+          DesktopDownloadPhase.deferred => DesktopEngineStep.deferred,
+        };
+        if (!ref.mounted) return;
+        final previous = state.value?.desktop;
+        if (step == DesktopEngineStep.downloading &&
+            previous?.step == step &&
+            progress.bytes - previous!.bytes < 256 * 1024) {
+          return;
+        }
+        _updateDesktop(step, offer: offer, bytes: progress.bytes);
+      },
     );
-    try {
-      final downloader = await load();
-      if (!ref.mounted) return;
-      final installed = await downloader.install(
-        offer,
-        progress: (progress) {
-          final step = switch (progress.phase) {
-            DesktopDownloadPhase.downloading => DesktopEngineStep.downloading,
-            DesktopDownloadPhase.verifying => DesktopEngineStep.verifying,
-            DesktopDownloadPhase.installing => DesktopEngineStep.installing,
-            DesktopDownloadPhase.deferred => DesktopEngineStep.deferred,
-          };
-          if (!ref.mounted) return;
-          final previous = state.value?.desktop;
-          if (step == DesktopEngineStep.downloading &&
-              previous?.step == step &&
-              progress.bytes - previous!.bytes < 256 * 1024) {
+    if (installed && ref.mounted) {
+      ref.invalidate(engineInventoryProvider);
+      _updateDesktop(DesktopEngineStep.installed, offer: offer);
+    }
+    return installed;
+  }
+
+  Future<void> _automaticDesktopUpdate() =>
+      _withDesktopWorker((downloader, interrupt) async {
+        if (state.value?.preferences.automatic != true) return;
+        final delays = ref.read(desktopUpdateRetryDelaysProvider);
+        final status = state.value?.desktop;
+        var offer = status?.step == DesktopEngineStep.deferred
+            ? status?.offer
+            : null;
+        for (var attempt = 0; !interrupt.isCompleted; attempt++) {
+          String failureCode;
+          try {
+            offer ??= await _readDesktopOffer(downloader, interrupt);
+            if (offer == null || interrupt.isCompleted) return;
+            if (await _installDesktop(downloader, offer)) return;
+            failureCode = 'runtime_busy';
+          } on RuntimeException catch (failure) {
+            if (interrupt.isCompleted) return;
+            failureCode = failure.code;
+            if (!const {
+              'runtime_busy',
+              'runtime_download_busy',
+              'runtime_download_failed',
+              'runtime_download_timeout',
+            }.contains(failureCode)) {
+              rethrow;
+            }
+          }
+          if (interrupt.isCompleted) return;
+          if (attempt >= delays.length) {
+            await downloader.cancel();
+            if (!interrupt.isCompleted) {
+              _updateDesktop(DesktopEngineStep.failed, error: failureCode);
+            }
             return;
           }
-          _updateDesktop(step, offer: offer, bytes: progress.bytes);
-        },
-      );
-      if (installed && ref.mounted) {
-        ref.invalidate(engineInventoryProvider);
-        _updateDesktop(DesktopEngineStep.installed, offer: offer);
-      }
-    } on RuntimeException catch (failure) {
-      if (failure.code == 'runtime_download_cancelled' ||
-          failure.code == 'runtime_busy') {
-        _updateDesktop(
-          DesktopEngineStep.available,
-          offer: offer,
-          error: failure.code,
-        );
-      } else {
-        _updateDesktop(DesktopEngineStep.failed, error: failure.code);
-      }
-    } on Exception {
-      _updateDesktop(
-        DesktopEngineStep.failed,
-        error: 'runtime_download_failed',
-      );
+          _updateDesktop(
+            DesktopEngineStep.retrying,
+            offer: offer,
+            error: failureCode,
+          );
+          final ready = Completer<void>();
+          final timer = Timer(delays[attempt], ready.complete);
+          try {
+            await Future.any([ready.future, interrupt.future]);
+          } finally {
+            timer.cancel();
+          }
+        }
+      }, automatic: true);
+
+  void _interruptDesktop() {
+    final interrupt = _desktopInterrupt;
+    if (interrupt != null && !interrupt.isCompleted) interrupt.complete();
+  }
+
+  Future<void> _stopDesktopWorker() async {
+    if (_desktopCancellation case final pending?) return pending;
+    final load = ref.read(desktopRuntimeDownloaderProvider);
+    if (load == null) return;
+    final task = _desktopTask;
+    _interruptDesktop();
+    final cancellation = () async {
+      final downloader = await load();
+      await downloader.cancel();
+      await task;
+      // A commit already underway may have deferred at its lease check.
+      await downloader.cancel();
+    }();
+    _desktopCancellation = cancellation;
+    try {
+      await cancellation;
     } finally {
-      _desktopWorking = false;
+      _desktopCancellation = null;
     }
   }
 
   Future<void> cancelDesktopUpdate() async {
-    final load = ref.read(desktopRuntimeDownloaderProvider);
     final status = state.value?.desktop;
-    if (load == null || status == null) return;
-    await (await load()).cancel();
-    if (status.step == DesktopEngineStep.deferred) {
-      _updateDesktop(
-        DesktopEngineStep.available,
-        offer: status.offer,
-        error: 'runtime_download_cancelled',
-      );
+    if (status == null && _desktopTask == null) return;
+    await _stopDesktopWorker();
+    if (status == null ||
+        !ref.mounted ||
+        _rollingBack ||
+        state.value?.desktop?.step == DesktopEngineStep.installed) {
+      return;
     }
+    _updateDesktop(
+      status.offer == null ? null : DesktopEngineStep.available,
+      offer: status.offer,
+      error: 'runtime_download_cancelled',
+    );
   }
 
   Future<void> _check({required bool manual}) async {
@@ -434,11 +569,27 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
   }
 
   Future<void> rollback() async {
-    await ref.read(engineUpdateServiceProvider).rollback();
-    if (ref.mounted) {
+    if (_rollingBack) return;
+    _rollingBack = true;
+    try {
+      if (_desktopTask != null ||
+          state.value?.desktop?.step == DesktopEngineStep.deferred) {
+        await _stopDesktopWorker();
+        _updateDesktop(null);
+      }
+      if (!ref.mounted) return;
+      await ref.read(engineUpdateServiceProvider).rollback();
+      if (!ref.mounted) return;
       ref.invalidate(engineInventoryProvider);
       if (state.value?.desktop?.step == DesktopEngineStep.installed) {
         _updateDesktop(null);
+      }
+    } finally {
+      _rollingBack = false;
+      if (ref.mounted &&
+          ref.read(desktopRuntimeDownloaderProvider) != null &&
+          state.value?.preferences.automatic == true) {
+        _schedule(state.value!.preferences.interval);
       }
     }
   }

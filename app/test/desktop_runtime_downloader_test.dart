@@ -12,6 +12,7 @@ import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_service.dart';
 import 'package:tunehub_app/features/media_extraction/data/desktop_ytdlp_backend.dart';
+import 'package:tunehub_app/features/settings/data/settings_storage.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
@@ -282,6 +283,9 @@ subjectAltName = DNS:localhost,IP:127.0.0.1
           await response.close();
         } on Exception {
           // Cancellation intentionally closes the receiving socket.
+        } on StateError catch (failure) {
+          if (failure.message != 'Cannot add event after closing') rethrow;
+          // A cancelled client can close the server sink before teardown.
         }
       });
 
@@ -327,6 +331,62 @@ subjectAltName = DNS:localhost,IP:127.0.0.1
     Future<String> active() async => (await backend.runtimeInfo()).ytDlpVersion;
     Future<bool> install() async =>
         downloader.install((await downloader.check())!, progress: (_) {});
+
+    Future<ProviderContainer> settings({
+      bool? automatic,
+      List<Duration> retries = const [
+        Duration(milliseconds: 150),
+        Duration(milliseconds: 250),
+      ],
+    }) async {
+      final repository = LocalRepository(MemoryIdentityCacheStore());
+      if (automatic != null) {
+        await SettingsStorage(repository).writeEngineUpdates((
+          automatic: automatic,
+          interval: const Duration(hours: 12),
+        ));
+      }
+      final discovery = Discovery(repository, MemoryIdentityCacheStore(), []);
+      addTearDown(discovery.dispose);
+      final scope = ProviderContainer(
+        overrides: [
+          discoveryProvider.overrideWithValue(discovery),
+          desktopRuntimeDownloaderProvider.overrideWithValue(
+            () async => downloader,
+          ),
+          desktopUpdateRetryDelaysProvider.overrideWithValue(retries),
+          engineUpdateServiceProvider.overrideWithValue(
+            EngineUpdateService(
+              catalog: () async => store.catalog,
+              target: target,
+              readLatest: () async => '2026.04.01',
+              desktop: () async => store,
+            ),
+          ),
+        ],
+      );
+      addTearDown(scope.dispose);
+      await scope.read(engineUpdatesProvider.future);
+      return scope;
+    }
+
+    Future<DesktopEngineStatus> waitFor(
+      ProviderContainer scope,
+      DesktopEngineStep step,
+    ) async {
+      final found = Completer<DesktopEngineStatus>();
+      final subscription = scope.listen(engineUpdatesProvider, (_, next) {
+        final desktop = next.value?.desktop;
+        if (desktop?.step == step && !found.isCompleted) {
+          found.complete(desktop!);
+        }
+      }, fireImmediately: true);
+      try {
+        return await found.future.timeout(const Duration(seconds: 10));
+      } finally {
+        subscription.close();
+      }
+    }
 
     test(
       'downloads a verified offer, executes via the native desktop backend, and rolls back',
@@ -425,30 +485,11 @@ subjectAltName = DNS:localhost,IP:127.0.0.1
     test(
       'Settings controller checks approval separately and activates on manual install',
       () async {
-        final discovery = Discovery(
-          LocalRepository(MemoryIdentityCacheStore()),
-          MemoryIdentityCacheStore(),
-          [],
-        );
-        addTearDown(discovery.dispose);
-        final scope = ProviderContainer(
-          overrides: [
-            discoveryProvider.overrideWithValue(discovery),
-            desktopRuntimeDownloaderProvider.overrideWithValue(
-              () async => downloader,
-            ),
-            engineUpdateServiceProvider.overrideWithValue(
-              EngineUpdateService(
-                catalog: () async => store.catalog,
-                target: target,
-                readLatest: () async => '2026.04.01',
-                desktop: () async => store,
-              ),
-            ),
-          ],
-        );
-        addTearDown(scope.dispose);
-        await scope.read(engineUpdatesProvider.future);
+        final scope = await settings(automatic: false);
+        expect(scope.read(engineUpdatesProvider).requireValue.preferences, (
+          automatic: false,
+          interval: const Duration(hours: 12),
+        ));
         final controller = scope.read(engineUpdatesProvider.notifier);
         await controller.checkNow();
         final checked = scope.read(engineUpdatesProvider).requireValue;
@@ -478,6 +519,167 @@ subjectAltName = DNS:localhost,IP:127.0.0.1
         );
         await controller.rollback();
         expect(scope.read(engineUpdatesProvider).requireValue.desktop, isNull);
+      },
+    );
+
+    test(
+      'automatically retries a transient fetch, then activates after extraction releases the lease',
+      () async {
+        final release = Completer<void>();
+        Future<void>? extraction;
+        sendPayload = (response) async {
+          if (requests == 1) {
+            response.statusCode = HttpStatus.serviceUnavailable;
+            return;
+          }
+          final entered = Completer<void>();
+          extraction = store.use((selection) async {
+            expect(selection.runtime.ytDlpVersion, '2026.01.01');
+            entered.complete();
+            await release.future;
+          });
+          await entered.future;
+          response.add(payload);
+        };
+        try {
+          final scope = await settings();
+          expect(
+            scope
+                .read(engineUpdatesProvider)
+                .requireValue
+                .preferences
+                .automatic,
+            isTrue,
+          );
+          // Observe the deferred retry after the transient request has already
+          // retried, without ever invoking a manual update action.
+          final waiting = Completer<void>();
+          final subscription = scope.listen(engineUpdatesProvider, (_, next) {
+            if (next.value?.desktop?.step == DesktopEngineStep.retrying &&
+                next.value?.desktop?.error == 'runtime_busy' &&
+                !waiting.isCompleted) {
+              waiting.complete();
+            }
+          }, fireImmediately: true);
+          try {
+            await waiting.future.timeout(const Duration(seconds: 10));
+          } finally {
+            subscription.close();
+          }
+          release.complete();
+          await extraction;
+          await waitFor(scope, DesktopEngineStep.installed);
+          final result = await backend.extract(
+            Uri.parse('https://example.invalid/offline'),
+          );
+          expect(result.json['id'], '2026.02.01');
+          expect(requests, 2);
+          await scope.read(engineUpdatesProvider.notifier).rollback();
+          expect(await active(), '2026.01.01');
+          expect(await downloader.check(), isNull);
+        } finally {
+          if (!release.isCompleted) release.complete();
+          await extraction;
+        }
+      },
+    );
+
+    test(
+      'bounds transient retries and leaves the active runtime selected',
+      () async {
+        sendPayload = (response) async {
+          response.statusCode = HttpStatus.serviceUnavailable;
+        };
+        final scope = await settings(
+          automatic: true,
+          retries: const [Duration.zero, Duration.zero],
+        );
+        expect(
+          scope.read(engineUpdatesProvider).requireValue.preferences.interval,
+          const Duration(hours: 12),
+        );
+        final failed = await waitFor(scope, DesktopEngineStep.failed);
+        expect(failed.error, 'runtime_download_failed');
+        expect(requests, 3);
+        expect(await active(), '2026.01.01');
+      },
+    );
+
+    test('turning off automatic updates cancels the scheduled retry', () async {
+      sendPayload = (response) async {
+        response.statusCode = HttpStatus.serviceUnavailable;
+      };
+      final scope = await settings(
+        retries: const [Duration(milliseconds: 250)],
+      );
+      await waitFor(scope, DesktopEngineStep.retrying);
+      await scope.read(engineUpdatesProvider.notifier).setPreferences((
+        automatic: false,
+        interval: const Duration(hours: 24),
+      ));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(requests, 1);
+      expect(await active(), '2026.01.01');
+    });
+
+    test(
+      'integrity failures end the automatic cycle without a retry',
+      () async {
+        payload = List.of(payload)..[512] ^= 1;
+        final scope = await settings(
+          retries: const [Duration.zero, Duration.zero],
+        );
+        expect(
+          (await waitFor(scope, DesktopEngineStep.failed)).error,
+          'runtime_archive_untrusted',
+        );
+        expect(requests, 1);
+        expect(await active(), '2026.01.01');
+      },
+    );
+
+    test('a release server rate limit waits for the normal schedule', () async {
+      sendPayload = (response) async {
+        response.statusCode = HttpStatus.tooManyRequests;
+        response.headers.set('Retry-After', '60');
+      };
+      final scope = await settings(
+        retries: const [Duration.zero, Duration.zero],
+      );
+      expect(
+        (await waitFor(scope, DesktopEngineStep.failed)).error,
+        'runtime_download_response',
+      );
+      expect(requests, 1);
+    });
+
+    test(
+      'manual rollback cancels an automatic transfer before it can activate',
+      () async {
+        expect(await install(), isTrue);
+        successor = await _RuntimeFixture.make(target, '2026.03.01');
+        await sign(seq: 2);
+        final downloading = Completer<void>();
+        final finish = Completer<void>();
+        sendPayload = (response) async {
+          response.add(payload.take(512).toList());
+          await response.flush();
+          downloading.complete();
+          await finish.future;
+        };
+        try {
+          final scope = await settings();
+          await downloading.future.timeout(const Duration(seconds: 10));
+          await scope.read(engineUpdatesProvider.notifier).rollback();
+          expect(await active(), '2026.01.01');
+          expect(
+            scope.read(engineUpdatesProvider).requireValue.desktop,
+            isNull,
+          );
+          expect(requests, 2);
+        } finally {
+          finish.complete();
+        }
       },
     );
 

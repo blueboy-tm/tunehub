@@ -20,11 +20,15 @@ class SettingsStorage {
 
   static int _boundUpdateHours(int hours) => hours.clamp(6, 168);
 
-  Future<EngineUpdatePreferences> readEngineUpdates() async {
+  Future<EngineUpdatePreferences> readEngineUpdates({
+    bool automaticByDefault = false,
+  }) async {
     final saved = await repository.read(Collection.settings, 'engine_updates');
     final hours = saved?['interval_hours'];
     return (
-      automatic: saved?['automatic'] == true,
+      automatic: saved == null
+          ? automaticByDefault
+          : saved['automatic'] == true,
       interval: Duration(hours: _boundUpdateHours(hours is int ? hours : 24)),
     );
   }
@@ -48,8 +52,10 @@ class SettingsStorage {
     );
   }
 
-  Future<void> writePreferences(ProviderSelection providers, {
-    required String themeName, required bool persian,
+  Future<void> writePreferences(
+    ProviderSelection providers, {
+    required String themeName,
+    required bool persian,
   }) => repository.write(Collection.settings, 'providers', {
     ...providers.toJson(),
     'theme': themeName,
@@ -66,13 +72,15 @@ class SettingsStorage {
     return boundArtwork(saved?['memory_mib'] as int? ?? 64);
   }
 
-  Future<void> writeSearchLimit(int entries) =>
-      repository.write(Collection.settings, 'search_cache', {
-        'entries': boundSearch(entries),
-      });
+  Future<void> writeSearchLimit(int entries) => repository.write(
+    Collection.settings,
+    'search_cache',
+    {'entries': boundSearch(entries)},
+  );
 
-  Future<void> writeArtworkLimit(int mib) =>
-      repository.write(Collection.settings, 'artwork', {
-        'memory_mib': boundArtwork(mib),
-      });
+  Future<void> writeArtworkLimit(int mib) => repository.write(
+    Collection.settings,
+    'artwork',
+    {'memory_mib': boundArtwork(mib)},
+  );
 }

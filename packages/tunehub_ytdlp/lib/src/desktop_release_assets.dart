@@ -31,12 +31,17 @@ class DesktopReleaseAssets {
   final Duration idleTimeout;
   final Duration transferTimeout;
 
-  Future<List<int>?> metadata(String asset, int limit) async {
+  Future<List<int>?> metadata(
+    String asset,
+    int limit, {
+    void Function(void Function()?)? onAbort,
+  }) async {
     final bytes = <int>[];
     final found = await read(
       asset,
       limit: limit,
       allowMissing: true,
+      onAbort: onAbort,
       consume: (chunk) async => bytes.addAll(chunk),
     );
     return found ? bytes : null;
@@ -101,7 +106,13 @@ class DesktopReleaseAssets {
             (response.headers.value(HttpHeaders.contentEncodingHeader) ??
                     'identity') !=
                 'identity') {
-          throw const RuntimeException('runtime_download_failed');
+          final status = response.statusCode;
+          final retryable =
+              (status == 408 || status >= 500 && status <= 599) &&
+              response.headers['retry-after'] == null;
+          throw RuntimeException(
+            retryable ? 'runtime_download_failed' : 'runtime_download_response',
+          );
         }
         final declared = response.contentLength;
         if (declared > limit ||
@@ -125,6 +136,8 @@ class DesktopReleaseAssets {
       rethrow;
     } on TimeoutException {
       throw const RuntimeException('runtime_download_timeout');
+    } on TlsException {
+      throw const RuntimeException('runtime_download_tls');
     } on FileSystemException {
       throw const RuntimeException('runtime_download_io');
     } on Exception {

@@ -118,15 +118,7 @@ timeout, cancellation, redirected origins, invalid archive entries, runtime
 file mismatch, abandoned stages and a retry after extraction releases its
 lease. Failed updates leave the selected runtime in place.
 
-## Remaining for Phase 2.7.4C
+## Automatic updates
 
-Integrate the existing opt-in schedule with signed offer checks and automatic
-download and installation. Respect the download worker and extraction lease,
-including retry scheduling for busy, transient and interrupted operations.
-Continue to separate informational upstream releases from approved TuneHub
-offers. Decide whether an automatic session should persist a verified pending
-download across app restarts, then validate its cleanup and re-verification
-rules. Production key provisioning, signing and published release assets
-remain separate. Exercise the signed and notarized production path on macOS,
-and verify Windows, Linux and Intel macOS natively before cross-platform
-rollout.
+[Phase 2.7.4C](DESKTOP-AUTOMATIC-UPDATES.md) uses this downloader for scheduled
+signed updates and keeps the manual Settings flow.

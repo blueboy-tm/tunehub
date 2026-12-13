@@ -21,6 +21,7 @@ class EngineSettings extends ConsumerWidget {
     final modular = android?.enabled == true;
     final check = state?.check;
     final desktop = state?.desktop;
+    final signedDesktop = ref.watch(desktopRuntimeDownloaderProvider) != null;
     final localizations = MaterialLocalizations.of(context);
     final checkedAt = check?.checkedAt.toLocal();
     final details = <String>[
@@ -155,14 +156,30 @@ class EngineSettings extends ConsumerWidget {
         if (state != null)
           SwitchListTile(
             title: Text(
-              tr(context, 'Check automatically', 'بررسی خودکار به‌روزرسانی'),
+              signedDesktop
+                  ? tr(
+                      context,
+                      'Update the engine automatically',
+                      'به‌روزرسانی خودکار موتور',
+                    )
+                  : tr(
+                      context,
+                      'Check automatically',
+                      'بررسی خودکار به‌روزرسانی',
+                    ),
             ),
             subtitle: Text(
-              tr(
-                context,
-                'Checks use GitHub while TuneHub is open',
-                'بررسی هنگام باز بودن برنامه از طریق گیت‌هاب انجام می‌شود',
-              ),
+              signedDesktop
+                  ? tr(
+                      context,
+                      'Approved updates install while TuneHub is open',
+                      'به‌روزرسانی‌های تأییدشده هنگام باز بودن تیون‌هاب نصب می‌شوند',
+                    )
+                  : tr(
+                      context,
+                      'Checks use GitHub while TuneHub is open',
+                      'بررسی هنگام باز بودن برنامه از طریق گیت‌هاب انجام می‌شود',
+                    ),
             ),
             value: state.preferences.automatic,
             onChanged: (enabled) => _save(context, controller, (
@@ -322,6 +339,11 @@ class _DesktopUpdateDetails extends StatelessWidget {
         'Download verified. Finish extraction to install.',
         'دریافت تأیید شد. برای نصب، استخراج را به پایان برسانید.',
       ),
+      DesktopEngineStep.retrying => tr(
+        context,
+        'Waiting to retry the engine update',
+        'در انتظار تلاش دوباره برای به‌روزرسانی موتور',
+      ),
       DesktopEngineStep.installed => tr(
         context,
         'Approved engine installed and active',
@@ -374,7 +396,8 @@ class _DesktopUpdateDetails extends StatelessWidget {
                 ),
               if (step == DesktopEngineStep.downloading && size != null)
                 LinearProgressIndicator(value: status.bytes / size),
-              if (error != null) Text(error),
+              if (error != null && step != DesktopEngineStep.retrying)
+                Text(error),
             ],
           ),
         ),
@@ -396,12 +419,14 @@ class _DesktopUpdateDetails extends StatelessWidget {
             ),
             onTap: controller.installDesktopUpdate,
           ),
-        if (step == DesktopEngineStep.downloading ||
+        if (step == DesktopEngineStep.checking ||
+            step == DesktopEngineStep.retrying ||
+            step == DesktopEngineStep.downloading ||
             step == DesktopEngineStep.verifying ||
             step == DesktopEngineStep.deferred)
           ListTile(
             title: Text(
-              tr(context, 'Cancel engine download', 'لغو دریافت موتور'),
+              tr(context, 'Cancel engine update', 'لغو به‌روزرسانی موتور'),
             ),
             onTap: controller.cancelDesktopUpdate,
           ),

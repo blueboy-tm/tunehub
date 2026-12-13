@@ -7,7 +7,7 @@ manifest and reports the selected runtime and its verification status. The deskt
 yt-dlp executable includes its own Python; TuneHub tracks the separate CPython
 version only on mobile. A mobile inventory reports the versions packaged in the app.
 
-Manual checks and opt-in automatic checks query the
+Manual and automatic informational checks query the
 [official yt-dlp stable release endpoint](https://docs.github.com/en/rest/releases/releases#get-the-latest-release).
 Automatic checks run while TuneHub is open, every 24 hours by default, with a
 configurable 6-hour to 7-day interval. Checks share one pending request and retain
@@ -28,7 +28,8 @@ and [Apple App Review guidelines](https://developer.apple.com/app-store/review/g
 
 The steps below describe app-approved folder imports. The store also accepts
 [independently signed desktop approvals](DESKTOP-SIGNED-RUNTIME.md). Settings
-offers [manual signed downloads](DESKTOP-RUNTIME-DOWNLOADER.md) on desktop builds
+offers [manual signed downloads](DESKTOP-RUNTIME-DOWNLOADER.md) and
+[automatic signed updates](DESKTOP-AUTOMATIC-UPDATES.md) on desktop builds
 configured with a TuneHub release public key.
 
 1. Review official release provenance and hashes from the pinned upstream
@@ -61,11 +62,12 @@ used to verify independent approvals.
 The mechanism assumes an intact app and its OS-protected data area.
 
 Interrupted imports leave the prior journal intact and incomplete staging trees
-are ignored and removed on the next installation or rollback. Managed desktop
-version directories are retained so rollback and lingering child processes keep
-their files. Desktop downloads use the same store and lease. Trust policy comes
-from the app build. Atomic publication covers
-process interruption. No stronger power-loss durability is asserted.
+are ignored and removed on the next installation or rollback.
+[Desktop cleanup](DESKTOP-AUTOMATIC-UPDATES.md#runtime-retention) preserves
+versions needed for extraction, rollback and recovery. Desktop downloads use
+the same store and lease. Trust policy comes from the app build. Atomic
+publication covers process interruption. No stronger power-loss durability
+is asserted.
 
 ## Signed mobile updates
 

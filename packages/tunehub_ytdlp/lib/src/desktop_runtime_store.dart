@@ -69,6 +69,8 @@ class DesktopRuntimeStore {
   static const _approvalFilename = 'runtime-approval.json';
   static const _signatureFilename = 'runtime-approval.sig';
   static const _quarantineAttribute = 'com.apple.quarantine';
+  static const _cleanupPrefix = '.managed-';
+  static const _inUsePrefix = '.in-use-';
   String _path(String name) =>
       '${directory.path}${Platform.pathSeparator}$name';
 
@@ -106,13 +108,35 @@ class DesktopRuntimeStore {
     }
   }
 
-  Future<T> use<T>(Future<T> Function(RuntimeSelection) run) async {
+  Future<T> use<T>(Future<T> Function(RuntimeSelection) run) =>
+      _withSelection(run, execution: true);
+
+  Future<T> _withSelection<T>(
+    Future<T> Function(RuntimeSelection) run, {
+    required bool execution,
+  }) async {
     var started = false;
     try {
       return await _exclusive(() async {
-        final selection = await _select(await _records());
-        started = true;
-        return run(selection);
+        final current = await _current(await _records());
+        final selection = (
+          runtime: current.runtime ?? await bundled(),
+          recovered: current.recovered,
+        );
+        final id = current.id;
+        final marker = execution && id != null ? await _pinExecution(id) : null;
+        try {
+          started = true;
+          return await run(selection);
+        } finally {
+          if (marker != null) {
+            try {
+              await marker.delete();
+            } on FileSystemException {
+              // A leftover marker conservatively prevents pruning.
+            }
+          }
+        }
       });
     } on RuntimeException catch (failure) {
       if (started ||
@@ -125,7 +149,24 @@ class DesktopRuntimeStore {
     }
   }
 
-  Future<RuntimeSelection> inspect() => use((selection) async => selection);
+  Future<RuntimeSelection> inspect() =>
+      _withSelection((selection) async => selection, execution: false);
+
+  Future<File?> _pinExecution(String id) async {
+    if (await FileSystemEntity.type(
+          _path('$_cleanupPrefix$id'),
+          followLinks: false,
+        ) !=
+        FileSystemEntityType.file)
+      return null;
+    final marker = File(_path('$_inUsePrefix$id'));
+    if (await FileSystemEntity.type(marker.path, followLinks: false) !=
+        FileSystemEntityType.notFound) {
+      // A child from an interrupted process may still be using the runtime.
+      return null;
+    }
+    return marker.create(exclusive: true);
+  }
 
   Future<List<_JournalRecord>> _records() async {
     final records = <_JournalRecord>[];
@@ -365,14 +406,6 @@ class DesktopRuntimeStore {
     return (id: null, runtime: null, recovered: recovered);
   }
 
-  Future<RuntimeSelection> _select(List<_JournalRecord> records) async {
-    final current = await _current(records);
-    return (
-      runtime: current.runtime ?? await bundled(),
-      recovered: current.recovered,
-    );
-  }
-
   Future<void> _removeStages() async {
     await for (final entity in directory.list(followLinks: false)) {
       if (entity is Directory &&
@@ -419,6 +452,52 @@ class DesktopRuntimeStore {
       } on FileSystemException {
         // The next successful publication can retry.
       }
+    }
+    await _pruneObsolete();
+  }
+
+  /// Called after publication, with the same lease used for child execution.
+  Future<void> _pruneObsolete() async {
+    try {
+      final retained = <String>{};
+      for (final record in await _records()) {
+        final activation = await _read(record);
+        if (activation == null) return;
+        if (activation.active case final id?) retained.add(id);
+        if (activation.previous case final id?) retained.add(id);
+      }
+      await for (final entity in directory.list(followLinks: false)) {
+        final name = entity.uri.pathSegments.where((s) => s.isNotEmpty).last;
+        if (entity is! File || !name.startsWith(_cleanupPrefix)) continue;
+        final id = name.substring(_cleanupPrefix.length);
+        final payloadId = id.startsWith(_signedPrefix)
+            ? id.substring(_signedPrefix.length)
+            : id;
+        if (!_installationName.hasMatch(payloadId) || retained.contains(id))
+          continue;
+        try {
+          if (await FileSystemEntity.type(
+                _path('$_inUsePrefix$id'),
+                followLinks: false,
+              ) !=
+              FileSystemEntityType.notFound)
+            continue;
+          final path = _path(id);
+          final type = await FileSystemEntity.type(path, followLinks: false);
+          if (type == FileSystemEntityType.directory) {
+            await Directory(path).delete(recursive: true);
+          } else if (type != FileSystemEntityType.notFound) {
+            continue;
+          }
+          await entity.delete();
+        } on FileSystemException {
+          // Leave the marker for the next successful publication.
+        }
+      }
+    } on FileSystemException {
+      // Garbage collection cannot invalidate an already published selection.
+    } on RuntimeException {
+      // Uncertain journal state must not authorize deletion.
     }
   }
 
@@ -604,6 +683,9 @@ class DesktopRuntimeStore {
           '${installation.path}$separator$_signatureFilename',
         ).writeAsBytes(signed.signature, flush: true);
       }
+      // Record ownership before renaming the immutable payload. Old runtime
+      // directories without this marker may have children from older builds.
+      await File(_path('$_cleanupPrefix$id')).create(exclusive: true);
       await installation.rename(_path(id));
       await _publish(stage, records, (
         active: id,

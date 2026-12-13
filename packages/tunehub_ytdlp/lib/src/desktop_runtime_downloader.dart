@@ -38,22 +38,42 @@ class DesktopRuntimeDownloader {
 
   Future<SignedDesktopRuntimeApproval?> check() async {
     if (!enabled) return null;
+    if (_closed) throw const RuntimeException('runtime_download_cancelled');
+    if (_working) throw const RuntimeException('runtime_download_busy');
+    _working = true;
+    _cancelled = false;
+    try {
+      return await _findOffer();
+    } on RuntimeException {
+      _checkCancelled();
+      rethrow;
+    } finally {
+      _working = false;
+    }
+  }
+
+  Future<SignedDesktopRuntimeApproval?> _findOffer() async {
     final target = BundledRuntime.currentTarget();
     SignedDesktopRuntimeApproval? best;
     for (final name in [target, if (Platform.isMacOS) 'macos-universal']) {
       final raw = await _assets.metadata(
         'runtime-$name.json',
         DesktopRuntimeTrust.maxApprovalBytes,
+        onAbort: (abort) => _abort = abort,
       );
+      _checkCancelled();
       if (raw == null) continue;
       final signature = await _assets.metadata(
         'runtime-$name.sig',
         DesktopRuntimeTrust.signatureBytes,
+        onAbort: (abort) => _abort = abort,
       );
+      _checkCancelled();
       if (signature == null)
         throw const RuntimeException('runtime_approval_invalid');
       try {
         final approval = await store.checkSignedUpdate(raw, signature);
+        _checkCancelled();
         if (approval.target != name || approval.archive == null) {
           throw const RuntimeException('runtime_approval_invalid');
         }
