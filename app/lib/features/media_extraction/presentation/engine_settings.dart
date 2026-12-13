@@ -30,6 +30,12 @@ class EngineSettings extends ConsumerWidget {
             'Release status unknown',
             'وضعیت انتشار نامشخص است',
           ),
+          UpdateCompatibility.current when inventory.value?.platform == 'ios' =>
+            tr(
+              context,
+              'No newer upstream yt-dlp version found',
+              'نسخهٔ جدیدتری از yt-dlp پیدا نشد',
+            ),
           UpdateCompatibility.current => tr(
             context,
             'Engine is up to date',
@@ -128,7 +134,9 @@ class EngineSettings extends ConsumerWidget {
             onTap: () => _install(context, controller, approved),
           ),
         if (inventory.value case final value?
-            when value.active != null && value.active != value.bundled)
+            when value.strategy == UpdateStrategy.reviewedDesktopBundle &&
+                value.active != null &&
+                value.active != value.bundled)
           ListTile(
             title: Text(
               tr(context, 'Roll back runtime', 'بازگردانی نسخهٔ موتور'),
@@ -362,10 +370,13 @@ class _InventoryDetails extends StatelessWidget {
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (inventory.applicationBuild case final build?)
+            Text('${tr(context, 'App build', 'ساخت برنامه')} $build'),
           Text(tr(context, 'Bundled runtime', 'موتور همراه برنامه')),
           Text(_versions(inventory.bundled), textDirection: TextDirection.ltr),
           if (inventory.active case final active?
-              when active != inventory.bundled) ...[
+              when inventory.platform == 'ios' ||
+                  active != inventory.bundled) ...[
             Text(tr(context, 'Active runtime', 'موتور فعال')),
             Text(_versions(active), textDirection: TextDirection.ltr),
           ],

@@ -4,10 +4,18 @@ import os
 import sys
 from urllib.parse import urlsplit
 
-VERSION = '2026.12.06'
-EJS_VERSION = '0.9.0'
-QUICKJS_VERSION = '0.18.0'
-_engine_versions = (VERSION, EJS_VERSION, QUICKJS_VERSION)
+if sys.platform == 'ios':
+    with open(os.path.join(os.path.dirname(__file__), 'tunehub_runtime.lock.json'),
+              encoding='utf-8') as lock:
+        _pins = json.load(lock)
+    _engine_versions = (_pins['yt_dlp_version'], _pins['ejs_version'],
+                        _pins['mobile']['quickjs_version'])
+    _python_version = _pins['mobile']['python_version']
+else:
+    VERSION = '2026.12.06'
+    EJS_VERSION = '0.9.0'
+    QUICKJS_VERSION = '0.18.0'
+    _engine_versions = (VERSION, EJS_VERSION, QUICKJS_VERSION)
 _engine_root = None
 MAX_OUTPUT = 16 * 1024 * 1024
 SC_HOSTS = {'soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com', 'on.soundcloud.com'}
@@ -29,6 +37,21 @@ __tunehub_output[0];
 
 def evaluate_output(native, source):
     return native.eval(_PREFIX + '\n' + source + '\n' + _SUFFIX, 30000)
+
+
+def ios_engine_versions():
+    """Read the running components without contacting a media provider."""
+    import _tunehub_quickjs as native
+    import yt_dlp_ejs
+    from yt_dlp.version import __version__
+
+    python = '.'.join(map(str, sys.version_info[:3]))
+    versions = (__version__, yt_dlp_ejs.version, native.version())
+    if versions != _engine_versions or python != _python_version:
+        return {'ok': False, 'error': 'version_mismatch'}
+    yt_dlp, ejs, quickjs = versions
+    return {'ok': True, 'ytDlp': yt_dlp, 'ejs': ejs,
+            'quickJs': quickjs, 'python': python}
 
 
 def _probe_engine(root, versions):
@@ -298,12 +321,16 @@ def extract_json(url, diagnostics=False):
         from yt_dlp.utils._jsruntime import JsRuntime, JsRuntimeInfo
         from yt_dlp.extractor.youtube.jsc._builtin.quickjs import QuickJSJCP
         from yt_dlp.extractor.youtube.jsc.provider import JsChallengeProviderError
-        if (__version__, yt_dlp_ejs.version, native.version()) != _engine_versions:
+        if ((__version__, yt_dlp_ejs.version, native.version()) != _engine_versions
+                or (sys.platform == 'ios'
+                    and '.'.join(map(str, sys.version_info[:3])) != _python_version)):
             return _error('version_mismatch')
 
         class EmbeddedQuickJS(JsRuntime):
             def _info(self):
-                return JsRuntimeInfo('quickjs-ng', '<embedded>', native.version(), (0, 18, 0))
+                version = native.version()
+                return JsRuntimeInfo('quickjs-ng', '<embedded>', version,
+                                     tuple(map(int, version.split('.'))))
 
         def run_js(_provider, source):
             js_stats['js_calls'] += 1

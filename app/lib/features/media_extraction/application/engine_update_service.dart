@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
+import '../data/ios_engine_inventory.dart';
+
 typedef EngineReleaseCheck = ({
   DateTime checkedAt,
   String? latest,
@@ -15,6 +17,7 @@ class EngineUpdateService {
     required this.target,
     required this.readLatest,
     this.desktop,
+    this.readIosEngine,
     this.clock = DateTime.now,
   });
 
@@ -22,6 +25,7 @@ class EngineUpdateService {
   final String target;
   final Future<String> Function() readLatest;
   final Future<DesktopRuntimeStore> Function()? desktop;
+  final Future<IosEngineStatus> Function()? readIosEngine;
   final DateTime Function() clock;
   EngineReleaseCheck? _cached;
   Future<EngineReleaseCheck>? _pending;
@@ -79,13 +83,21 @@ class EngineUpdateService {
     final architecture = target.substring(separator + 1);
     final loadDesktop = desktop;
     if (loadDesktop == null) {
+      final ios = platform == 'ios';
+      final observed = ios ? await readIosEngine?.call() : null;
+      final active = !ios || observed?.versions == pins.mobile
+          ? pins.mobile
+          : null;
       return RuntimeInventory(
         platform: platform,
         architecture: architecture,
         bundled: pins.mobile,
-        active: pins.mobile,
-        integrity: RuntimeIntegrity.appPackaged,
+        active: active,
+        integrity: active == null
+            ? RuntimeIntegrity.unavailable
+            : RuntimeIntegrity.appPackaged,
         strategy: UpdateStrategy.signedApplication,
+        applicationBuild: observed?.applicationBuild,
       );
     }
 

@@ -6,6 +6,7 @@ import UIKit
   // Method-channel handlers run on the main thread; only one extraction may be queued.
   private var extractionBusy = false
   private let pythonQueue = DispatchQueue(label: "dev.tunehub.python")
+  private var engineInventory: [String: String]?
 
   override func application(
     _ application: UIApplication,
@@ -49,6 +50,21 @@ import UIKit
           }
         }
       }
+      let inventory = FlutterMethodChannel(name: "dev.tunehub/ios_engine_inventory", binaryMessenger: registrar.messenger())
+      inventory.setMethodCallHandler { [weak self] call, result in
+        guard call.method == "status" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        guard let self = self else {
+          result(FlutterError(code: "engine_failed", message: nil, details: nil))
+          return
+        }
+        self.pythonQueue.async {
+          let report = autoreleasepool { self.readEngineInventory() }
+          DispatchQueue.main.async { result(report) }
+        }
+      }
     }
 #if DEBUG
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TuneHubPythonSmoke") else { return }
@@ -73,5 +89,23 @@ import UIKit
       }
     }
 #endif
+  }
+
+  // Called on pythonQueue. Cache the immutable build's observed versions.
+  private func readEngineInventory() -> [String: String] {
+    if let engineInventory { return engineInventory }
+    var report: [String: String] = [:]
+    if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+       let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String {
+      report["applicationBuild"] = "\(version) (\(build))"
+    }
+    let data = Data(THPythonEngineInventory().utf8)
+    guard let observed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+          observed["ok"] as? Bool == true else { return report }
+    for key in ["ytDlp", "ejs", "python", "quickJs"] {
+      report[key] = observed[key] as? String
+    }
+    engineInventory = report
+    return report
   }
 }

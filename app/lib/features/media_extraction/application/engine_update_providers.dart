@@ -10,6 +10,7 @@ import 'package:tunehub_app/features/settings/data/settings_storage.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
 import '../data/android_engine_updates.dart';
+import '../data/ios_engine_inventory.dart';
 import '../data/upstream_engine_release.dart';
 import 'engine_update_service.dart';
 
@@ -50,6 +51,7 @@ final engineUpdateServiceProvider = Provider<EngineUpdateService>((ref) {
     target: target.replaceFirst('_', '-'),
     readLatest: UpstreamEngineRelease().latest,
     desktop: mobile ? null : ref.watch(desktopRuntimeStoreProvider),
+    readIosEngine: Platform.isIOS ? const IosEngineInventory().read : null,
   );
 });
 

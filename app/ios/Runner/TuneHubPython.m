@@ -42,12 +42,30 @@ static BOOL initializePython(void) {
     PyConfig config;
     PyConfig_InitIsolatedConfig(&config);
     config.write_bytecode = 0;
+    config.site_import = 0;
     config.install_signal_handlers = 0;
     config.buffered_stdio = 0;
     config.parse_argv = 0;
     status = PyConfig_SetBytesString(&config, &config.home, home.fileSystemRepresentation);
     if (!PyStatus_Exception(status)) {
         status = PyConfig_SetBytesString(&config, &config.program_name, "TuneHub");
+    }
+    // The framework loader can resolve bundled extension markers directly.
+    // Supply every import root explicitly and skip site customization.
+    NSString *stdlib = [home stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"lib/python%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION]];
+    config.module_search_paths_set = 1;
+    for (NSString *path in @[stdlib,
+                             [stdlib stringByAppendingPathComponent:@"lib-dynload"],
+                             [stdlib stringByAppendingPathComponent:@"site-packages"]]) {
+        if (PyStatus_Exception(status)) break;
+        wchar_t *decoded = Py_DecodeLocale(path.fileSystemRepresentation, NULL);
+        if (!decoded) {
+            status = PyStatus_Error("bundle_path_invalid");
+            break;
+        }
+        status = PyWideStringList_Append(&config.module_search_paths, decoded);
+        PyMem_RawFree(decoded);
     }
     if (!PyStatus_Exception(status)) status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);
@@ -90,6 +108,13 @@ NSString *THPythonSmoke(void) {
             "'sha256': hashlib.sha256(b'TuneHub').hexdigest(), 'sqlite': sqlite3.sqlite_version, "
             "'zlib': zlib.ZLIB_RUNTIME_VERSION, 'calls': _tunehub_calls, "
             "'default_ca_count': ssl.create_default_context().cert_store_stats()['x509_ca']})\n");
+}
+
+NSString *THPythonEngineInventory(void) {
+    return runPythonReport(
+        "import json\n"
+        "from tunehub_embedded_extract import ios_engine_versions\n"
+        "_tunehub_report = json.dumps(ios_engine_versions())\n");
 }
 
 NSString *THPythonHTTPSSmoke(void) {

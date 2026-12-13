@@ -31,6 +31,7 @@ class RuntimeInventory {
     required this.active,
     required this.integrity,
     required this.strategy,
+    this.applicationBuild,
   });
 
   final String platform;
@@ -39,6 +40,7 @@ class RuntimeInventory {
   final RuntimeVersions? active;
   final RuntimeIntegrity integrity;
   final UpdateStrategy strategy;
+  final String? applicationBuild;
 }
 
 final _version = RegExp(r'^\d{1,4}\.\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$');

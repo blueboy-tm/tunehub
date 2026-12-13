@@ -12,6 +12,7 @@ import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_service.dart';
+import 'package:tunehub_app/features/media_extraction/data/ios_engine_inventory.dart';
 import 'package:tunehub_app/features/media_extraction/data/upstream_engine_release.dart';
 import 'package:tunehub_app/features/media_extraction/presentation/engine_settings.dart';
 import 'package:tunehub_core/tunehub_core.dart';
@@ -263,10 +264,14 @@ void main() {
           catalog: () async => pins,
           target: target,
           readLatest: () async => '2026.02.01',
+          readIosEngine: target.startsWith('ios')
+              ? () async => (versions: pins.mobile, applicationBuild: '1.0 (2)')
+              : null,
         );
         final inventory = await service.inventory();
         expect(inventory.architecture, 'arm64');
         expect(inventory.active, pins.mobile);
+        expect(inventory.bundled, pins.mobile);
         expect(inventory.integrity, RuntimeIntegrity.appPackaged);
         expect(inventory.strategy, UpdateStrategy.signedApplication);
         expect(
@@ -288,6 +293,96 @@ void main() {
       },
     );
   }
+
+  test(
+    'iOS verifies the native report against all four bundled pins',
+    () async {
+      const channel = MethodChannel('dev.tunehub/ios_engine_inventory');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final pins = RuntimeCatalog.parse(jsonEncode(_catalog('linux-x64')));
+      final report = <String, Object?>{
+        'ytDlp': pins.mobile.ytDlp,
+        'ejs': pins.mobile.ejs,
+        'python': pins.mobile.python,
+        'quickJs': pins.mobile.quickJs,
+        'applicationBuild': '1.0 (42)',
+      };
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'status');
+        return report;
+      });
+      final service = EngineUpdateService(
+        catalog: () async => pins,
+        target: 'ios-arm64',
+        readLatest: () async => throw StateError('Inventory must be offline'),
+        readIosEngine: const IosEngineInventory().read,
+      );
+      final verified = await service.inventory();
+      expect(verified.active, pins.mobile);
+      expect(verified.applicationBuild, '1.0 (42)');
+      expect(await service.approvedUpdate(verified), isNull);
+
+      for (final field in ['ytDlp', 'ejs', 'python', 'quickJs']) {
+        final valid = report[field];
+        for (final invalid in ['9.9.9', null, 2]) {
+          report[field] = invalid;
+          final inventory = await service.inventory();
+          expect(inventory.bundled, pins.mobile, reason: field);
+          expect(inventory.active, isNull, reason: field);
+          expect(
+            inventory.integrity,
+            RuntimeIntegrity.unavailable,
+            reason: field,
+          );
+          expect(inventory.applicationBuild, '1.0 (42)');
+        }
+        report[field] = valid;
+      }
+      messenger.setMockMethodCallHandler(channel, null);
+      expect((await service.inventory()).active, isNull);
+    },
+  );
+
+  testWidgets('iOS Settings shows the app build and signed update policy', (
+    tester,
+  ) async {
+    final discovery = Discovery(
+      LocalRepository(MemoryIdentityCacheStore()),
+      MemoryIdentityCacheStore(),
+      [],
+    );
+    addTearDown(discovery.dispose);
+    final pins = RuntimeCatalog.parse(jsonEncode(_catalog('linux-x64')));
+    final service = EngineUpdateService(
+      catalog: () async => pins,
+      target: 'ios-arm64',
+      readLatest: () async => '2026.02.01',
+      readIosEngine: () async => (
+        versions: pins.mobile,
+        applicationBuild: '1.0 (42)',
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          discoveryProvider.overrideWithValue(discovery),
+          engineUpdateServiceProvider.overrideWithValue(service),
+        ],
+        child: const MaterialApp(home: Scaffold(body: EngineSettings())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('App build 1.0 (42)'), findsOneWidget);
+    expect(find.text('Bundled runtime'), findsOneWidget);
+    expect(find.text('Active runtime'), findsOneWidget);
+    await tester.tap(find.text('Check for engine updates'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('requires a signed app update'), findsOneWidget);
+    expect(find.text('Install approved runtime'), findsNothing);
+    expect(find.text('Roll back runtime'), findsNothing);
+  });
 
   group('desktop runtime store', () {
     final target = BundledRuntime.currentTarget();

@@ -2,7 +2,12 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
+import sys
+from tempfile import TemporaryDirectory
+from types import ModuleType
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location(
     "embedded_extract", Path(__file__).resolve().parents[1] / "ios" / "embedded_extract.py")
@@ -11,6 +16,40 @@ spec.loader.exec_module(adapter)
 
 
 class ExtractionFailureTests(unittest.TestCase):
+    def test_ios_inventory_reports_only_versions_matching_the_bundled_lock(self):
+        observed = {'ytDlp': '2026.01.02', 'ejs': '1.2.3', 'quickJs': '0.19.0',
+                    'python': '.'.join(map(str, sys.version_info[:3]))}
+        pins = {'yt_dlp_version': observed['ytDlp'], 'ejs_version': observed['ejs'],
+                'mobile': {'quickjs_version': observed['quickJs'],
+                           'python_version': observed['python']}}
+        modules = {name: ModuleType(name) for name in
+                   ('yt_dlp', 'yt_dlp.version', 'yt_dlp_ejs', '_tunehub_quickjs')}
+        modules['yt_dlp.version'].__version__ = observed['ytDlp']
+        modules['yt_dlp_ejs'].version = observed['ejs']
+        modules['_tunehub_quickjs'].version = lambda: observed['quickJs']
+        with TemporaryDirectory() as directory:
+            bundle = Path(directory)
+            shutil.copyfile(spec.origin, bundle / 'adapter.py')
+            lock = bundle / 'tunehub_runtime.lock.json'
+
+            def inventory():
+                lock.write_text(json.dumps(pins), encoding='utf-8')
+                ios_spec = importlib.util.spec_from_file_location(
+                    'ios_adapter', bundle / 'adapter.py')
+                ios_adapter = importlib.util.module_from_spec(ios_spec)
+                with patch.object(sys, 'platform', 'ios'), patch.dict(sys.modules, modules):
+                    ios_spec.loader.exec_module(ios_adapter)
+                    return ios_adapter.ios_engine_versions()
+
+            self.assertEqual(inventory(), {'ok': True, **observed})
+            for key in ('yt_dlp_version', 'ejs_version', 'quickjs_version', 'python_version'):
+                with self.subTest(key=key):
+                    group = pins if key in pins else pins['mobile']
+                    original = group[key]
+                    group[key] = '9.9.9'
+                    self.assertEqual(inventory(), {'ok': False, 'error': 'version_mismatch'})
+                    group[key] = original
+
     def test_fixed_codes_and_no_raw_text(self):
         stats = {"js_calls": 0, "js_errors": 0, "js_exception": None}
         cases = [
