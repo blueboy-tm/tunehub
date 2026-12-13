@@ -103,7 +103,7 @@ class BundledRuntime {
     };
   }
 
-  static bool _safeWindowsPath(String name) {
+  static bool isPortableRuntimePath(String name) {
     final invalid = RegExp(r'[<>:"\\|?*\x00-\x1f]');
     final reserved = RegExp(
       r'^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$',
@@ -128,22 +128,22 @@ class BundledRuntime {
   static Future<BundledRuntime> load({
     Directory? directory,
     String? expectedManifestDigest,
+    void Function()? checkCancelled,
   }) async {
     final target = currentTarget();
     final suffix = Platform.isWindows ? '.exe' : '';
     final oneFolder = Platform.isWindows || Platform.isMacOS;
-    final denoName =
-        Platform.isMacOS
-            ? (target == 'macos-arm64' ? 'deno-arm64' : 'deno-x64')
-            : 'deno$suffix';
+    final denoName = Platform.isMacOS
+        ? (target == 'macos-arm64' ? 'deno-arm64' : 'deno-x64')
+        : 'deno$suffix';
     final separator = Platform.pathSeparator;
     final executableDir = File(Platform.resolvedExecutable).parent;
     final root =
         directory ??
         (Platform.isMacOS
             ? Directory(
-              '${executableDir.parent.path}/Resources/tunehub-runtime',
-            )
+                '${executableDir.parent.path}/Resources/tunehub-runtime',
+              )
             : Directory('${executableDir.path}${separator}runtime'));
     try {
       if (!await root.exists()) {
@@ -156,11 +156,10 @@ class BundledRuntime {
         throw const RuntimeException('runtime_missing');
       }
       final manifestLimit = oneFolder ? maxManifestBytes : 16384;
-      final manifestBytes =
-          await manifest
-              .openRead(0, manifestLimit + 1)
-              .expand((chunk) => chunk)
-              .toList();
+      final manifestBytes = await manifest
+          .openRead(0, manifestLimit + 1)
+          .expand((chunk) => chunk)
+          .toList();
       if (manifestBytes.length > manifestLimit) {
         throw const RuntimeException('runtime_manifest_invalid');
       }
@@ -208,7 +207,7 @@ class BundledRuntime {
             !RegExp(r'^[a-f0-9]{64}$').hasMatch(expected) ||
             (oneFolder
                 ? (!denoNames.contains(name) && !name.startsWith('yt-dlp/')) ||
-                    !_safeWindowsPath(name)
+                      !isPortableRuntimePath(name)
                 : name != ytName && name != denoName) ||
             !names.add(oneFolder ? name.toLowerCase() : name)) {
           throw const RuntimeException('runtime_manifest_invalid');
@@ -221,6 +220,7 @@ class BundledRuntime {
         await for (final entity in Directory(
           absolute,
         ).list(recursive: true, followLinks: false)) {
+          checkCancelled?.call();
           final name = entity.path
               .substring(absolute.length + 1)
               .replaceAll(separator, '/');
@@ -250,6 +250,7 @@ class BundledRuntime {
       }
       var totalBytes = 0;
       for (final name in hashes.keys.cast<String>()) {
+        checkCancelled?.call();
         final file = File(
           '$absolute$separator${name.replaceAll('/', separator)}',
         );
@@ -267,15 +268,19 @@ class BundledRuntime {
             (stat.mode & 0x49) == 0) {
           throw const RuntimeException('runtime_not_executable');
         }
-        final digest =
-            await sha256
-                .bind(
-                  file.openRead(
+        final digest = await sha256
+            .bind(
+              file
+                  .openRead(
                     0,
                     expectedManifestDigest == null ? null : stat.size + 1,
-                  ),
-                )
-                .first;
+                  )
+                  .map((bytes) {
+                    checkCancelled?.call();
+                    return bytes;
+                  }),
+            )
+            .first;
         if (digest.toString() != hashes[name]) {
           throw const RuntimeException('runtime_integrity_failed');
         }

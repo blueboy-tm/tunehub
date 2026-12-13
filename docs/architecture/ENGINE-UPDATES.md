@@ -26,6 +26,11 @@ and [Apple App Review guidelines](https://developer.apple.com/app-store/review/g
 
 ## Approving and installing a desktop runtime
 
+The steps below describe app-approved folder imports. The store also accepts
+[independently signed desktop approvals](DESKTOP-SIGNED-RUNTIME.md). Settings
+offers [manual signed downloads](DESKTOP-RUNTIME-DOWNLOADER.md) on desktop builds
+configured with a TuneHub release public key.
+
 1. Review official release provenance and hashes from the pinned upstream
    repositories. The [yt-dlp release project](https://github.com/yt-dlp/yt-dlp#release-files)
    publishes signed SHA-256 checksum metadata. Prepare the full runtime tree
@@ -51,14 +56,15 @@ and [Apple App Review guidelines](https://developer.apple.com/app-store/review/g
 Release API metadata and the input folder cannot authorize new code. Paths from
 the manifest must match the supported runtime layout and remain inside its tree.
 The store bounds input size, rejects unexpected files and symlinks, and checks
-the full managed tree before use. The trust root is the app-shipped allowlist.
+the full managed tree before use. The app supplies the allowlist and any keys
+used to verify independent approvals.
 The mechanism assumes an intact app and its OS-protected data area.
 
 Interrupted imports leave the prior journal intact and incomplete staging trees
 are ignored and removed on the next installation or rollback. Managed desktop
 version directories are retained so rollback and lingering child processes keep
-their files. There is no desktop payload downloader, remotely extensible trust
-list, or desktop garbage collector in this phase. Atomic publication covers
+their files. Desktop downloads use the same store and lease. Trust policy comes
+from the app build. Atomic publication covers
 process interruption. No stronger power-loss durability is asserted.
 
 ## Signed mobile updates

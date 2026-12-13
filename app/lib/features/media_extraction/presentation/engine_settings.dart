@@ -20,10 +20,11 @@ class EngineSettings extends ConsumerWidget {
     final android = state?.android;
     final modular = android?.enabled == true;
     final check = state?.check;
+    final desktop = state?.desktop;
     final localizations = MaterialLocalizations.of(context);
     final checkedAt = check?.checkedAt.toLocal();
     final details = <String>[
-      if (compatibility != null && !modular)
+      if (compatibility != null && !modular && desktop == null)
         switch (compatibility) {
           UpdateCompatibility.unknown => tr(
             context,
@@ -110,10 +111,16 @@ class EngineSettings extends ConsumerWidget {
             tr(context, 'Check for engine updates', 'بررسی به‌روزرسانی موتور'),
           ),
           subtitle: details.isEmpty ? null : Text(details.join('\n')),
-          onTap: state == null || state.checking || android?.operation != null
+          onTap:
+              state == null ||
+                  state.checking ||
+                  android?.operation != null ||
+                  desktop?.step == DesktopEngineStep.checking
               ? null
               : controller.checkNow,
-          trailing: state?.checking == true
+          trailing:
+              state?.checking == true ||
+                  desktop?.step == DesktopEngineStep.checking
               ? const SizedBox.square(
                   dimension: 20,
                   child: CircularProgressIndicator(strokeWidth: 2),
@@ -125,6 +132,8 @@ class EngineSettings extends ConsumerWidget {
             status: android!,
             perform: controller.performAndroid,
           ),
+        if (desktop != null)
+          _DesktopUpdateDetails(status: desktop, controller: controller),
         if (approved != null)
           ListTile(
             title: Text(
@@ -263,6 +272,141 @@ class EngineSettings extends ConsumerWidget {
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
     }
+  }
+}
+
+class _DesktopUpdateDetails extends StatelessWidget {
+  const _DesktopUpdateDetails({required this.status, required this.controller});
+
+  final DesktopEngineStatus status;
+  final EngineUpdatesController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final offer = status.offer;
+    final size = offer?.archive?.bytes;
+    final step = status.step;
+    final label = switch (step) {
+      DesktopEngineStep.checking => tr(
+        context,
+        'Checking TuneHub approvals',
+        'در حال بررسی تأییدیه‌های تیون‌هاب',
+      ),
+      DesktopEngineStep.current => tr(
+        context,
+        'No newer approved TuneHub engine',
+        'نسخهٔ تأییدشدهٔ جدیدتری در تیون‌هاب موجود نیست',
+      ),
+      DesktopEngineStep.available => tr(
+        context,
+        'Approved TuneHub engine available',
+        'نسخهٔ تأییدشدهٔ موتور تیون‌هاب موجود است',
+      ),
+      DesktopEngineStep.downloading => tr(
+        context,
+        'Downloading approved engine',
+        'در حال دریافت موتور تأییدشده',
+      ),
+      DesktopEngineStep.verifying => tr(
+        context,
+        'Verifying downloaded engine',
+        'در حال تأیید موتور دریافت‌شده',
+      ),
+      DesktopEngineStep.installing => tr(
+        context,
+        'Installing approved engine',
+        'در حال نصب موتور تأییدشده',
+      ),
+      DesktopEngineStep.deferred => tr(
+        context,
+        'Download verified. Finish extraction to install.',
+        'دریافت تأیید شد. برای نصب، استخراج را به پایان برسانید.',
+      ),
+      DesktopEngineStep.installed => tr(
+        context,
+        'Approved engine installed and active',
+        'موتور تأییدشده نصب و فعال شد',
+      ),
+      DesktopEngineStep.failed => tr(
+        context,
+        'Could not check or install the approved engine',
+        'بررسی یا نصب موتور تأییدشده ممکن نبود',
+      ),
+    };
+    final error = switch (status.error) {
+      'runtime_busy' => tr(
+        context,
+        'Finish extraction and try again.',
+        'استخراج را به پایان برسانید و دوباره تلاش کنید.',
+      ),
+      'runtime_download_cancelled' => tr(
+        context,
+        'Download cancelled',
+        'دریافت لغو شد',
+      ),
+      'runtime_download_timeout' => tr(
+        context,
+        'The download timed out. Check again to retry.',
+        'مهلت دریافت پایان یافت. دوباره بررسی کنید.',
+      ),
+      _ => null,
+    };
+    final format = MaterialLocalizations.of(context).formatDecimal;
+    final bytesLabel = tr(context, 'bytes', 'بایت');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          title: Text(label),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (offer != null)
+                Text(
+                  'yt-dlp ${offer.versions.ytDlp}',
+                  textDirection: TextDirection.ltr,
+                ),
+              if (size != null && step != DesktopEngineStep.installed)
+                Text(
+                  step == DesktopEngineStep.downloading
+                      ? '${format(status.bytes)} / ${format(size)} $bytesLabel'
+                      : '${format(size)} $bytesLabel',
+                ),
+              if (step == DesktopEngineStep.downloading && size != null)
+                LinearProgressIndicator(value: status.bytes / size),
+              if (error != null) Text(error),
+            ],
+          ),
+        ),
+        if (step == DesktopEngineStep.available ||
+            step == DesktopEngineStep.deferred)
+          ListTile(
+            title: Text(
+              step == DesktopEngineStep.deferred
+                  ? tr(
+                      context,
+                      'Install verified download',
+                      'نصب دریافت تأییدشده',
+                    )
+                  : tr(
+                      context,
+                      'Download and install engine',
+                      'دریافت و نصب موتور',
+                    ),
+            ),
+            onTap: controller.installDesktopUpdate,
+          ),
+        if (step == DesktopEngineStep.downloading ||
+            step == DesktopEngineStep.verifying ||
+            step == DesktopEngineStep.deferred)
+          ListTile(
+            title: Text(
+              tr(context, 'Cancel engine download', 'لغو دریافت موتور'),
+            ),
+            onTap: controller.cancelDesktopUpdate,
+          ),
+      ],
+    );
   }
 }
 
