@@ -1,12 +1,16 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 
 import '../data/desktop_ytdlp_backend.dart';
+import '../data/ios_ytdlp_backend.dart';
 import 'media_extractor.dart';
 
-/// Lazy bundled desktop runtime. Unsupported targets fail closed until their
-/// platform backend is implemented. No work begins at provider construction.
+/// Lazy platform selection. No work begins at provider construction.
 final extractionBackendProvider = Provider<ExtractionBackend>((ref) {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    return IosYtDlpBackend();
+  }
   return DesktopYtDlpBackend();
 });
 

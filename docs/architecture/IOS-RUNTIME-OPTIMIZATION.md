@@ -1,0 +1,17 @@
+# iOS runtime optimization (2.5.7 candidate)
+
+First pass: prune CPython's regression suite (`test`), IDLE, turtle demos and
+`ensurepip` from the staged app's stdlib only. The pinned XCFramework/cache,
+all other stdlib modules, native extension frameworks, CA certificates,
+licenses, yt-dlp, QuickJS and EJS remain unchanged. Applies to all configurations
+so the simulator smoke exercises the same trimming as device release. No
+runtime installation is supported or needed. No claim of size reduction until
+measured on a real Xcode build.
+
+Record a full-engine unsigned device release baseline before applying the
+change, then rebuild and compare the same metrics (`du -sk` for the bundle and
+`python` directory, plus Flutter's reported size). Allocated disk size differs
+from compressed distribution size. Run `python3 packages/tunehub_ytdlp/scripts/test_trim_ios_python.py`,
+root Dart checks, Flutter analysis/tests, both iOS smoke targets, and the final
+unsigned device release build. Physical-device execution, signing, peak process
+memory and longer varied-input stability remain separate verification gates.
