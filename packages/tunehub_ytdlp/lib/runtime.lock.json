@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "yt_dlp_version": "2026.12.06",
+  "deno_version": "2.9.9",
+  "ejs_version": "0.9.0",
+  "mobile": {
+    "python_version": "3.14.10",
+    "ios_python_release": "3.14-b14",
+    "ios_python_asset": "Python-3.14-iOS-support.b14.tar.gz",
+    "quickjs_version": "0.18.0",
+    "bridge_protocol": "embedded-js-v1",
+    "yt_dlp_source_sha256": "cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f",
+    "ejs_wheel_sha256": "26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b"
+  },
+  "desktop_updates": [],
+  "targets": {
+    "linux-x64": {
+      "yt_dlp": {"asset": "yt-dlp_linux", "sha256": "babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046"},
+      "deno": {"asset": "deno-x86_64-unknown-linux-gnu.zip", "sha256": "96d071a7efe3104f3aab665ea4cfd7be8268a9b0e1ecdb4648b0108da91dd909"}
+    },
+    "linux-arm64": {
+      "yt_dlp": {"asset": "yt-dlp_linux_aarch64", "sha256": "08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31"},
+      "deno": {"asset": "deno-aarch64-unknown-linux-gnu.zip", "sha256": "038787cef2029b4c8260abfea17bbfd7b7af2d62e023d4d629d0006848c36df1"}
+    },
+    "windows-x64": {
+      "yt_dlp": {"asset": "yt-dlp_win.zip", "sha256": "f5b1b60670e58b85079603c2c86e4a55ca71f50247061322ed7eec193dd65ea5"},
+      "deno": {"asset": "deno-x86_64-pc-windows-msvc.zip", "sha256": "efdeb5d780faba02b4af2dddaaae6b360c188f97f0e43774df56e0240b7aeade"}
+    },
+    "windows-arm64": {
+      "yt_dlp": {"asset": "yt-dlp_win_arm64.zip", "sha256": "ff524d2f4765d60ad5c34b09516bbfcd33a9870b698649c12b22af56e2fbc117"},
+      "deno": {"asset": "deno-aarch64-pc-windows-msvc.zip", "sha256": "ff26a561821d20dde72a982a69d5db2dfc70cec75abdfdf620666f4f076d9d41"}
+    },
+    "macos-arm64": {
+      "yt_dlp": {
+        "asset": "yt-dlp_macos.zip",
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
+      },
+      "denos": {
+        "deno-arm64": {
+          "asset": "deno-aarch64-apple-darwin.zip",
+          "sha256": "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f"
+        }
+      }
+    },
+    "macos-x64": {
+      "yt_dlp": {
+        "asset": "yt-dlp_macos.zip",
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
+      },
+      "denos": {
+        "deno-x64": {
+          "asset": "deno-x86_64-apple-darwin.zip",
+          "sha256": "a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb"
+        }
+      }
+    },
+    "macos-universal": {
+      "yt_dlp": {
+        "asset": "yt-dlp_macos.zip",
+        "sha256": "c3cbf6c48e3bfcee55a645b4d801b3840641ba49e1223afc2c2db42e7d91f58a"
+      },
+      "denos": {
+        "deno-arm64": {
+          "asset": "deno-aarch64-apple-darwin.zip",
+          "sha256": "09a92f9c78ae8f6215631156dd5585f038aa81f9e20d185d6f8a7dcfe925e17f"
+        },
+        "deno-x64": {
+          "asset": "deno-x86_64-apple-darwin.zip",
+          "sha256": "a9b39ef1fb1839eb3a5c37573f3967ce43be4ea0cc0592cacec7a924b2f9e6cb"
+        }
+      }
+    }
+  }
+}

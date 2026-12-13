@@ -1,0 +1,103 @@
+name: Publish approved engine
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: 'Successful Engine candidates run ID on this exact default-branch commit'
+        required: true
+        type: string
+      candidate_digest:
+        description: 'Reviewed SHA-256 of the unsigned index.json'
+        required: true
+        type: string
+      native_and_license_reviewed:
+        description: 'I verified target compatibility and redistribution requirements for this exact candidate'
+        required: true
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: engine-production-publication
+  cancel-in-progress: false
+jobs:
+  sign:
+    if: ${{ github.ref_name == github.event.repository.default_branch && inputs.native_and_license_reviewed && vars.ENGINE_PUBLICATION_ENABLED == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: engine-signing
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      signed_digest: ${{ steps.sign.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Fetch exact reviewed candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ && "$CANDIDATE_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" > "$RUNNER_TEMP/run.json"
+          jq -e --arg sha "$GITHUB_SHA" --arg branch "$DEFAULT_BRANCH" --arg repo "$GITHUB_REPOSITORY" '
+            .conclusion == "success" and .head_sha == $sha and .head_branch == $branch and
+            .path == ".github/workflows/engine-candidates.yml" and .head_repository.full_name == $repo
+          ' "$RUNNER_TEMP/run.json"
+          gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" --name engine-candidate --dir "$RUNNER_TEMP/candidate"
+          printf '%s  %s\n' "$CANDIDATE_DIGEST" "$RUNNER_TEMP/candidate/index.json" | sha256sum --check --strict
+      - name: Sign verified candidate with separate channel keys
+        id: sign
+        env:
+          CANDIDATE_DIGEST: ${{ inputs.candidate_digest }}
+          TUNEHUB_DESKTOP_PUBLIC_KEY: ${{ vars.TUNEHUB_DESKTOP_PUBLIC_KEY }}
+          TUNEHUB_ANDROID_PUBLIC_KEY: ${{ vars.TUNEHUB_ANDROID_PUBLIC_KEY }}
+          DESKTOP_KEY_PEM: ${{ secrets.TUNEHUB_DESKTOP_PRIVATE_KEY }}
+          ANDROID_KEY_PEM: ${{ secrets.TUNEHUB_ANDROID_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          keys=$(mktemp -d "$RUNNER_TEMP/engine-keys.XXXXXX")
+          trap 'rm -rf "$keys"' EXIT
+          printf '%s\n' "$DESKTOP_KEY_PEM" > "$keys/desktop.pem"
+          printf '%s\n' "$ANDROID_KEY_PEM" > "$keys/android.pem"
+          unset DESKTOP_KEY_PEM ANDROID_KEY_PEM
+          python3 packages/tunehub_ytdlp/scripts/engine_release.py sign \
+            --candidate "$RUNNER_TEMP/candidate" --digest "$CANDIDATE_DIGEST" \
+            --output "$RUNNER_TEMP/signed" --desktop-key "$keys/desktop.pem" --android-key "$keys/android.pem"
+          echo "digest=$(sha256sum "$RUNNER_TEMP/signed/index.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed-engine
+          path: ${{ runner.temp }}/signed/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: engine-publishing
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Download and publish only the signed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_DIGEST: ${{ needs.sign.outputs.signed_digest }}
+          TUNEHUB_DESKTOP_PUBLIC_KEY: ${{ vars.TUNEHUB_DESKTOP_PUBLIC_KEY }}
+          TUNEHUB_ANDROID_PUBLIC_KEY: ${{ vars.TUNEHUB_ANDROID_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name signed-engine --dir "$RUNNER_TEMP/signed"
+          python3 packages/tunehub_ytdlp/scripts/engine_release.py publish \
+            --signed "$RUNNER_TEMP/signed" --digest "$SIGNED_DIGEST" \
+            --repo "$GITHUB_REPOSITORY" --revision "$GITHUB_SHA"

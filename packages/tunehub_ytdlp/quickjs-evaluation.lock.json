@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "version": "0.18.0",
+  "targets": {
+    "linux-x64": {
+      "asset": "qjs-linux-x86_64",
+      "sha256": "85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d"
+    },
+    "linux-arm64": {
+      "asset": "qjs-linux-aarch64",
+      "sha256": "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c"
+    }
+  }
+}

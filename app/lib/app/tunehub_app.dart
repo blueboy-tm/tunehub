@@ -8,6 +8,7 @@ import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/features/settings/application/preferences_controller.dart';
+import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 
 /// Owns one restored discovery session for the application's lifetime.
 class MusicApp extends StatefulWidget {
@@ -50,6 +51,7 @@ class _AppView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final preferences = ref.watch(preferencesControllerProvider);
+    ref.listen(engineUpdatesProvider, (_, _) {});
     return MaterialApp(
       title: Brand.name,
       theme: Brand.theme(Brightness.light),

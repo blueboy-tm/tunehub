@@ -145,6 +145,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.8"
+  cryptography:
+    dependency: "direct dev"
+    description:
+      name: cryptography
+      sha256: "3eda3029d34ec9095a27a198ac9785630fe525c0eb6a49f3d575272f8e792ef0"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.9.0"
   csslib:
     dependency: transitive
     description:
@@ -848,6 +856,13 @@ packages:
       relative: true
     source: path
     version: "0.5.5"
+  tunehub_ytdlp:
+    dependency: "direct main"
+    description:
+      path: "../packages/tunehub_ytdlp"
+      relative: true
+    source: path
+    version: "0.0.2"
   typed_data:
     dependency: transitive
     description:
