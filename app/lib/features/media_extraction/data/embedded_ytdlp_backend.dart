@@ -19,7 +19,7 @@ class EmbeddedYtDlpBackend implements ExtractionBackend {
 
   static const _codes = {
     'busy', 'unsupported_source', 'cookies_not_supported', 'python_init_failed',
-    'engine_failed', 'version_mismatch', 'playlist_not_supported',
+    'engine_failed', 'engine_initialization_failed', 'version_mismatch', 'playlist_not_supported',
     'output_limit', 'invalid_json', 'timeout',
     ...ExtractionException.providerCodes,
   };

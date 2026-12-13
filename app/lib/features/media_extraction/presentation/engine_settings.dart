@@ -4,6 +4,7 @@ import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
 import '../application/engine_update_providers.dart';
+import 'android_engine_settings.dart';
 
 class EngineSettings extends ConsumerWidget {
   const EngineSettings({super.key});
@@ -16,11 +17,13 @@ class EngineSettings extends ConsumerWidget {
     final approved = ref.watch(approvedEngineUpdateProvider).value;
     final controller = ref.read(engineUpdatesProvider.notifier);
     final state = button.value;
+    final android = state?.android;
+    final modular = android?.enabled == true;
     final check = state?.check;
     final localizations = MaterialLocalizations.of(context);
     final checkedAt = check?.checkedAt.toLocal();
     final details = <String>[
-      if (compatibility != null)
+      if (compatibility != null && !modular)
         switch (compatibility) {
           UpdateCompatibility.unknown => tr(
             context,
@@ -73,7 +76,10 @@ class EngineSettings extends ConsumerWidget {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         if (inventory.value case final value?)
-          _InventoryDetails(inventory: value)
+          _InventoryDetails(
+            inventory: value,
+            standalone: android?.standalone == true,
+          )
         else if (inventory.hasError)
           ListTile(
             title: Text(
@@ -98,7 +104,9 @@ class EngineSettings extends ConsumerWidget {
             tr(context, 'Check for engine updates', 'بررسی به‌روزرسانی موتور'),
           ),
           subtitle: details.isEmpty ? null : Text(details.join('\n')),
-          onTap: state == null || state.checking ? null : controller.checkNow,
+          onTap: state == null || state.checking || android?.operation != null
+              ? null
+              : controller.checkNow,
           trailing: state?.checking == true
               ? const SizedBox.square(
                   dimension: 20,
@@ -106,6 +114,11 @@ class EngineSettings extends ConsumerWidget {
                 )
               : const Icon(Icons.system_update_alt),
         ),
+        if (android?.standalone == true)
+          AndroidEngineSettings(
+            status: android!,
+            perform: controller.performAndroid,
+          ),
         if (approved != null)
           ListTile(
             title: Text(
@@ -238,8 +251,9 @@ class EngineSettings extends ConsumerWidget {
           'تغییر موتور فعال ممکن نبود.',
         ),
       };
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 }
@@ -291,9 +305,10 @@ class _RuntimeDirectoryDialogState extends State<_RuntimeDirectoryDialog> {
 }
 
 class _InventoryDetails extends StatelessWidget {
-  const _InventoryDetails({required this.inventory});
+  const _InventoryDetails({required this.inventory, required this.standalone});
 
   final RuntimeInventory inventory;
+  final bool standalone;
 
   String _versions(RuntimeVersions version) => [
     'yt-dlp ${version.ytDlp}',
@@ -354,8 +369,7 @@ class _InventoryDetails extends StatelessWidget {
             Text(tr(context, 'Active runtime', 'موتور فعال')),
             Text(_versions(active), textDirection: TextDirection.ltr),
           ],
-          Text(status),
-          Text(strategy),
+          if (!standalone) ...[Text(status), Text(strategy)],
         ],
       ),
     );

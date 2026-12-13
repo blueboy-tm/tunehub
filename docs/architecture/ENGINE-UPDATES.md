@@ -18,9 +18,9 @@ retains the previously seen version and reports the failed attempt. Extraction
 does not query the releases endpoint.
 
 An upstream version is informational until its exact desktop component set is
-approved for the current target. On Android and iOS, a newer upstream release
-indicates that a signed app update is required to obtain it. It does not assert
-that a replacement app release is already available. See the
+approved for the current target. Store Android builds and iOS obtain engine
+changes through signed app updates. Eligible Android standalone builds check
+their own release endpoint for signed modular engine offers. See the
 [Google Play executable code policy](https://support.google.com/googleplay/android-developer/answer/16559646)
 and [Apple App Review guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements).
 
@@ -63,10 +63,12 @@ process interruption. No stronger power-loss durability is asserted.
 
 ## Signed mobile updates
 
-Android and iOS update the engine through the app distributor. Both keep their
-build-time packaged Python, yt-dlp, QuickJS-NG and EJS. iOS uses the installed
-bundle directly and has no extracted runtime directories to prune. On Android
-the signed APK provides the runtime ZIP and digest. After the current packaged
+Store Android builds and iOS update the engine through the app distributor.
+Android standalone builds with an APK-pinned trust key can also install the
+[signed modular engine](ANDROID-MODULAR-ENGINE.md). Both platforms keep their
+build-time packaged Python, yt-dlp, QuickJS-NG and EJS as a fallback. iOS uses
+the installed bundle directly. On Android the signed APK provides the runtime
+ZIP and digest. After the current packaged
 runtime is activated and Python starts, the serial worker prunes obsolete,
 strictly named runtime directories and interrupted staging directories within
 its dedicated no-backup directory. It leaves the active runtime and unrelated
@@ -91,4 +93,5 @@ flutter test integration_test/android_runtime_update_test.dart -d <device>
 
 [Phase 2.7.1](MODULAR-ENGINE-PACKAGING.md) records the separate interpreted
 engine format, measured transfer size and build-host signature verification.
-The app continues to select its bundled mobile engine.
+[Phase 2.7.2](ANDROID-MODULAR-ENGINE.md) implements Android standalone
+installation, verified native activation, and rollback at process restart.

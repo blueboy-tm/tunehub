@@ -8,6 +8,70 @@
 #include <time.h>
 #include <android/log.h>
 
+/* Public OpenSSL 3 EVP ABI. The signed CPython Android bundle already ships
+ * libcrypto_python.so. Its SDK archive does not ship the OpenSSL headers. */
+typedef struct ossl_lib_ctx_st OSSL_LIB_CTX;
+typedef struct engine_st ENGINE;
+typedef struct evp_pkey_st EVP_PKEY;
+typedef struct evp_pkey_ctx_st EVP_PKEY_CTX;
+typedef struct evp_md_st EVP_MD;
+typedef struct evp_md_ctx_st EVP_MD_CTX;
+extern EVP_PKEY *EVP_PKEY_new_raw_public_key_ex(OSSL_LIB_CTX *, const char *, const char *,
+                                               const unsigned char *, size_t);
+extern void EVP_PKEY_free(EVP_PKEY *);
+extern EVP_MD_CTX *EVP_MD_CTX_new(void);
+extern void EVP_MD_CTX_free(EVP_MD_CTX *);
+extern int EVP_DigestVerifyInit(EVP_MD_CTX *, EVP_PKEY_CTX **, const EVP_MD *, ENGINE *, EVP_PKEY *);
+extern int EVP_DigestVerify(EVP_MD_CTX *, const unsigned char *, size_t,
+                            const unsigned char *, size_t);
+extern int EVP_Q_digest(OSSL_LIB_CTX *, const char *, const char *, const void *, size_t,
+                        unsigned char *, size_t *);
+extern void ERR_clear_error(void);
+
+JNIEXPORT jboolean JNICALL
+Java_dev_tunehub_app_ModularEnginePackage_nativeVerifyEd25519(
+    JNIEnv *env, jobject self, jbyteArray key, jbyteArray message, jbyteArray signature) {
+    (void)self;
+    if (!key || !message || !signature || (*env)->GetArrayLength(env, key) != 32 ||
+        (*env)->GetArrayLength(env, signature) != 64) return JNI_FALSE;
+    const jsize size = (*env)->GetArrayLength(env, message);
+    if (size <= 0 || size > 16384) return JNI_FALSE;
+    unsigned char raw[32], sig[64], data[16384];
+    (*env)->GetByteArrayRegion(env, key, 0, 32, (jbyte *)raw);
+    (*env)->GetByteArrayRegion(env, signature, 0, 64, (jbyte *)sig);
+    (*env)->GetByteArrayRegion(env, message, 0, size, (jbyte *)data);
+    if ((*env)->ExceptionCheck(env)) return JNI_FALSE;
+    ERR_clear_error();
+    EVP_PKEY *pkey = EVP_PKEY_new_raw_public_key_ex(NULL, "ED25519", NULL, raw, sizeof(raw));
+    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
+    int verified = pkey && ctx && EVP_DigestVerifyInit(ctx, NULL, NULL, NULL, pkey) == 1 &&
+        EVP_DigestVerify(ctx, sig, sizeof(sig), data, (size_t)size) == 1;
+    EVP_MD_CTX_free(ctx);
+    EVP_PKEY_free(pkey);
+    ERR_clear_error();
+    return verified ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_dev_tunehub_app_ModularEnginePackage_nativeSha3(JNIEnv *env, jobject self, jbyteArray message) {
+    (void)self;
+    if (!message) return NULL;
+    const jsize size = (*env)->GetArrayLength(env, message);
+    if (size > 4 * 1024 * 1024) return NULL;
+    jbyte *data = (*env)->GetByteArrayElements(env, message, NULL);
+    if (!data) return NULL;
+    unsigned char digest[64];
+    size_t length = 0;
+    ERR_clear_error();
+    const int ok = EVP_Q_digest(NULL, "SHA3-512", NULL, data, (size_t)size, digest, &length);
+    ERR_clear_error();
+    (*env)->ReleaseByteArrayElements(env, message, data, JNI_ABORT);
+    if (ok != 1 || length != sizeof(digest)) return NULL;
+    jbyteArray result = (*env)->NewByteArray(env, (jsize)length);
+    if (result) (*env)->SetByteArrayRegion(env, result, 0, (jsize)length, (const jbyte *)digest);
+    return result;
+}
+
 #ifdef TUNEHUB_QJS_HEAP_PROBE
 extern void th_android_qjs_peak_reset(void);
 extern size_t th_android_qjs_peak_read(void);
@@ -365,6 +429,49 @@ Java_dev_tunehub_app_TuneHubPython_nativeEjsSmoke(JNIEnv *env, jobject self,
                                                 jstring home) {
     (void)self;
     return run_smoke(env, home, ejs_code, "_tunehub_android_ejs_smoke");
+}
+
+/* The Kotlin store calls this once, before any engine package has been imported. */
+JNIEXPORT jboolean JNICALL
+Java_dev_tunehub_app_TuneHubPython_nativeActivateEngine(
+    JNIEnv *env, jobject self, jstring home, jstring root, jstring yt, jstring ejs) {
+    (void)self;
+    const char *home_path = (*env)->GetStringUTFChars(env, home, NULL);
+    if (!home_path) return JNI_FALSE;
+    const char *source = (*env)->GetStringUTFChars(env, root, NULL);
+    const char *yt_version = source ? (*env)->GetStringUTFChars(env, yt, NULL) : NULL;
+    const char *ejs_version = yt_version ? (*env)->GetStringUTFChars(env, ejs, NULL) : NULL;
+    jboolean ok = JNI_FALSE;
+    pthread_mutex_lock(&runtime_lock);
+    if (ejs_version && runtime_state == 0 && initialize_python(home_path)) {
+        PyGILState_STATE gil = PyGILState_Ensure();
+        PyObject *module = PyImport_ImportModule("tunehub_embedded_extract");
+        PyObject *fn = module ? PyObject_GetAttrString(module, "activate_verified_android_engine") : NULL;
+        PyObject *result = fn ? PyObject_CallFunction(fn, "sss", source, yt_version, ejs_version) : NULL;
+        if (result == Py_True) ok = JNI_TRUE;
+        Py_XDECREF(result);
+        Py_XDECREF(fn);
+        Py_XDECREF(module);
+        PyErr_Clear();
+        PyGILState_Release(gil);
+    }
+    if (!ok) runtime_state = -1;
+    pthread_mutex_unlock(&runtime_lock);
+    if (ejs_version) (*env)->ReleaseStringUTFChars(env, ejs, ejs_version);
+    if (yt_version) (*env)->ReleaseStringUTFChars(env, yt, yt_version);
+    if (source) (*env)->ReleaseStringUTFChars(env, root, source);
+    (*env)->ReleaseStringUTFChars(env, home, home_path);
+    return ok;
+}
+
+JNIEXPORT jstring JNICALL
+Java_dev_tunehub_app_TuneHubPython_nativeEngineDiagnostic(
+    JNIEnv *env, jobject self, jstring home) {
+    (void)self;
+    return run_smoke(env, home,
+        "import json, tunehub_embedded_extract\n"
+        "report = json.dumps(tunehub_embedded_extract.android_engine_diagnostic(), ensure_ascii=True)\n",
+        "_tunehub_modular_engine_smoke");
 }
 
 /* Production metadata-only adapter. No source code or credentials cross JNI. */

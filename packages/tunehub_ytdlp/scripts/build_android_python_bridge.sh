@@ -37,7 +37,7 @@ build() {
   mkdir -p "$(dirname "$output")"
   "$cc" -std=c11 -O2 -fPIC -fvisibility=hidden -Wall -Wextra -Werror \
     -I"$prefix/include/python3.14" -isystem "$QUICKJS/include" -shared "$SOURCE" \
-    "$QUICKJS/$abi/libqjs.a" -L"$prefix/jniLibs" -lpython3.14 -pthread -lm -llog \
+    "$QUICKJS/$abi/libqjs.a" -L"$prefix/jniLibs" -lpython3.14 -lcrypto_python -pthread -lm -llog \
     -Wl,--no-undefined -Wl,--exclude-libs,ALL -Wl,-soname,libtunehub_python.so \
     -Wl,-z,max-page-size=16384 "${PROBE_FLAGS[@]}" -o "$output"
   "$READELF" -d "$output" | grep -F '[libpython3.14.so]'

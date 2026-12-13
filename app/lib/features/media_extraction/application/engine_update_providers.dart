@@ -9,6 +9,7 @@ import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/features/settings/data/settings_storage.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
+import '../data/android_engine_updates.dart';
 import '../data/upstream_engine_release.dart';
 import 'engine_update_service.dart';
 
@@ -73,10 +74,15 @@ final engineCompatibilityProvider = FutureProvider<UpdateCompatibility>((
   return service.compatibility(inventory, latest);
 });
 
+final androidEngineUpdatesProvider = Provider<AndroidEngineUpdates?>((ref) {
+  return Platform.isAndroid ? const AndroidEngineUpdates() : null;
+});
+
 typedef EngineUpdateState = ({
   EngineUpdatePreferences preferences,
   EngineReleaseCheck? check,
   bool checking,
+  AndroidEngineStatus? android,
 });
 
 final engineUpdatesProvider =
@@ -87,15 +93,28 @@ final engineUpdatesProvider =
 class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
   Timer? _timer;
   bool _checking = false;
+  bool _androidWorking = false;
+  Timer? _androidPoll;
   late SettingsStorage _storage;
 
   @override
   Future<EngineUpdateState> build() async {
     _storage = SettingsStorage(ref.watch(discoveryProvider).repository);
-    ref.onDispose(() => _timer?.cancel());
+    ref.onDispose(() {
+      _timer?.cancel();
+      _androidPoll?.cancel();
+    });
+    final android = ref.watch(androidEngineUpdatesProvider);
     final preferences = await _storage.readEngineUpdates();
+    final snapshot = await android?.status();
     if (ref.mounted && preferences.automatic) _schedule(Duration.zero);
-    return (preferences: preferences, check: null, checking: false);
+    if (ref.mounted && snapshot?.state == 'trial_activation') _pollAndroid();
+    return (
+      preferences: preferences,
+      check: null,
+      checking: false,
+      android: snapshot,
+    );
   }
 
   void _schedule(Duration delay) {
@@ -113,6 +132,7 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
       preferences: preferences,
       check: latest.check,
       checking: latest.checking,
+      android: latest.android,
     ));
     _timer?.cancel();
     if (preferences.automatic) _schedule(Duration.zero);
@@ -127,12 +147,20 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
         (!manual && !current.preferences.automatic)) {
       return;
     }
+    if (current.android?.enabled == true) {
+      await performAndroid(AndroidEngineAction.check);
+      if (ref.mounted && state.value?.preferences.automatic == true) {
+        _schedule(state.value!.preferences.interval);
+      }
+      return;
+    }
     _checking = true;
     final service = ref.read(engineUpdateServiceProvider);
     state = AsyncData((
       preferences: current.preferences,
       check: current.check,
       checking: true,
+      android: current.android,
     ));
     try {
       final result = await service.check(
@@ -146,10 +174,65 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
         preferences: preferences,
         check: result,
         checking: false,
+        android: current.android,
       ));
       if (preferences.automatic) _schedule(preferences.interval);
     } finally {
       _checking = false;
+    }
+  }
+
+  void _updateAndroid(AndroidEngineStatus value) {
+    if (!ref.mounted || state.value == null) return;
+    final current = state.value!;
+    state = AsyncData((
+      preferences: current.preferences,
+      check: current.check,
+      checking: current.checking,
+      android: value,
+    ));
+  }
+
+  void _pollAndroid() {
+    _androidPoll?.cancel();
+    _androidPoll = Timer.periodic(const Duration(milliseconds: 350), (
+      timer,
+    ) async {
+      final current = state.value?.android;
+      if (!_androidWorking &&
+          current?.state != 'trial_activation' &&
+          current?.operation == null) {
+        timer.cancel();
+        return;
+      }
+      try {
+        final snapshot = await ref.read(androidEngineUpdatesProvider)?.status();
+        if (snapshot != null && timer.isActive) _updateAndroid(snapshot);
+      } on PlatformException {
+        timer.cancel();
+      }
+    });
+  }
+
+  Future<void> performAndroid(AndroidEngineAction action) async {
+    final android = ref.read(androidEngineUpdatesProvider);
+    if (android == null) return;
+    if (action == AndroidEngineAction.cancel) {
+      _updateAndroid(await android.perform(action));
+      return;
+    }
+    if (_androidWorking) return;
+    _androidWorking = true;
+    _pollAndroid();
+    try {
+      final result = await android.perform(action);
+      _androidPoll?.cancel();
+      _updateAndroid(result);
+    } on PlatformException {
+      _androidPoll?.cancel();
+      if (ref.mounted) _updateAndroid(await android.status());
+    } finally {
+      _androidWorking = false;
     }
   }
 

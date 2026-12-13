@@ -4,10 +4,26 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
+
+// Capabilities and public trust anchors are fixed by the signed APK.
+val engineChannel = providers.environmentVariable("TUNEHUB_ENGINE_CHANNEL").orElse("store").get()
+val engineKeys = providers.environmentVariable("TUNEHUB_ENGINE_PUBLIC_KEYS").orElse("").get()
+val engineRevoked = providers.environmentVariable("TUNEHUB_ENGINE_REVOKED").orElse("").get()
+val engineMinSequence = providers.environmentVariable("TUNEHUB_ENGINE_MIN_SEQUENCE").orElse("1").get().toLong()
+check(engineChannel in setOf("store", "standalone", "test"))
+check(engineKeys.isEmpty() || engineKeys.split(",").all { it.matches(Regex("[A-Za-z0-9+/]{59}=")) })
+check(engineRevoked.isEmpty() || engineRevoked.split(",").all { it.matches(Regex("[a-f0-9]{64}")) })
+check(engineMinSequence in 1 until 9007199254740992L)
+check(engineChannel != "test" || engineKeys.isNotEmpty())
+
 android {
     namespace = "dev.tunehub.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+    buildFeatures { buildConfig = true }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -17,6 +33,11 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "dev.tunehub.app"
+        if (engineChannel == "test") applicationIdSuffix = ".enginetest"
+        buildConfigField("String", "ENGINE_CHANNEL", "\"$engineChannel\"")
+        buildConfigField("String", "ENGINE_KEYS", "\"$engineKeys\"")
+        buildConfigField("String", "ENGINE_REVOKED", "\"$engineRevoked\"")
+        buildConfigField("long", "ENGINE_MIN_SEQUENCE", "${engineMinSequence}L")
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = maxOf(flutter.minSdkVersion, 24)

@@ -59,6 +59,7 @@ class ExtractionException implements Exception {
     'python_init_failed' => 'The embedded Python engine could not start.',
     'engine_start_failed' => 'The extraction engine could not start.',
     'version_mismatch' => 'The bundled extraction engine versions do not match.',
+    'engine_initialization_failed' => 'Restart TuneHub to recover the extraction engine.',
     'output_limit' => 'The extraction result exceeded the size limit.',
     'invalid_json' => 'The extraction engine returned invalid data.',
     _ => 'The extraction engine failed for an unknown reason.',

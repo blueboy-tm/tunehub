@@ -7,6 +7,8 @@ from urllib.parse import urlsplit
 VERSION = '2026.12.06'
 EJS_VERSION = '0.9.0'
 QUICKJS_VERSION = '0.18.0'
+_engine_versions = (VERSION, EJS_VERSION, QUICKJS_VERSION)
+_engine_root = None
 MAX_OUTPUT = 16 * 1024 * 1024
 SC_HOSTS = {'soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com', 'on.soundcloud.com'}
 YT_HOSTS = {'music.youtube.com', 'youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'}
@@ -27,6 +29,94 @@ __tunehub_output[0];
 
 def evaluate_output(native, source):
     return native.eval(_PREFIX + '\n' + source + '\n' + _SUFFIX, 30000)
+
+
+def _probe_engine(root, versions):
+    import hashlib
+    import inspect
+    import _tunehub_quickjs as native
+    import yt_dlp
+    import yt_dlp_ejs
+    from yt_dlp.version import __version__
+    from yt_dlp.globals import supported_js_runtimes
+    from yt_dlp.utils._jsruntime import JsRuntimeInfo
+    from yt_dlp.extractor.youtube.jsc._builtin.quickjs import QuickJSJCP
+    from yt_dlp.extractor.youtube.jsc._builtin.vendor import HASHES, VERSION as vendor_version
+    from yt_dlp_ejs.yt.solver import core, lib
+
+    if (__version__, yt_dlp_ejs.version, native.version()) != versions:
+        raise ValueError('engine versions')
+    if root is None:
+        root = os.path.dirname(os.path.realpath(__file__))
+    for name, module in list(sys.modules.items()):
+        package = name.split('.')[0]
+        if package not in ('yt_dlp', 'yt_dlp_ejs'):
+            continue
+        expected = os.path.join(root, package)
+        origin = getattr(module, '__file__', None)
+        if not origin or not os.path.realpath(origin).startswith(expected + os.sep):
+            raise ValueError('engine origin')
+        paths = getattr(module, '__path__', ())
+        if any(not (os.path.realpath(path) == expected or
+                    os.path.realpath(path).startswith(expected + os.sep)) for path in paths):
+            raise ValueError('engine package path')
+    if vendor_version.split('.')[:2] != versions[1].split('.')[:2]:
+        raise ValueError('EJS series')
+    scripts = {'core': core(), 'lib': lib()}
+    for kind, code in scripts.items():
+        if hashlib.sha3_512(code.encode()).hexdigest() != HASHES[f'yt.solver.{kind}.min.js']:
+            raise ValueError('EJS hash')
+    if 'quickjs' not in supported_js_runtimes.value:
+        raise ValueError('runtime registry')
+    inspect.signature(QuickJSJCP._run_js_runtime).bind(object(), '')
+    JsRuntimeInfo('quickjs-ng', '<embedded>', native.version(), (0, 18, 0))
+    probe = scripts['lib'] + """
+        function require(name) { return (lib?.lib ?? lib)[name]; }
+        if (typeof structuredClone !== 'function') {
+            function structuredClone(x) { return JSON.parse(JSON.stringify(x)); }
+        }
+    """ + scripts['core'] + "\nconsole.log(JSON.stringify(typeof jsc.default === 'function'));"
+    if json.loads(evaluate_output(native, probe)) is not True:
+        raise ValueError('EJS QuickJS probe')
+    return __version__, yt_dlp_ejs.version
+
+
+def activate_verified_android_engine(root, yt_dlp_version, ejs_version):
+    """Called once by Android JNI after signature and tree verification."""
+    from importlib.machinery import PathFinder
+
+    global _engine_root, _engine_versions
+    if sys.platform != 'android' or _engine_root is not None or os.path.realpath(root) != root:
+        return False
+    packages = {'yt_dlp', 'yt_dlp_ejs'}
+    if any(name.split('.')[0] in packages for name in sys.modules):
+        return False
+    if sys.version_info[:3] != (3, 14, 10):
+        return False
+
+    class EngineFinder:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname not in packages:
+                return None
+            spec = PathFinder.find_spec(fullname, [root])
+            if spec is None or spec.origin != os.path.join(root, fullname, '__init__.py'):
+                raise ImportError('verified engine package missing')
+            return spec
+
+    # The root is never placed on sys.path. Only these two top-level
+    # packages resolve there. A failed trial retires this interpreter.
+    sys.meta_path.insert(0, EngineFinder())
+    versions = (yt_dlp_version, ejs_version, QUICKJS_VERSION)
+    _probe_engine(root, versions)
+    _engine_root = root
+    _engine_versions = versions
+    return True
+
+
+def android_engine_diagnostic():
+    yt_dlp, ejs = _probe_engine(_engine_root, _engine_versions)
+    origin = 'modular' if _engine_root is not None else 'bundled'
+    return {'ytDlp': yt_dlp, 'ejs': ejs, 'ytDlpOrigin': origin, 'ejsOrigin': origin, 'quickjsEjs': True}
 
 
 def _source(url):
@@ -208,7 +298,7 @@ def extract_json(url, diagnostics=False):
         from yt_dlp.utils._jsruntime import JsRuntime, JsRuntimeInfo
         from yt_dlp.extractor.youtube.jsc._builtin.quickjs import QuickJSJCP
         from yt_dlp.extractor.youtube.jsc.provider import JsChallengeProviderError
-        if (__version__, yt_dlp_ejs.version, native.version()) != (VERSION, EJS_VERSION, QUICKJS_VERSION):
+        if (__version__, yt_dlp_ejs.version, native.version()) != _engine_versions:
             return _error('version_mismatch')
 
         class EmbeddedQuickJS(JsRuntime):

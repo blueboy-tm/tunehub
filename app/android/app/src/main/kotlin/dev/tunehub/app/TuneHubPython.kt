@@ -21,10 +21,20 @@ internal object TuneHubPython {
     val worker = Executors.newSingleThreadExecutor()
     private var home: File? = null
     private var cleanedHomes = false
+    private var retired = false
     // Shared across Activity/FlutterEngine recreation. Never queue a second extraction.
     val extractionBusy = AtomicBoolean(false)
 
     private external fun nativeExtract(home: String, url: String, diagnostics: Boolean): String
+    private external fun nativeActivateEngine(home: String, root: String, yt: String, ejs: String): Boolean
+    private external fun nativeEngineDiagnostic(home: String): String
+
+    fun engineDiagnostic(context: Context): String =
+        nativeEngineDiagnostic(runtimeHome(context).absolutePath)
+
+    fun prepareSelectedEngine(context: Context) {
+        if (ModularEngineStore.get(context).shouldInitialize()) runtimeHome(context)
+    }
 
     fun extract(context: Context, url: String): String {
         val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
@@ -97,6 +107,7 @@ internal object TuneHubPython {
 
     private fun runtimeHome(context: Context): File {
         // Called only by worker; keep interpreter and assets for process lifetime.
+        if (retired) throw EngineUpdateError("engine_initialization_failed")
         home?.let { return it }
         val debug = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         val start = SystemClock.elapsedRealtimeNanos()
@@ -110,6 +121,31 @@ internal object TuneHubPython {
         step = SystemClock.elapsedRealtimeNanos()
         System.loadLibrary("tunehub_python")
         timing(debug, "native_load", step)
+        val store = ModularEngineStore.get(context)
+        val candidate = try {
+            store.beginRuntime()
+        } catch (_: Exception) {
+            store.storageFailedDuringStartup(importsAttempted = false)
+            null
+        }
+        if (candidate != null) {
+            // Once JNI has attempted imports, this process cannot fall back.
+            retired = true
+            val loaded = try {
+                nativeActivateEngine(runtime.absolutePath, File(candidate.root, "payload").absolutePath,
+                    candidate.manifest.ytDlp, candidate.manifest.ejs)
+            } catch (_: LinkageError) {
+                false
+            }
+            try {
+                store.finishRuntime(candidate, loaded)
+            } catch (_: Exception) {
+                store.storageFailedDuringStartup(importsAttempted = true)
+                throw EngineUpdateError("engine_initialization_failed")
+            }
+            if (!loaded) throw EngineUpdateError("engine_initialization_failed")
+            retired = false
+        }
         home = runtime
         timing(debug, "loader_total", start)
         return runtime

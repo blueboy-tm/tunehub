@@ -113,44 +113,37 @@ python3 packages/tunehub_ytdlp/scripts/modular_engine.py verify \
   --public-key /path/to/trusted-tunehub-public.pem
 ```
 
-The sequence field defines the input for replay prevention in the future
-loader. The host verifier validates its format. Persistent sequence state,
-key rotation, revocation and rollback authorization belong to the activation
-design. Treat rollback to the last locally verified engine as distinct from
-accepting stale release metadata.
+The host verifier validates the sequence format. Android standalone persists
+the highest accepted sequence and checks the APK's trust anchors and
+revocations. Rollback is restricted to the previous verified local engine
+or the permanent bundle.
 
-## Loader and distribution decisions for review
+## Loader and distribution policy
 
-Use the existing update service and Settings controller. Android standalone
-will need a distribution capability fixed by the signed APK build variant.
-The native loader must independently enforce the same capability. At the next
-process cold start, verify the pending manifest and immutable engine directory
-before any yt-dlp or EJS import. Add just that verified engine directory to the
-interpreter's search order ahead of the bundled site-packages, after the fixed
-standard library. Both modules must resolve from the same verified root.
-Keep the previous engine and bundled copy available. Use app-private,
-same-filesystem staging and an atomic pending/active journal while preserving
-the existing extraction lease.
+The Android APK fixes the distribution capability, and the native installer
+and loader enforce it independently of Settings. On a fresh process the
+loader verifies the manifest and immutable engine directory before importing
+either package. A scoped finder resolves yt-dlp and EJS from the same verified
+root while preserving the standard library's import paths. App-private
+staging and the atomic journal keep the previous engine and bundled fallback
+available without interrupting extraction.
 
-Pass the selected manifest's approved versions to the fixed adapter so that
-exact version checks still hold. Compare the manifest to the runtime and
-bridge versions reported by native code. Use a clean native validation process
-for any probe that imports the candidate. If an import fails in the main
-process, quarantine the candidate and resolve fallback on a fresh process.
-Flutter hot restart and Activity recreation keep the current native CPython
-instance alive. Clearing `sys.modules` cannot safely restore a process after
-a failed candidate import.
+The fixed adapter receives the manifest's approved versions and checks the
+actual module origins and versions during the startup trial. If initialization
+fails after imports begin, the app retires that interpreter and recovers on a
+fresh process. Flutter hot restart and Activity recreation keep the current
+native CPython instance alive.
 
 | Channel | Policy |
 | --- | --- |
 | Desktop standalone | Existing app-approved full runtime imports and rollback. A separate desktop source loader would require its own compatibility work. |
-| Android standalone / GitHub | First eligible target for the proposed signed interpreted-only package, activated at a safe process restart. |
+| Android standalone / GitHub | Signed interpreted-only packages activate at a safe native process restart. |
 | Android Google Play | Signed application releases for engine changes. Play has a conditional interpreter exception and still applies its policies to runtime-loaded Python and JavaScript. TuneHub has no channel-specific compliance confirmation for this updater. |
 | iOS development | Controlled experiments belong in a development-only build. Test against the signed bundled fallback with Xcode and device tooling. |
 | iOS App Store | Signed application releases for engine changes. App Review guideline 2.5.2 restricts downloading code that changes app functionality. |
 
 Channel eligibility belongs in trusted build and native configuration.
-Preferences can control checks and prompts. Settings can then project the
+Preferences can control checks and prompts. Settings shows the
 approved available version and signed payload size, active and bundled
 versions, previous verified version, pending restart, rollback availability
 and distribution restrictions from the current controller.
@@ -187,6 +180,9 @@ The Linux host also imported the actual package in isolated host CPython
 3.14.4 and confirmed the expected QuickJS hook shape and offline EJS resource
 loading. That probe exercises neither the native bridge nor CPython 3.14.10
 in the target mobile process. This phase provides build-host packaging and
-verification. The runtime downloader, activation and Settings integration
-belong to the subsequent phases, along with restart, failed initialization,
-rollback and lease regressions for the modular loader.
+verification. The subsequent Android standalone implementation adds the
+runtime downloader, Settings integration, verified native activation, and
+rollback. Its emulator tests exercise restart and failed initialization.
+
+[Phase 2.7.2](ANDROID-MODULAR-ENGINE.md) describes the Android standalone
+installer, activation journal, native compatibility probe, and release gates.
