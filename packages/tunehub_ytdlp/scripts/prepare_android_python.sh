@@ -14,7 +14,7 @@ trap 'rm -rf "$STAGE"' EXIT
 check() { printf '%s  %s\n' "$1" "$2" | sha256sum -c; }
 # The same unmodified, pinned source distribution used by iOS.
 YTDLP_VERSION="$(python3 "$PIN" yt_dlp_version)"
-YTDLP_SHA=cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f
+YTDLP_SHA="$(python3 "$PIN" mobile yt_dlp_source_sha256)"
 YTDLP_ARCHIVE="$CACHE/yt-dlp-$YTDLP_VERSION.tar.gz"
 if [ ! -f "$YTDLP_ARCHIVE" ]; then
   curl -fL --retry 3 \
@@ -32,7 +32,7 @@ grep -F "__version__ = '$YTDLP_VERSION'" "$YTDLP/yt_dlp/version.py"
 # Pure-Python EJS wheel, pinned to the same bytes as iOS. No runtime fetch.
 EJS_VERSION="$(python3 "$PIN" ejs_version)"
 EJS_WHEEL="yt_dlp_ejs-$EJS_VERSION-py3-none-any.whl"
-EJS_SHA=26645e3c6ef8cf9fe1ecd99fbbc56c4e2571ee00d0e405bf042b8ceeed55659b
+EJS_SHA="$(python3 "$PIN" mobile ejs_wheel_sha256)"
 if [ ! -f "$CACHE/$EJS_WHEEL" ]; then
   curl -fL --retry 3 \
     "https://github.com/yt-dlp/ejs/releases/download/$EJS_VERSION/$EJS_WHEEL" \

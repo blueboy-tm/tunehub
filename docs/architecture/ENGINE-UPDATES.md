@@ -86,3 +86,9 @@ test device or emulator:
 ```sh
 flutter test integration_test/android_runtime_update_test.dart -d <device>
 ```
+
+## Modular engine packages
+
+[Phase 2.7.1](MODULAR-ENGINE-PACKAGING.md) records the separate interpreted
+engine format, measured transfer size and build-host signature verification.
+The app continues to select its bundled mobile engine.

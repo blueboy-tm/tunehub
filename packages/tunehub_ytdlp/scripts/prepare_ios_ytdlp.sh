@@ -6,7 +6,7 @@ DEST="$ROOT/app/ios/.generated"
 PIN="$(dirname "$0")/read_runtime_pin.py"
 VERSION="$(python3 "$PIN" yt_dlp_version)"
 CACHE="$ROOT/app/build/ios-runtime-evaluation/yt-dlp-$VERSION.tar.gz"
-SHA=cab73de8438ec1e56bd7bc50d7924e56cce46a75927cd58c5ea9ca8ad0676e4f
+SHA="$(python3 "$PIN" mobile yt_dlp_source_sha256)"
 URL="https://github.com/yt-dlp/yt-dlp/releases/download/$VERSION/yt-dlp.tar.gz"
 mkdir -p "$DEST" "$(dirname "$CACHE")"
 STAGE="$(mktemp -d "$DEST/.ytdlp-stage.XXXXXX")"
