@@ -74,7 +74,8 @@ class RuntimeTests(unittest.TestCase):
 
     def windows_fixture(self, target):
         with zipfile.ZipFile(self.yt, 'w') as z:
-            z.writestr('official/yt-dlp.exe', b'fake yt-dlp')
+            exe = 'yt-dlp_arm64.exe' if target == 'windows-arm64' else 'yt-dlp.exe'
+            z.writestr(f'official/{exe}', b'fake yt-dlp')
             z.writestr('official/_internal/python.dll', b'fake python')
         with zipfile.ZipFile(self.deno, 'w') as z:
             z.writestr('deno.exe', b'fake windows deno')
@@ -100,6 +101,7 @@ class RuntimeTests(unittest.TestCase):
                     runtime.prepare(target, output, self.lock)
                 self.assertEqual((output / 'deno.exe').read_bytes(), b'fake windows deno')
                 self.assertEqual((output / 'yt-dlp/official/yt-dlp.exe').read_bytes(), b'fake yt-dlp')
+                self.assertFalse((output / 'yt-dlp/official/yt-dlp_arm64.exe').exists())
                 self.assertFalse((output / 'deno').exists())
                 self.assertFalse((output.parent / 'not-extracted.exe').exists())
                 manifest = json.loads((output / 'manifest.json').read_text())
@@ -112,6 +114,28 @@ class RuntimeTests(unittest.TestCase):
                 self.assertFalse((output / 'yt-dlp/official/_internal/stale.dll').exists())
                 self.assertFalse((output / 'yt-dlp.exe').exists())
                 self.assertEqual(manifest['files']['deno.exe'], runtime.digest(output / 'deno.exe'))
+
+    def test_windows_arm64_rejects_ambiguous_or_colliding_entry_point(self):
+        for other, error in (
+            ('yt-dlp.exe', 'expected one'),
+            ('YT-DLP.EXE/dependency.dll', 'colliding normalized'),
+        ):
+            with self.subTest(other=other):
+                with zipfile.ZipFile(self.yt, 'w') as z:
+                    z.writestr('yt-dlp_arm64.exe', b'arm64')
+                    z.writestr(other, b'fixture')
+                with tempfile.TemporaryDirectory(dir=self.root) as stage:
+                    with self.assertRaisesRegex(ValueError, error):
+                        runtime.unpack_windows_yt(
+                            self.yt, Path(stage), alternate_executable='yt-dlp_arm64.exe',
+                        )
+
+    def test_windows_x64_rejects_arm64_only_entry_point(self):
+        with zipfile.ZipFile(self.yt, 'w') as z:
+            z.writestr('yt-dlp_arm64.exe', b'arm64')
+        with tempfile.TemporaryDirectory(dir=self.root) as stage:
+            with self.assertRaisesRegex(ValueError, 'expected one'):
+                runtime.unpack_windows_yt(self.yt, Path(stage))
 
     def test_windows_rejects_wrong_zip_member(self):
         target = 'windows-x64'

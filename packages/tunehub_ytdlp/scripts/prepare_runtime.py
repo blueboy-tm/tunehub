@@ -119,11 +119,15 @@ def safe_windows_parts(name):
     return parts
 
 
-def unpack_windows_yt(archive_path, stage, *, executable='yt-dlp.exe', posix=False):
-    """Keep the official tree intact; discover its unique executable."""
+def unpack_windows_yt(archive_path, stage, *, executable='yt-dlp.exe', posix=False,
+                      alternate_executable=None):
+    """Preserve the one-folder tree; normalize an explicitly allowed entry point."""
     seen = {}
     members = set()
     executables = []
+    executable_names = {executable}
+    if alternate_executable is not None:
+        executable_names.add(alternate_executable)
     total = 0
     with zipfile.ZipFile(archive_path) as archive:
         if len(archive.infolist()) > 4096:
@@ -162,11 +166,21 @@ def unpack_windows_yt(archive_path, stage, *, executable='yt-dlp.exe', posix=Fal
                 shutil.copyfileobj(source, out)
             if posix:
                 dest.chmod(0o755 if (info.external_attr >> 16) & 0o111 else 0o644)
-            if parts[-1].lower() == executable:
+            if parts[-1].lower() in executable_names:
                 executables.append(dest.relative_to(stage).as_posix())
     if len(executables) != 1:
         raise ValueError(f'expected one {executable} in official archive')
-    return executables[0]
+    selected = stage / executables[0]
+    if alternate_executable is not None and selected.name.lower() == alternate_executable:
+        # Keep the existing app's manifest/loader contract, without modifying
+        # the PE bytes or moving any of the one-folder dependencies.
+        canonical = selected.with_name(executable)
+        key = canonical.relative_to(stage / 'yt-dlp').as_posix().casefold()
+        if key in seen:
+            raise ValueError('colliding normalized yt-dlp executable path')
+        selected.rename(canonical)
+        selected = canonical
+    return selected.relative_to(stage).as_posix()
 
 
 def tree_files(root):
@@ -194,7 +208,10 @@ def _prepare(target, output, lock, cache):
     with tempfile.TemporaryDirectory(dir=output.parent, prefix='.stage-') as temp:
         stage = Path(temp)
         if windows:
-            yt_name = unpack_windows_yt(yfile, stage)
+            yt_name = unpack_windows_yt(
+                yfile, stage,
+                alternate_executable='yt-dlp_arm64.exe' if target == 'windows-arm64' else None,
+            )
         else:
             yt_name = 'yt-dlp'
             shutil.copyfile(yfile, stage / yt_name)
