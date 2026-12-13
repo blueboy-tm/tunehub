@@ -42,6 +42,35 @@ class DesktopYtDlpBackend implements ExtractionBackend {
     '--', url.toString(),
   ];
 
+  /// Classify fatal CLI errors only. Warnings from a successful/partial
+  /// extraction must not mask the actual fatal reason. Never return raw stderr.
+  static String classifyFailure(String stderr) {
+    final fatal = stderr.toLowerCase().split('\n')
+        .where((line) => line.trimLeft().startsWith('error:')).join('\n');
+    if (fatal.isEmpty) return 'engine_failed';
+    bool has(List<String> markers) => markers.any(fatal.contains);
+    final status = RegExp(r'http error\s+(\d{3})\b').firstMatch(fatal);
+    final http = int.tryParse(status?.group(1) ?? '');
+    if (http == 429 || has(['too many requests', 'rate limit'])) return 'rate_limited';
+    if (has(['not a bot', 'not a robot'])) return 'bot_confirmation';
+    if (has(['confirm your age', 'age-restricted', 'age restricted'])) return 'age_restricted';
+    if (has(['sign in', 'login required', 'login_required', 'log in']) || http == 401) return 'authentication_required';
+    if (has(['not available in your country', 'not available in your region', 'geo-restricted'])) return 'geo_restricted';
+    if (has(['private video', 'video is private'])) return 'private_video';
+    if (has(['members-only', 'members only', 'join this channel'])) return 'members_only';
+    if (has(['video unavailable', 'video is unavailable', 'video has been removed'])) return 'video_unavailable';
+    if (has(['certificate verify failed', 'certificate verification', 'ssl:', 'sslerror', 'tls handshake'])) return 'tls_error';
+    if (has(['timed out', 'read timeout', 'connection timeout'])) return 'network_timeout';
+    if (has(['connection reset', 'connection refused', 'network is unreachable', 'name resolution', 'getaddrinfo failed'])) return 'network_error';
+    if (has(['javascript runtime', 'challenge solving failed', 'challenge solver', 'deno: error'])) return 'javascript_runtime_error';
+    if (has(['no video formats', 'no formats found', 'requested format is not available'])) return 'no_formats';
+    if (has(['unable to extract', 'failed to parse', 'invalid json'])) return 'extractor_parse_error';
+    if (http == 403 || has(['403 forbidden'])) return 'access_denied';
+    if (http != null && http >= 500 && http <= 599) return 'service_unavailable';
+    if (http != null && http >= 400 && http <= 499) return 'http_error';
+    return 'engine_failed';
+  }
+
   @override
   Future<ExtractionPayload> extract(Uri url, {String? cookieFile}) async {
     final runtime = await runtimeInfo();
@@ -113,7 +142,7 @@ class DesktopYtDlpBackend implements ExtractionBackend {
         ];
         diagnostic!(code, List.unmodifiable(categories));
       }
-      if (code != 0) throw const ExtractionException('engine_failed');
+      if (code != 0) throw ExtractionException(classifyFailure(stderr));
       final warnings = <String>[
         if (stderr.contains('warning:')) 'engine_warning',
         if (stderr.contains('javascript runtime')) 'javascript_runtime_warning',

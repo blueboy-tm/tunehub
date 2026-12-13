@@ -105,6 +105,29 @@ void main() {
     expect(args[args.indexOf('--cookies') + 1], cookies);
   });
 
+  test('desktop errors preserve the actual fatal category without raw data', () {
+    const cases = {
+      'ERROR: Sign in to confirm you are not a bot': 'bot_confirmation',
+      'ERROR: Sign in to access this media': 'authentication_required',
+      'ERROR: HTTP Error 429: Too Many Requests': 'rate_limited',
+      'ERROR: HTTP Error 403: Forbidden': 'access_denied',
+      'ERROR: HTTP Error 503: Service Unavailable': 'service_unavailable',
+      'ERROR: certificate verify failed': 'tls_error',
+      'ERROR: connection reset': 'network_error',
+      'ERROR: timed out': 'network_timeout',
+      'ERROR: No video formats found': 'no_formats',
+      'WARNING: sign in to confirm you are not a bot\nERROR: unrelated failure': 'engine_failed',
+      'ERROR: unknown https://private.example/token': 'engine_failed',
+    };
+    for (final entry in cases.entries) {
+      final code = DesktopYtDlpBackend.classifyFailure(entry.key);
+      expect(code, entry.value);
+      expect(ExtractionException(code).toString(), isNot(contains('private.example')));
+    }
+    expect(const ExtractionException('bot_confirmation').message,
+        contains('human verification'));
+  });
+
   test('uses separate CLI arguments, no download or automatic update', () {
     final url = Uri.parse('https://www.youtube.com/watch?v=example&x=1');
     final args = DesktopYtDlpBackend().arguments(url, denoPath: '/trusted/deno', cookieFile: '/private/file with spaces.txt');

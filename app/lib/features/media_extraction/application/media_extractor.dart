@@ -17,8 +17,55 @@ class ExtractionPayload {
 class ExtractionException implements Exception {
   final String code;
   const ExtractionException(this.code);
+  /// Stable, sanitized provider failures shared by desktop and mobile.
+  static const providerCodes = {
+    'bot_confirmation', 'age_restricted', 'authentication_required',
+    'geo_restricted', 'rate_limited', 'private_video', 'members_only',
+    'video_unavailable', 'tls_error', 'network_timeout', 'network_error',
+    'no_formats', 'extractor_parse_error', 'access_denied',
+    'service_unavailable', 'http_error', 'javascript_runtime_error',
+  };
+
+  /// Safe display text; never includes upstream exception text or URLs.
+  /// Presentation can localize this by using [code].
+  String get message => switch (code) {
+    'bot_confirmation' => 'The source requires human verification. Open the original source to resolve it; automatic extraction cannot continue.',
+    'authentication_required' => 'The source requires sign-in to access this media.',
+    'age_restricted' => 'The source requires age verification.',
+    'geo_restricted' => 'This media is not available in your region.',
+    'rate_limited' => 'The source is limiting requests. Try again later.',
+    'private_video' => 'This media is private.',
+    'members_only' => 'This media is restricted to members.',
+    'video_unavailable' => 'This media is unavailable or has been removed.',
+    'tls_error' => 'The secure connection could not be verified.',
+    'network_timeout' => 'The connection to the source timed out.',
+    'network_error' => 'Could not connect to the source.',
+    'no_formats' => 'No usable media formats were found.',
+    'extractor_parse_error' => 'The extraction engine could not interpret the source response.',
+    'access_denied' => 'The source denied access (HTTP 403).',
+    'service_unavailable' => 'The source returned a server error (HTTP 5xx).',
+    'http_error' => 'The source returned an HTTP error.',
+    'javascript_runtime_error' => 'The JavaScript extraction engine failed.',
+    'busy' => 'An extraction is already in progress.',
+    'timeout' => 'The extraction exceeded its time limit.',
+    'unsupported_source' => 'This source or link is not supported.',
+    'provider_disabled' => 'This source is disabled.',
+    'policy_changed' => 'Source settings changed during extraction.',
+    'playlist_not_supported' => 'Playlist extraction is not supported.',
+    'track_required' => 'Select an individual track.',
+    'source_missing' => 'The selected track has no link for this source.',
+    'cookies_not_supported' => 'Cookie files are not supported on this platform.',
+    'cookie_file_missing' => 'The configured cookie file is missing.',
+    'python_init_failed' => 'The embedded Python engine could not start.',
+    'engine_start_failed' => 'The extraction engine could not start.',
+    'version_mismatch' => 'The bundled extraction engine versions do not match.',
+    'output_limit' => 'The extraction result exceeded the size limit.',
+    'invalid_json' => 'The extraction engine returned invalid data.',
+    _ => 'The extraction engine failed for an unknown reason.',
+  };
+
   @override
-  String toString() => 'Media extraction failed ($code)';
+  String toString() => 'Media extraction failed ($code): $message';
 }
 
 class MediaExtractor {

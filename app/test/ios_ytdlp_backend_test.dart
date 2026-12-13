@@ -44,6 +44,18 @@ void main() {
     }
   });
 
+  test('preserves safe provider failures in production replies', () async {
+    final backend = IosYtDlpBackend();
+    for (final code in ExtractionException.providerCodes) {
+      messenger.setMockMethodCallHandler(channel, (_) async =>
+        jsonEncode({'ok': false, 'error': code}));
+      await expectLater(backend.extract(url), throwsA(failure(code)));
+    }
+    messenger.setMockMethodCallHandler(channel, (_) async =>
+      jsonEncode({'ok': false, 'error': 'https://private.example/token'}));
+    await expectLater(backend.extract(url), throwsA(failure('engine_failed')));
+  });
+
   test('timeout leaves native work busy until completion', () async {
     final pending = Completer<String>();
     messenger.setMockMethodCallHandler(channel, (_) => pending.future);

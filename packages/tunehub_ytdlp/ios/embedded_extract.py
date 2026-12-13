@@ -96,10 +96,10 @@ _DIAGNOSTIC_MARKERS = (
     ('private_video', ('private video', 'video is private')),
     ('members_only', ('members-only', 'members only', 'join this channel')),
     ('video_unavailable', ('video unavailable', 'video is unavailable', 'video has been removed')),
-    ('tls_error', ('certificate verify failed', 'certificate verification', 'ssl:')),
+    ('tls_error', ('certificate verify failed', 'certificate verification', 'ssl:', 'sslerror', 'tls handshake')),
     ('network_timeout', ('timed out', 'read timeout', 'connection timeout')),
     ('network_error', ('connection reset', 'connection refused', 'network is unreachable',
-                       'name resolution', 'getaddrinfo failed', 'unable to download')),
+                       'name resolution', 'getaddrinfo failed', 'temporary failure in name resolution')),
     ('no_formats', ('no video formats', 'no formats found', 'requested format is not available')),
     ('extractor_parse_error', ('unable to extract', 'failed to parse', 'invalid json')),
 )
@@ -159,9 +159,37 @@ def _failure_diagnostic(stage, exc, js_stats):
                 category = candidate
                 break
         if category == 'other' and status is not None:
-            category = 'http_error'
+            category = ('access_denied' if status == 403 else
+                        'service_unavailable' if 500 <= status <= 599 else 'http_error')
     return {'stage': stage, 'exception_types': chain, 'http_status': status,
             'category': category, 'expected': expected, 'extractor_site': site, **js_stats}
+
+
+# Return only fixed codes to production callers. Detailed diagnostics remain opt-in.
+_PUBLIC_FAILURES = frozenset({code for code, _ in _DIAGNOSTIC_MARKERS}) | frozenset({
+    'access_denied', 'service_unavailable', 'http_error', 'nonfinite_json',
+})
+
+
+def _failure_reply(stage, exc, js_stats, diagnostics=False):
+    try:
+        detail = _failure_diagnostic(stage, exc, js_stats)
+        category = detail['category']
+        if stage == 'extract' and category in _PUBLIC_FAILURES:
+            code = category
+        elif stage == 'encode' and category == 'nonfinite_json':
+            code = 'invalid_json'
+        elif stage == 'extract' and js_stats['js_errors']:
+            code = 'javascript_runtime_error'
+        else:
+            code = 'engine_failed'
+        result = {'ok': False, 'error': code}
+        if diagnostics:
+            result['diagnostic'] = detail
+        return json.dumps(result)
+    except Exception:
+        return _error('engine_failed')
+
 
 
 def extract_json(url, diagnostics=False):
@@ -240,10 +268,4 @@ def extract_json(url, diagnostics=False):
         stage = 'encode'
         return _encode(info, logger.warnings)
     except Exception as exc:
-        if diagnostics:
-            try:
-                return json.dumps({'ok': False, 'error': 'engine_failed',
-                                   'diagnostic': _failure_diagnostic(stage, exc, js_stats)})
-            except Exception:
-                pass
-        return _error('engine_failed')
+        return _failure_reply(stage, exc, js_stats, diagnostics)

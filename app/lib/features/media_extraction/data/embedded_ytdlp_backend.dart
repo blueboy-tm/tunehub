@@ -21,6 +21,7 @@ class EmbeddedYtDlpBackend implements ExtractionBackend {
     'busy', 'unsupported_source', 'cookies_not_supported', 'python_init_failed',
     'engine_failed', 'version_mismatch', 'playlist_not_supported', 'no_formats',
     'output_limit', 'invalid_json', 'timeout',
+    ...ExtractionException.providerCodes,
   };
   static const _warnings = {
     'engine_warning', 'javascript_runtime_warning', 'engine_outdated',
