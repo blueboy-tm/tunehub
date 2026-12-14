@@ -38,13 +38,13 @@ merely to make a mockup look complete.
 | 6.3 | [Stable progressive loading](6.3-progressive-loading.md) | 6.2 | Planned |
 | 6.3A | [Shared sorting and view ordering](6.3A-sorting.md) | 6.3 | Planned |
 | 6.4 | [Home, search and common actions](6.4-home-search.md) | 6.3A | Planned |
-| 6.5 | [Artist, album and track details](6.5-details.md) | 6.3–6.4 | Planned |
+| 6.5 | [Artist, album and track details](6.5-details.md) | 6.3A, 6.4 | Planned |
 | 6.6 | [Playback-driven source discovery](6.6-source-discovery.md) | 6.3, 6.5 | Planned |
 | 6.7 | [Playable source switching and recovery](6.7-source-switching.md) | 6.6 | Planned |
 | 6.8 | [Device-aware quality and video background](6.8-quality-video.md) | 6.7 | Planned |
 | 6.9 | [Mini Player, Now Playing and source picker](6.9-player-ui.md) | 6.2, 6.6–6.8 | Planned |
 | 6.10 | [Settings, storage and engine UX](6.10-settings.md) | 6.2, 6.8 | Planned |
-| 6.11 | [Polish, accessibility and native verification](6.11-verification.md) | 6.2–6.10 | Planned |
+| 6.11 | [Polish, accessibility and native verification](6.11-verification.md) | 6.1A, 6.2–6.10 | Planned |
 
 ## Existing implementation entry points
 
