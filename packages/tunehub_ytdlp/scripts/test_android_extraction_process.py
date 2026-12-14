@@ -52,6 +52,7 @@ class AndroidExtractionProcessTests(unittest.TestCase):
         harness = (ROOT / 'app/tool/android_modular_engine_smoke.py').read_text()
         ast.parse(harness)
         self.assertIn("device.command('terminate')", harness)
+        self.assertIn("device.command('deadline', timeout=70)", harness)
         self.assertIn("after['mainPid'] == before['mainPid']", harness)
         self.assertIn("after['workerPid'] != before['workerPid']", harness)
 

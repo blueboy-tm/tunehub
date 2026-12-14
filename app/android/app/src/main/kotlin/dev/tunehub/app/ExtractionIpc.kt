@@ -26,7 +26,7 @@ internal object ExtractionIpc {
     val updates = setOf("status", "check", "install", "cancel", "rollback", "restore")
     val smoke = setOf("smoke", "httpsSmoke", "soundcloudSmoke", "v8Smoke", "ejsSmoke",
         "processInfo", "largeReplySmoke")
-    val fixtures = setOf("stage", "interrupt", "abandon", "probe", "rollback", "restore", "status", "terminate")
+    val fixtures = setOf("stage", "interrupt", "abandon", "probe", "rollback", "restore", "status", "terminate", "deadline")
     val codePattern = Regex("[a-z][a-z0-9_]{0,63}")
 
     fun requireOwner(context: Context) {

@@ -105,10 +105,10 @@ class Device:
     def logs(self):
         return self.adb('logcat', '-d', '-v', 'raw', '-s', 'TuneHubEngineFixture:I').splitlines()
 
-    def command(self, action):
+    def command(self, action, timeout=30):
         count = len(self.logs())
         self.start(action)
-        expiry = time.monotonic() + 30
+        expiry = time.monotonic() + timeout
         prefix = action + ' '
         while time.monotonic() < expiry:
             new = self.logs()[count:]
@@ -163,6 +163,15 @@ def exercise(device, root, apk):
     expect_engine(after, BASELINE, 'bundled')
     assert after['mainPid'] == before['mainPid'] and after['workerPid'] != before['workerPid']
     print('PASS private process death and recovery without UI restart', flush=True)
+    started = time.monotonic()
+    assert device.command('deadline', timeout=70) == 'engine_failed'
+    assert 45 <= time.monotonic() - started < 65
+    assert device.pid() == str(after['mainPid'])
+    deadline_recovered = device.command('probe')
+    expect_engine(deadline_recovered, BASELINE, 'bundled')
+    assert deadline_recovered['mainPid'] == after['mainPid']
+    assert deadline_recovered['workerPid'] != after['workerPid']
+    print('PASS native watchdog retires a stuck worker; UI remains alive', flush=True)
     for fixture, error in (
         ('wrong-key', 'signature_invalid'), ('signature', 'signature_invalid'),
         ('tampered', 'signature_invalid'), ('corrupt', 'checksum_invalid'),
@@ -212,10 +221,17 @@ def exercise(device, root, apk):
     device.push(root / 'crash')
     assert device.command('stage')['state'] == 'pending_restart'
     device.adb('shell', 'am', 'force-stop', PACKAGE)
-    assert device.command('probe') == 'engine_failed'
+    first = device.command('probe')
     ui_pid = device.pid()
     assert ui_pid
-    recovered = device.command('probe')
+    # A worker may die before its first Binder connection. In that case
+    # the unsent probe can reach the recovered worker directly; sent calls
+    # must never be replayed by the client.
+    if isinstance(first, dict):
+        recovered = first
+    else:
+        assert first == 'engine_failed', first
+        recovered = device.command('probe')
     assert device.pid() == ui_pid == str(recovered['mainPid'])
     assert str(recovered['workerPid']) != ui_pid
     expect_engine(recovered, BASELINE, 'modular')

@@ -34,7 +34,7 @@ internal object ExtractionClient {
         var timeout: Runnable? = null
         val native = domain == "extract" ||
             (domain == "smoke" && method !in setOf("processInfo", "largeReplySmoke")) ||
-            (domain == "fixture" && method == "probe")
+            (domain == "fixture" && method in setOf("probe", "deadline"))
     }
 
     private val pending = linkedMapOf<Long, Pending>()

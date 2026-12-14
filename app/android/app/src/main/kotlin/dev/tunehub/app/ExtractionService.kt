@@ -120,7 +120,7 @@ class ExtractionService : Service() {
         }
         val native = domain == "extract" ||
             (domain == "smoke" && method !in setOf("processInfo", "largeReplySmoke")) ||
-            (domain == "fixture" && method == "probe")
+            (domain == "fixture" && method in setOf("probe", "deadline"))
         if (admitted.incrementAndGet() > ExtractionIpc.MAX_REQUESTS) {
             admitted.decrementAndGet()
             reject(pipe, "busy")
@@ -216,6 +216,12 @@ class ExtractionService : Service() {
                 ModularEnginePackage.ARCHIVE).writeText("interrupted fixture")
             "rollback", "restore" -> ModularEngineStore.get(this).queueRollback(method == "restore")
             "probe" -> Log.i("TuneHubEngineFixture", TuneHubPython.engineDiagnostic(this))
+            "deadline" -> {
+                // Fixed test-only stall. Exercise the real production watchdog,
+                // not an OOM, untrusted JS or an arbitrary requested duration.
+                Thread.sleep(ExtractionIpc.NATIVE_DEADLINE_MS + 10_000)
+                throw EngineUpdateError("engine_failed")
+            }
             "terminate" -> {
                 Log.i("TuneHubEngineFixture", "TERMINATING_WORKER pid=" + Process.myPid())
                 Process.killProcess(Process.myPid())

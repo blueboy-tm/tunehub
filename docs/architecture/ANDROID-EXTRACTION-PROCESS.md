@@ -77,7 +77,9 @@ before the existing Python, HTTPS, SoundCloud, V8 timeout/recovery and EJS
 checks. No production method accepts arbitrary JS, filenames or process IDs.
 The test-only signed-engine APK additionally terminates its own worker and
 asserts that the original UI PID survives and the next probe uses a different
-worker PID. Its signed crash-on-import fixture must recover the durable trial
+worker PID. A fixed test-only 60-second stall verifies the actual 50-second
+watchdog without executing arbitrary JavaScript or intentionally exhausting
+memory. Its signed crash-on-import fixture must recover the durable trial
 without losing the UI. Run the existing emulator lifecycle harness from
 [ANDROID-MODULAR-ENGINE.md](ANDROID-MODULAR-ENGINE.md).
 
