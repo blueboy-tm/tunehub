@@ -1,16 +1,52 @@
 # TuneHub — engineering guidance
 
-- Keep the pure Dart core independent of Flutter. Preserve identity-first discovery: search, corroborate exact provider identities, fetch direct catalogs, reconcile evidence. Do not broaden catalog pagination into repeated artist-name searches.
-- Keep YouTube Music, YouTube, Spotify and SoundCloud adapters replaceable. Respect provider access restrictions and rate limits; no bypass of access controls. No mandatory backend or personal credentials. Playback is not implemented yet; introduce it only as a separately scoped, authorized feature.
-- Never merge solely by a normalized name. Preserve conflicting ISRCs, distinct editions, verified provenance, artist credits and shared-ID alias distinctions. Prefer precision over unsupported matches.
-- Reuse known IDs, complete fresh metadata and artwork. Preserve progressive loading, bounded request budgets, stable pagination, cache invalidation, and zero new operations for disabled providers.
-- Keep artwork roles and entity associations accurate. Separate source resolution, decode size and display size; retain higher-quality validated images and deduplicate gallery variants.
-- Before changing code, inspect manifests and run analyzers. Restore relevant historical regression tests from the private development archive or add new sanitized tests. Run tests when present and report actual outcomes. Do not claim validation that was not performed.
-- Keep user data, secrets, generated logs, response captures and build outputs out of Git. Do not push or deploy without explicit approval. Keep changes focused and document known limitations.
+## Work order
 
-## Architecture rules
+- Read [docs/README.md](docs/README.md), [docs/ROADMAP.md](docs/ROADMAP.md)
+  and the selected goal's specification before editing. Goals 1–5 are merged;
+  Goal 6 is the next milestone. Do not start unrelated goals.
+- Follow [architecture](docs/architecture/OVERVIEW.md) and the active technical
+  contracts. Historical reports are evidence, not current implementation instructions.
+- One bounded task/PR at a time. Inspect existing code/tests before designing;
+  reuse existing services. Keep changes focused, avoid opportunistic refactors.
+  Do not start visual implementation before owner-approved visual direction.
+- Record exact scope, files changed, checks run, counts, device/build evidence,
+  remaining limitations and next task. Update goal status only with evidence.
+  Stop on failed required tests. No push, merge, deploy or release outside owner approval.
 
-- Follow docs/architecture/OVERVIEW.md. New features are feature-first; controllers expose read-only state through Riverpod. Do not extend the legacy Discovery coordinator with new feature responsibilities.
-- Domain logic is pure Dart; no Flutter or Riverpod imports in tunehub_core. Keep public exports stable. Use explicit dependencies and test doubles; widgets never call provider adapters directly.
-- Personal user data is separate from disposable caches. Preserve existing storage schemas, provider generations, identity precision, artwork and request limits.
-- Run scoped Dart analysis and Flutter analysis separately. Add offline regression tests with sanitized fixtures. Do not merge architecture changes without passing checks and reviewing native smoke tests.
+## Non-negotiable invariants
+
+- Pure Dart core independent of Flutter/Riverpod. Feature-first controllers own
+  feature state and expose read-only state; widgets do not call adapters directly.
+  Keep public exports stable and dependencies explicit. Do not expand the legacy
+  Discovery coordinator into a player, library or recommendation service.
+- Identity first: corroborate exact provider pages and native IDs, fetch direct
+  catalogs, preserve ISRC conflicts, editions, artist credits and provenance.
+  Never merge by name/artwork alone. Possible Sources remain explicit choices;
+  never silently substitute a different or unverified recording.
+- Spotify is metadata only. YM/Y/SC playback only through eligible sources.
+  Zero new operations for disabled providers, recheck policy/generation on
+  publication, preserve bounded request budgets, progressive loading and stable
+  pagination. No DRM, credential acquisition or access-control bypass.
+- Playback First: foreground user requests outrank optional work. Preserve
+  active session on failed staged switches. Do not create competing players
+  except bounded staged candidates; cancel/dispose stale work safely.
+- No raw signed URLs/cookies/credentials/payloads in logs or persistent user
+  data. Preserve relay TLS, scoped headers/cookies, signed manifests, leases,
+  rollback, anti-replay and mobile runtime boundaries. Do not weaken checks to
+  make tests pass.
+- Artwork roles and entity association stay accurate; distinguish source,
+  decode and display dimensions. Reuse validated cache. Personal library data
+  stays separate from disposable caches. Preserve localization and RTL.
+- No mandatory backend, user account or personal API credentials. Keep secrets,
+  generated logs, response captures and build outputs out of Git.
+
+## Verification
+
+Run scoped regression tests and analysis for changed layers; root Dart and
+app Flutter analysis/tests separately. Add sanitized offline fixtures for
+new behaviors. Run relevant Python runtime regressions when changing tooling.
+Native/mobile audio, codec, lifecycle, update and performance claims require
+native smoke tests; report untested platforms explicitly. Do not mistake
+skipped tests, source-wiring CI, simulated playback or historical evidence
+for real-device verification.

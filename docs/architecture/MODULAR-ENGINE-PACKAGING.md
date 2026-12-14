@@ -16,7 +16,7 @@ Android now uses `android/embedded_extract.py` with a scoped `v8` runtime
 and EJS provider registration. iOS development now uses a separate system JavaScriptCore adapter. Both
 require pinned yt-dlp 2026.12.06 and EJS 0.9.0 at baseline; Android additionally
 pins Javet 6.0.2. Upstream EJS version and script hash checks remain active.
-Both platforms retain their complete bundled engine packages. The JSC candidate is debug-only; the production iOS release remains unchanged until resource safety is resolved.
+Both platforms retain their complete bundled engine packages. The integrated iOS WebKit worker is available in Debug/Profile/Release; public distribution remains gated by native/resource validation. Android extraction runs in its private same-UID service. See [iOS runtime](IOS-JSC-RUNTIME.md) and [Android process](ANDROID-EXTRACTION-PROCESS.md).
 
 ## Package and measurements
 
@@ -150,7 +150,9 @@ and distribution restrictions from the current controller.
 [Google Play Device and Network Abuse policy](https://support.google.com/googleplay/android-developer/answer/16559646) ·
 [Apple App Review guideline 2.5.2](https://developer.apple.com/app-store/review/guidelines/#software-requirements)
 
-## Candidate release pipeline proposal
+## Historical candidate release pipeline proposal
+
+The implemented workflow is documented in [Engine release pipeline](ENGINE-RELEASE-PIPELINE.md); this section is design history, not current instructions.
 
 A manually dispatchable GitHub Actions candidate job can query the official
 stable releases, then wait for a matching yt-dlp/EJS pair. Fetch the selected

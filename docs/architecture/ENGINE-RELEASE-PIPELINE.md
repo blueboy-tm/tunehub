@@ -5,7 +5,7 @@ The client contracts remain unchanged. Android standalone uses
 Desktop uses `engine-desktop-stable/runtime-<target>.{json,sig,tar}`.
 The five desktop payloads cover Linux x64/arm64, Windows x64/arm64 and
 macOS universal (both native architectures). iOS and store Android retain
-signed-app updates. The app's bundled runtime lock is not edited by this pipeline.
+signed-app updates. After both feeds publish successfully, the approved workflow verifies and syncs the reviewed bundled runtime lock through a lock-only PR (see [engine updates](ENGINE-UPDATES.md)). Candidate generation itself never edits the committed lock.
 
 ## Candidate generation (no production secrets)
 
@@ -16,8 +16,7 @@ stable yt-dlp release and ignores releases no newer than the bundled version.
 Once both feeds advertise the current version it skips redundant builds unless
 an expected version is explicitly supplied. Feed titles are an optimization,
 not a trust input. GitHub scheduled and manual dispatch workflows require the
-workflow file on the default branch. A feature-branch push can run the
-candidate job before merging.
+workflow file on the default branch. Pull requests run regression checks, not candidate publication. Candidate generation follows the workflow's configured push/schedule/manual triggers.
 
 The candidate builder checks the upstream signed SHA-256 list against the
 existing independently reviewed yt-dlp GPG fingerprint
@@ -106,6 +105,10 @@ immutable-release protections. Existing immutable tags require an explicit
 owner decision about the distribution mechanism. Public unauthenticated release
 access is needed by the existing app downloader. Repository privacy and release
 asset availability have not been independently verified.
+
+## Bundled lock synchronization
+
+The post-publication job re-verifies the reviewed lock and upstream checksums, runs offline regressions, opens a lock-only PR against the default branch and attempts a normal merge with expected head. GitHub Actions must be permitted to create PRs. Branch protection or an advancing base can block it; never bypass protection. No signing keys enter this job. Publication is not undone if lock sync fails. The complete production workflow has not been independently exercised since this integration. An existing equal-sequence desktop feed may block the first V8 feed bootstrap; do not republish/downgrade a sequence to fix it. Review the actual feed and workflow before dispatch.
 
 ## Verification and limitations
 

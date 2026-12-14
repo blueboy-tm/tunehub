@@ -1,4 +1,4 @@
-# iOS system JavaScriptCore via WebKit worker (device evaluation candidate)
+# iOS system JavaScriptCore via WebKit worker (current development runtime)
 
 The first JSC experiment used the public JavaScriptCore C API directly in the
 application process. Its Apple Silicon simulator extraction and offline smoke
@@ -6,12 +6,12 @@ passed, but elapsed-time rejection did not stop a running evaluation. This
 revision replaces that transport with public WebKit APIs on iOS 15+.
 Android remains Javet/V8 and desktop remains Deno. The internal Python eval
 contract and adapter version (1.0.0, not the OS JSC version) remain unchanged
-in this unshipped experiment; the builtin reports transport=webkit_worker
+in the integrated development runtime; the builtin reports transport=webkit_worker
 and inventory checks the actual transport and a finite evaluation.
 
 ## Boundaries
 
-The existing isolated CPython worker still owns yt-dlp/EJS, network requests,
+The existing serialized CPython worker still owns yt-dlp/EJS, network requests,
 TLS validation and source policy. It never evaluates JavaScript in the app
 process. Each eval uses a fresh offscreen WKWebView with an ephemeral data
 store and a fresh blob DedicatedWorker. The fixed local page is loaded via
@@ -50,7 +50,7 @@ publish a result twice. Content-process termination is a sanitized error,
 and a later eval may create a new view. The existing serialized Python
 worker and no-cookie policy remain.
 
-## Release blocker remains
+## Resource and public-release limits
 
 Worker.terminate is a public Web API, and WKNavigationDelegate provides a
 content-process termination notification. Neither gives the application a
@@ -62,8 +62,7 @@ main app process. No private APIs are used. The project owner authorized
 removing the Profile/Release build and eval gates for signed device testing.
 All three build modes use the same bounded WebKit transport; the smoke
 method channel remains Debug-only. This is not approval for App Store
-publication. EJS native-eval failure observed on a physical iPhone and
-remaining resource-model validation must be addressed before public release.
+publication. An earlier Debug EJS smoke failed on a physical iPhone; the owner subsequently reported successful Release playback. This is not a new solver-success measurement. Repeat representative EJS and resource/lifecycle validation before public release.
 OOM tests are not required on real devices.
 
 ## TLS trust on physical devices
@@ -78,7 +77,7 @@ and checks nonempty CA roots, hostname verification and CERT_REQUIRED before
 accepting requests. yt-dlp can use the same installed certifi package. This
 is Mozilla public-root trust, not the iOS system Keychain or user-installed
 roots. Refresh the pin in reviewed signed app updates. No TLS bypass or
-runtime download. Device HTTPS and provider playback must be retested.
+runtime download. Physical-device smoke after the fix reported 113 CA roots and successful verified HTTPS. The owner reported working Release playback; repeat checks for release candidates.
 
 ## Validation
 
@@ -111,8 +110,7 @@ all three providers, cold/warm latency, combined app/WebContent memory,
 content process death recovery, no WebKit network activity, background and
 foreground transitions, and physical iPhone audio. Keep native and browser
 process measurements separate. The prior direct-JSC simulator numbers do
-not apply to this transport. Current WebKit code has not been compiled or
-run on Xcode in the editing environment; source-wiring CI is not device proof.
+not apply to this transport. The owner tested the integrated Release application on a physical iPhone; source-wiring CI alone is not device proof. Record fresh native evidence for future changes.
 
 Apple public API references:
 - https://developer.apple.com/documentation/webkit/wkwebview/loadsimulatedrequest(_:response:responsedata:)

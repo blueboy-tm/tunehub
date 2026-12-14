@@ -1,22 +1,70 @@
 # TuneHub app
 
-Native Flutter discovery client backed by the local `tunehub_core` Dart package.
+Native Flutter client backed by the local pure Dart core. See the
+[roadmap](../docs/ROADMAP.md) and [architecture index](../docs/README.md).
 
+## Local checks
+
+From app/:
 ```sh
-# From app/
 flutter pub get
 flutter analyze
-flutter run -d linux
-flutter build linux --release
-flutter build apk --debug
+flutter test
 ```
 
-Use the appropriate Android SDK/JDK, Xcode or Visual Studio toolchain for other native platforms. Release signing must be configured before distribution.
+Resolve the committed dependency constraints; review generated lockfile/plugin
+changes. Do not commit generated runtime payloads, personal signing settings,
+local user data or raw provider captures.
 
-TuneHub plays one track at a time in the foreground. Tap the Mini Player to open Now Playing for artwork, progress, seeking and volume. Playback continues while browsing the app. At the end of the track, Replay starts the same track on request. Volume is retained for the app session. Seeking is available when the stream reports a duration and supports seeking. Linux playback requires libmpv.
+## Native development
 
-Now Playing lists eligible audio qualities and offers video and resolution selection on supported YouTube and YouTube Music recordings. Audio is the default. Quality changes use the current extraction until the selected rendition needs fresh URLs. TuneHub supports combined video streams and direct video with a separate direct audio stream. DRM and fragment-only streams remain ineligible. Building Linux video support requires the libmpv and libepoxy development libraries.
+Desktop: install the host toolchain and follow
+[desktop runtime preparation](../docs/architecture/MEDIA-EXTRACTION.md).
+Linux video builds require libmpv and libepoxy development libraries.
+`flutter run -d linux`, `flutter run -d macos` or `flutter run -d windows`
+on their respective hosts. Runtime download and signing configuration are
+described in [engine updates](../docs/architecture/ENGINE-UPDATES.md).
 
-Run the Linux quality and video smoke test with `flutter test -d linux integration_test/playback_quality_native_smoke_test.dart`. It generates short local fixtures with FFmpeg and libx264. Pass `--dart-define=PLAYBACK_YTDLP_RUNTIME=/absolute/path/to/runtime` to include the live public YouTube check using an installed TuneHub extraction runtime.
+Android (API 29+, arm64-v8a and x86_64 targets): from repository root,
+```sh
+bash packages/tunehub_ytdlp/scripts/prepare_android_python.sh
+bash packages/tunehub_ytdlp/scripts/build_android_python_bridge.sh
+cd app
+flutter pub get
+flutter run -d DEVICE
+```
+Rebuild the bridge after Python preparation. See [V8 runtime](../docs/architecture/ANDROID-V8-RUNTIME.md)
+and [extraction process](../docs/architecture/ANDROID-EXTRACTION-PROCESS.md).
 
-Local application data is stored outside the repository through `path_provider`. Provider settings and Storage & Cache controls are available within the app. Do not commit user data, local signing secrets or generated diagnostic captures.
+iOS (macOS/Xcode, signed physical-device build):
+```sh
+bash packages/tunehub_ytdlp/scripts/prepare_ios_python.sh
+bash packages/tunehub_ytdlp/scripts/prepare_ios_ytdlp.sh
+bash packages/tunehub_ytdlp/scripts/prepare_ios_ejs.sh
+cd app
+flutter pub get
+flutter run --release -d DEVICE
+```
+Python preparation includes pinned certifi. See [iOS WebKit runtime](../docs/architecture/IOS-JSC-RUNTIME.md).
+Device signing and CocoaPods/toolchain requirements apply to Apple builds.
+Keep local signing credentials outside Git.
+
+## Playback
+
+Tap a playable track to open a single session; Mini Player persists while
+browsing. Now Playing offers seek, volume, eligible audio/video quality
+switching and explicit track details. Mobile background audio supports system
+play/pause/seek/stop and local artwork. Video-mode background audio continuity
+is a Goal 6 requirement, not verified current behavior. No queue or library
+yet. See [playback](../docs/architecture/PLAYBACK-V1.md) and
+[background audio](../docs/architecture/MOBILE-BACKGROUND-AUDIO.md).
+
+Linux native quality smoke:
+```sh
+flutter test -d linux integration_test/playback_quality_native_smoke_test.dart
+```
+The test generates local fixtures with FFmpeg/libx264; those developer tools
+are not runtime dependencies. Optional
+`--dart-define=PLAYBACK_YTDLP_RUNTIME=/absolute/path/to/runtime` enables the
+live public YouTube check. Physical device/native validation is separate from
+offline Flutter tests. Report actual platform, configuration, and results.
