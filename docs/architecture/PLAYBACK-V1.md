@@ -25,7 +25,9 @@ retain their existing selection and lease rules.
 
 Debug-only `playback.timing` records `resolve_ready` (request through eligible
 format selection) and `first_ready` (first ready and playing player snapshot,
-not a measurement of audible output). Fallback attempts are marked separately.
+not a measurement of audible output). `elapsed_ms` is measured from the
+original request even across a direct-to-HLS fallback. `attempt_ms` measures
+the current attempt separately; fallback attempts are marked explicitly.
 Only fixed stage names, elapsed milliseconds, provider labels and a fallback
 flag are logged. No media URLs or credentials are included.
 

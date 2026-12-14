@@ -152,10 +152,15 @@ class PlaybackController extends Notifier<PlaybackView> {
     ref.read(providerPolicyControllerProvider).enabled,
   );
 
-  Future<void> _start(PlaybackRequest request, {PlaybackVariant? alternate}) {
+  Future<void> _start(
+    PlaybackRequest request, {
+    PlaybackVariant? alternate,
+    Stopwatch? requestClock,
+  }) {
     _cancelQualitySwitch();
     final generation = ++_generation;
-    final startup = Stopwatch()..start();
+    final attempt = Stopwatch()..start();
+    final startup = requestClock ?? attempt;
     var readyLogged = false;
     void logReady(PlaybackSnapshot snapshot) {
       if (readyLogged || !snapshot.ready || !snapshot.playing) return;
@@ -163,6 +168,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       debugDiagnostic(
         'playback.timing',
         () => 'stage=first_ready elapsed_ms=${startup.elapsedMilliseconds} '
+            'attempt_ms=${attempt.elapsedMilliseconds} '
             'provider=${playbackProviderLabel(request.source.provider)} '
             'fallback=${alternate != null}',
       );
@@ -265,6 +271,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           'playback.timing',
           () => 'stage=${alternate == null ? "resolve_ready" : "fallback_ready"} '
               'elapsed_ms=${startup.elapsedMilliseconds} '
+              'attempt_ms=${attempt.elapsedMilliseconds} '
               'provider=${playbackProviderLabel(request.source.provider)}',
         );
         final format = variant.format;
@@ -292,6 +299,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           generation,
           request,
           fallback: fallback,
+          requestClock: startup,
           onSnapshot: logReady,
         );
         stage = 'playback.backend_open';
@@ -385,6 +393,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     int generation,
     PlaybackRequest request, {
     PlaybackVariant? fallback,
+    Stopwatch? requestClock,
     void Function(PlaybackSnapshot)? onSnapshot,
   }) {
     bool active() => _current(generation) && identical(_backend, backend);
@@ -404,7 +413,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           'playback.format_fallback',
           () => 'status=403 from=direct to=hls',
         );
-        unawaited(_start(request, alternate: fallback));
+        unawaited(
+          _start(request, alternate: fallback, requestClock: requestClock),
+        );
         return;
       }
       _fail(generation, request, 'playback_failed');

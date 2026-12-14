@@ -352,6 +352,10 @@ void main() {
   test(
     'a direct YouTube Music 403 tries one audio HLS rendition from the same extraction',
     () async {
+      final messages = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => messages.add(message ?? '');
+      addTearDown(() => debugPrint = original);
       final backends = <FakeBackend>[];
       var extractions = 0;
       final container = ProviderContainer(
@@ -376,11 +380,23 @@ void main() {
       final controller = container.read(playbackControllerProvider.notifier);
       await controller.playTrack(track('A', {'YM': ym}));
       expect(backends.single.openedFormat?.id, '251');
+      // Distinguish the original request clock from the fallback attempt.
+      await Future<void>.delayed(const Duration(milliseconds: 30));
       backends.single.failures.add(PlaybackFailure.initialFormatForbidden);
       await pumpEventQueue();
       expect(backends.map((b) => b.openedFormat?.id), ['251', '233']);
       expect(backends.first.disposed, isTrue);
       expect(extractions, 1);
+      final timing = messages.singleWhere(
+        (line) => line.contains('stage=first_ready') &&
+            line.contains('fallback=true'),
+      );
+      final match = RegExp(r'elapsed_ms=(\d+) attempt_ms=(\d+)')
+          .firstMatch(timing)!;
+      expect(
+        int.parse(match[1]!) - int.parse(match[2]!),
+        greaterThanOrEqualTo(25),
+      );
       expect(
         container.read(playbackControllerProvider).phase,
         PlaybackPhase.active,
