@@ -56,6 +56,23 @@ class AndroidExtractionProcessTests(unittest.TestCase):
         self.assertIn("after['mainPid'] == before['mainPid']", harness)
         self.assertIn("after['workerPid'] != before['workerPid']", harness)
 
+    def test_reload_drains_and_waits_for_binder_death(self):
+        service = (NATIVE / 'ExtractionService.kt').read_text()
+        client = (NATIVE / 'ExtractionClient.kt').read_text()
+        self.assertIn('!startupFinished.get() || admitted.get() != 0', service)
+        self.assertIn('snapshot["restartRequired"] == true', service)
+        self.assertIn('if (pending.values.any { it.sent }) return', client)
+        self.assertIn('service.linkToDeath(recipient, 0)', client)
+        self.assertIn('if (binder.isBinderAlive)', client)
+        self.assertIn('control(switching, "activationStatus")', client)
+        self.assertIn('!switching.recovering', client)
+        self.assertIn('call.method in setOf("install", "rollback", "restore", "reload")', client)
+        harness = (ROOT / 'app/tool/android_modular_engine_smoke.py').read_text()
+        self.assertIn("device.command('stageReload', timeout=150)", harness)
+        self.assertIn("switched['mainPid'] == old['mainPid']", harness)
+        self.assertIn("switched['workerPid'] != old['workerPid']", harness)
+        self.assertIn("Native call was interrupted", harness)
+
 
 if __name__ == '__main__':
     unittest.main()

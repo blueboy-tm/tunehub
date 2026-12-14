@@ -116,7 +116,7 @@ internal object ExtractionClient {
         val app = context ?: return
         val binding = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                if (connection !== this) return
+                if (connection !== this || remoteBinder === service) return
                 // A replacement connection can race the old DeathRecipient.
                 if (remoteBinder != null && remoteBinder !== service) {
                     connectionLost()
@@ -245,7 +245,7 @@ internal object ExtractionClient {
             return
         }
         call.complete(value, error)
-        reload?.let(::pumpReload)
+        if (call.domain != "control") reload?.let(::pumpReload)
     }
 
     private fun beginReload(snapshot: Map<*, *>, call: Pending) {
@@ -306,6 +306,8 @@ internal object ExtractionClient {
             val snapshot = value as? Map<*, *>
             if (error != null || snapshot == null) {
                 failReload(switching, error ?: "update_failed")
+            } else if (snapshot["state"] == "trial_activation") {
+                failReload(switching, "engine_initialization_failed")
             } else if (snapshot["state"] == "rollback_required" &&
                 snapshot["restartRequired"] == true && !switching.recovering) {
                 // Failed candidate import retired the interpreter. Its journal
@@ -323,8 +325,11 @@ internal object ExtractionClient {
         if (reload !== switching) return
         switching.timeout?.let { main.removeCallbacks(it) }
         reload = null
-        switching.complete(value, null)
-        resumeQueued()
+        try {
+            switching.complete(value, null)
+        } finally {
+            resumeQueued()
+        }
     }
 
     private fun resumeQueued() {
@@ -372,7 +377,10 @@ internal object ExtractionClient {
     private fun bindingFailed() {
         val switching = reload
         if (switching == null) disconnect()
-        else failReload(switching, "engine_failed")
+        else {
+            switching.phase = ReloadPhase.ACTIVATE
+            failReload(switching, "engine_failed")
+        }
     }
 
     private fun connectionLost() {
