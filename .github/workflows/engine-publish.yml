@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       native_and_license_reviewed:
-        description: 'I verified target compatibility and redistribution requirements for this exact candidate'
+        description: 'I verified Android V8 isolation, ABI and EJS compatibility, desktop compatibility and redistribution for this exact candidate'
         required: true
         type: boolean
         default: false

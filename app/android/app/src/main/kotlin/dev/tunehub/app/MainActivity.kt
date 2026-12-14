@@ -102,15 +102,14 @@ class MainActivity : FlutterActivity() {
             "dev.tunehub/android_python_smoke",
         ).also { channel ->
             channel.setMethodCallHandler { call, result ->
-                if (call.method !in listOf("smoke", "httpsSmoke", "soundcloudSmoke", "quickjsSmoke", "pythonQuickjsSmoke", "ejsSmoke")) {
+                if (call.method !in listOf("smoke", "httpsSmoke", "soundcloudSmoke", "v8Smoke", "ejsSmoke")) {
                     result.notImplemented()
                 } else {
                     TuneHubPython.worker.execute {
                         try {
                             val report = when (call.method) {
                                 "ejsSmoke" -> TuneHubPython.ejsSmoke(context)
-                                "pythonQuickjsSmoke" -> TuneHubPython.pythonQuickjsSmoke(context)
-                                "quickjsSmoke" -> TuneHubPython.quickjsSmoke()
+                                "v8Smoke" -> TuneHubPython.v8Smoke(context)
                                 "httpsSmoke" -> TuneHubPython.httpsSmoke(context)
                                 "soundcloudSmoke" -> TuneHubPython.soundcloudSmoke(context)
                                 else -> TuneHubPython.smoke(context)

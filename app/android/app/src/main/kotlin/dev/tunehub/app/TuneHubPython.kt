@@ -69,17 +69,9 @@ internal object TuneHubPython {
     fun ejsSmoke(context: Context): String =
         nativeEjsSmoke(runtimeHome(context).absolutePath)
 
-    private external fun nativePythonQuickjsSmoke(home: String): String
+    private external fun nativeV8Smoke(home: String): String
 
-    fun pythonQuickjsSmoke(context: Context): String =
-        nativePythonQuickjsSmoke(runtimeHome(context).absolutePath)
-
-    private external fun nativeQuickjsSmoke(): String
-
-    fun quickjsSmoke(): String {
-        System.loadLibrary("tunehub_python")
-        return nativeQuickjsSmoke()
-    }
+    fun v8Smoke(context: Context): String = nativeV8Smoke(runtimeHome(context).absolutePath)
 
     private external fun nativeSmoke(home: String): String
 

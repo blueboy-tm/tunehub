@@ -139,7 +139,7 @@ class Device:
 
 def expect_engine(status, version, origin):
     expected = {'ytDlp': version, 'ejs': '0.9.0', 'ytDlpOrigin': origin,
-                'ejsOrigin': origin, 'quickjsEjs': True}
+                'ejsOrigin': origin, 'v8Ejs': True}
     assert isinstance(status, dict) and status.get('origins') == expected, status
     assert status['activeYtDlp'] == version and status['activeEjs'] == '0.9.0', status
 
@@ -149,7 +149,7 @@ def exercise(device, root, apk):
     assert device.adb('shell', 'pm', 'clear', PACKAGE) == 'Success'
     device.adb('shell', 'mkdir', '-p', INBOX)
     expect_engine(device.command('probe'), BASELINE, 'bundled')
-    print('PASS bundled CPython and offline EJS/QuickJS probe', flush=True)
+    print('PASS bundled CPython and offline EJS/V8 probe', flush=True)
     for fixture, error in (
         ('wrong-key', 'signature_invalid'), ('signature', 'signature_invalid'),
         ('tampered', 'signature_invalid'), ('corrupt', 'checksum_invalid'),

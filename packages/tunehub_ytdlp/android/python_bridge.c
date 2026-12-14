@@ -2,7 +2,6 @@
 #include <Python.h>
 #include <jni.h>
 #include <pthread.h>
-#include <quickjs.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -72,15 +71,10 @@ Java_dev_tunehub_app_ModularEnginePackage_nativeSha3(JNIEnv *env, jobject self, 
     return result;
 }
 
-#ifdef TUNEHUB_QJS_HEAP_PROBE
-extern void th_android_qjs_peak_reset(void);
-extern size_t th_android_qjs_peak_read(void);
-/* Set only during a debug production-channel request, on the serial worker. */
-static _Thread_local int heap_probe_enabled;
-#endif
 
-static PyObject *PyInit__tunehub_quickjs(void);
+static PyObject *PyInit__tunehub_v8(void);
 static double monotonic_seconds(void);
+static _Thread_local JNIEnv *js_env = NULL;
 
 /* Process lifetime interpreter, serialized even across Activity recreation. */
 static pthread_mutex_t runtime_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -90,7 +84,7 @@ static int initialize_python(const char *home) {
     if (runtime_state != 0) return runtime_state == 1;
     runtime_state = -1;
     if (Py_IsInitialized()) return 0;
-    if (PyImport_AppendInittab("_tunehub_quickjs", PyInit__tunehub_quickjs) != 0) return 0;
+    if (PyImport_AppendInittab("_tunehub_v8", PyInit__tunehub_v8) != 0) return 0;
 
     PyConfig config;
     PyConfig_InitIsolatedConfig(&config);
@@ -181,8 +175,10 @@ static jstring run_smoke(JNIEnv *env, jstring home, const char *code,
     PyGILState_STATE gil = PyGILState_Ensure();
     PyObject *module = PyImport_AddModule(module_name);
     PyObject *globals = module ? PyModule_GetDict(module) : NULL;
+    js_env = env;
     PyObject *result = globals ? PyRun_String(code, Py_file_input,
                                               globals, globals) : NULL;
+    js_env = NULL;
     jstring response = NULL;
     if (result != NULL) {
         PyObject *report = PyDict_GetItemString(globals, "report");
@@ -231,193 +227,99 @@ Java_dev_tunehub_app_TuneHubPython_nativeSoundCloudSmoke(JNIEnv *env, jobject se
     return run_smoke(env, home, soundcloud_code, "_tunehub_android_soundcloud_smoke");
 }
 
-/* Fixed native smoke only; no arbitrary JS accepted from Flutter. */
-typedef struct {
-    double deadline;
-    int interrupted;
-} QuickjsLimit;
-
 static double monotonic_seconds(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-static int quickjs_interrupt(JSContext *ctx, void *opaque) {
-    (void)ctx;
-    QuickjsLimit *limit = opaque;
-    if (monotonic_seconds() < limit->deadline) return 0;
-    limit->interrupted = 1;
-    return 1;
-}
-
-static int quickjs_check(JSContext *ctx, const char *code, const char *expected) {
-    JSValue value = JS_Eval(ctx, code, strlen(code), "smoke.js", JS_EVAL_TYPE_GLOBAL);
-    int ok = 0;
-    if (JS_IsException(value)) {
-        JSValue exc = JS_GetException(ctx);
-        JS_FreeValue(ctx, exc);
-        ok = expected == NULL;
-    } else if (expected != NULL) {
-        const char *actual = JS_ToCString(ctx, value);
-        ok = actual && strcmp(actual, expected) == 0;
-        if (actual) JS_FreeCString(ctx, actual);
-    }
-    JS_FreeValue(ctx, value);
-    return ok;
-}
-
-static const char *json_bool(int value) { return value ? "true" : "false"; }
-
-JNIEXPORT jstring JNICALL
-Java_dev_tunehub_app_TuneHubPython_nativeQuickjsSmoke(JNIEnv *env, jobject self) {
-    (void)self;
-    JSRuntime *rt = JS_NewRuntime();
-    if (!rt) return (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"runtime_init\"}");
-    JS_SetMemoryLimit(rt, 64 * 1024 * 1024);
-    JS_SetMaxStackSize(rt, 256 * 1024);
-    QuickjsLimit limit = {monotonic_seconds() + 2.0, 0};
-    JS_SetInterruptHandler(rt, quickjs_interrupt, &limit);
-    JSContext *ctx = JS_NewContext(rt);
-    if (!ctx) {
-        JS_FreeRuntime(rt);
-        return (*env)->NewStringUTF(env, "{\"ok\":false,\"error\":\"context_init\"}");
-    }
-    int eval = quickjs_check(ctx,
-        "JSON.stringify([Array.from(new Uint8Array([3,1,2])).sort((a,b)=>a-b),"
-        "String(2n ** 10n), /a+/g.test('aaa')])", "[[1,2,3],\"1024\",true]");
-    limit.deadline = monotonic_seconds() + 2.0;
-    limit.interrupted = 0;
-    int exception = quickjs_check(ctx, "throw new Error('fixed test')", NULL) && !limit.interrupted;
-    limit.deadline = monotonic_seconds() + 0.1;
-    limit.interrupted = 0;
-    int timeout = quickjs_check(ctx, "while (true) {}", NULL) && limit.interrupted;
-    limit.deadline = monotonic_seconds() + 2.0;
-    limit.interrupted = 0;
-    int recovery = quickjs_check(ctx, "String(6 * 7)", "42");
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
-    char report[512];
-    snprintf(report, sizeof(report),
-        "{\"ok\":%s,\"version\":\"%s\",\"eval\":%s,\"exception\":%s,"
-        "\"interrupted\":%s,\"recovery\":%s}",
-        json_bool(eval && exception && timeout && recovery), JS_GetVersion(),
-        json_bool(eval), json_bool(exception), json_bool(timeout), json_bool(recovery));
-    return (*env)->NewStringUTF(env, report);
-}
-
-// Internal Python API: synchronous JS evaluation with an explicit string result.
-// A fresh runtime per call isolates state and makes cleanup deterministic.
-// This is not exposed as an arbitrary-code Flutter method.
-static PyObject *python_quickjs_eval(PyObject *self, PyObject *args) {
+/* Internal Python API only; the serial JNI worker owns this thread's env. */
+static PyObject *python_v8_eval(PyObject *self, PyObject *args) {
     (void)self;
     PyObject *source = NULL;
-    int timeoutMs = 5000;
-    if (!PyArg_ParseTuple(args, "U|i:eval", &source, &timeoutMs)) return NULL;
-    if (timeoutMs < 1 || timeoutMs > 30000) {
+    int timeout = 5000;
+    if (!PyArg_ParseTuple(args, "U|i:eval", &source, &timeout)) return NULL;
+    if (timeout < 1 || timeout > 30000) {
         PyErr_SetString(PyExc_ValueError, "timeout_ms must be 1..30000");
         return NULL;
     }
-    Py_ssize_t sourceLen = 0;
-    const char *code = PyUnicode_AsUTF8AndSize(source, &sourceLen);
+    Py_ssize_t size = 0;
+    const char *code = PyUnicode_AsUTF8AndSize(source, &size);
     if (!code) return NULL;
-    if (sourceLen > 8 * 1024 * 1024) {
+    if (size > 8 * 1024 * 1024) {
         PyErr_SetString(PyExc_ValueError, "JavaScript input too large");
         return NULL;
     }
-
-#ifdef TUNEHUB_QJS_HEAP_PROBE
-    th_android_qjs_peak_reset();
-#endif
-    JSRuntime *rt = JS_NewRuntime();
-    if (!rt) return PyErr_NoMemory();
-    JS_SetMemoryLimit(rt, 256 * 1024 * 1024);
-    JS_SetMaxStackSize(rt, 256 * 1024);
-    QuickjsLimit limit = {monotonic_seconds() + timeoutMs / 1000.0, 0};
-    JS_SetInterruptHandler(rt, quickjs_interrupt, &limit);
-    JSContext *ctx = JS_NewContext(rt);
-    if (!ctx) {
-        JS_FreeRuntime(rt);
+    JNIEnv *env = js_env;
+    if (!env) {
+        PyErr_SetString(PyExc_RuntimeError, "V8 unavailable");
+        return NULL;
+    }
+    if ((*env)->PushLocalFrame(env, 8) < 0) {
+        (*env)->ExceptionClear(env);
         return PyErr_NoMemory();
     }
-
     PyObject *result = NULL;
-    JSValue value = JS_Eval(ctx, code, (size_t)sourceLen, "tunehub.js", JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException(value)) {
-        JSValue exc = JS_GetException(ctx);
-        JS_FreeValue(ctx, exc);
-        PyErr_SetString(limit.interrupted ? PyExc_TimeoutError : PyExc_RuntimeError,
-                        limit.interrupted ? "JavaScript deadline exceeded" : "JavaScript evaluation failed");
-    } else if (!JS_IsString(value)) {
-        PyErr_SetString(PyExc_TypeError, "JavaScript must return a string");
-    } else {
-        size_t outputLen = 0;
-        const char *output = JS_ToCStringLen(ctx, &outputLen, value);
-        if (!output) {
-            JSValue exc = JS_GetException(ctx);
-            JS_FreeValue(ctx, exc);
-            PyErr_SetString(PyExc_RuntimeError, "JavaScript string conversion failed");
-        } else {
-            if (outputLen > 4 * 1024 * 1024) {
-                PyErr_SetString(PyExc_ValueError, "JavaScript output too large");
-            } else {
-                result = PyUnicode_DecodeUTF8(output, (Py_ssize_t)outputLen, "strict");
-            }
-            JS_FreeCString(ctx, output);
+    jclass cls = (*env)->FindClass(env, "dev/tunehub/app/EmbeddedV8");
+    if (!cls || (*env)->ExceptionCheck(env)) goto done;
+    jmethodID method = (*env)->GetStaticMethodID(env, cls, "evaluate", "([BI)[B");
+    if (!method || (*env)->ExceptionCheck(env)) goto done;
+    jbyteArray input = (*env)->NewByteArray(env, (jsize)size);
+    if (!input || (*env)->ExceptionCheck(env)) goto done;
+    (*env)->SetByteArrayRegion(env, input, 0, (jsize)size, (const jbyte *)code);
+    if ((*env)->ExceptionCheck(env)) goto done;
+    jbyteArray output = (jbyteArray)(*env)->CallStaticObjectMethod(env, cls, method, input, (jint)timeout);
+    if ((*env)->ExceptionCheck(env)) {
+        jthrowable failure = (*env)->ExceptionOccurred(env);
+        (*env)->ExceptionClear(env);
+        jclass deadline = (*env)->FindClass(env, "com/caoccao/javet/exceptions/JavetTerminatedException");
+        if (deadline && failure && (*env)->IsInstanceOf(env, failure, deadline)) {
+            PyErr_SetString(PyExc_TimeoutError, "JavaScript deadline exceeded");
         }
+        goto done;
     }
-    JS_FreeValue(ctx, value);
-#ifdef TUNEHUB_QJS_HEAP_PROBE
-    if (heap_probe_enabled) {
-        JSMemoryUsage usage = {0};
-        JS_ComputeMemoryUsage(rt, &usage);
-        __android_log_print(ANDROID_LOG_INFO, "TuneHubQJS",
-            "ANDROID_QJS_HEAP ok=%d source_bytes=%zu peak_heap_bytes=%zu "
-            "heap_limit_bytes=%zu heap_before_context_free_bytes=%zu interrupted=%d",
-            result != NULL, (size_t)sourceLen, th_android_qjs_peak_read(),
-            (size_t)usage.malloc_limit, (size_t)usage.malloc_size, limit.interrupted);
+    if (!output) goto done;
+    jsize length = (*env)->GetArrayLength(env, output);
+    if (length > 4 * 1024 * 1024) {
+        PyErr_SetString(PyExc_ValueError, "JavaScript output too large");
+        goto done;
     }
-#endif
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, output, NULL);
+    if (!bytes) goto done;
+    result = PyUnicode_DecodeUTF8((const char *)bytes, (Py_ssize_t)length, "strict");
+    (*env)->ReleaseByteArrayElements(env, output, bytes, JNI_ABORT);
+done:
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->PopLocalFrame(env, NULL);
+    if (!result && !PyErr_Occurred()) PyErr_SetString(PyExc_RuntimeError, "V8 evaluation failed");
     return result;
 }
 
-static PyObject *python_quickjs_version(PyObject *self, PyObject *unused) {
+static PyObject *python_v8_version(PyObject *self, PyObject *unused) {
     (void)self;
     (void)unused;
-    return PyUnicode_FromString(JS_GetVersion());
+    return PyUnicode_FromString("6.0.2");
 }
 
-static PyMethodDef quickjs_methods[] = {
-    {"eval", python_quickjs_eval, METH_VARARGS, "Evaluate synchronous JS returning a string; optional timeout in ms."},
-    {"version", python_quickjs_version, METH_NOARGS, "Return the linked QuickJS version."},
+static PyMethodDef v8_methods[] = {
+    {"eval", python_v8_eval, METH_VARARGS, "Evaluate synchronous JS returning a string."},
+    {"version", python_v8_version, METH_NOARGS, "Return the pinned Javet adapter version."},
     {NULL, NULL, 0, NULL}
 };
-
-static struct PyModuleDef quickjs_module = {
-    PyModuleDef_HEAD_INIT,
-    .m_name = "_tunehub_quickjs",
-    .m_size = -1,
-    .m_methods = quickjs_methods
+static struct PyModuleDef v8_module = {
+    PyModuleDef_HEAD_INIT, .m_name = "_tunehub_v8", .m_size = -1, .m_methods = v8_methods
 };
+static PyObject *PyInit__tunehub_v8(void) { return PyModule_Create(&v8_module); }
 
-static PyObject *PyInit__tunehub_quickjs(void) {
-    return PyModule_Create(&quickjs_module);
-}
-
-
-static const char python_quickjs_code[] =
-    "import json, tunehub_quickjs_smoke\n"
-    "report = json.dumps(tunehub_quickjs_smoke.run(), ensure_ascii=True)\n";
+static const char v8_smoke_code[] =
+    "import json, tunehub_v8_smoke\n"
+    "report = json.dumps(tunehub_v8_smoke.run(), ensure_ascii=True)\n";
 
 JNIEXPORT jstring JNICALL
-Java_dev_tunehub_app_TuneHubPython_nativePythonQuickjsSmoke(JNIEnv *env, jobject self,
-                                                          jstring home) {
+Java_dev_tunehub_app_TuneHubPython_nativeV8Smoke(JNIEnv *env, jobject self, jstring home) {
     (void)self;
-    return run_smoke(env, home, python_quickjs_code, "_tunehub_android_python_quickjs_smoke");
+    return run_smoke(env, home, v8_smoke_code, "_tunehub_android_v8_smoke");
 }
-
 
 /* Fixed metadata-only EJS smoke; no user-provided script or URL. */
 static const char ejs_code[] =
@@ -447,7 +349,9 @@ Java_dev_tunehub_app_TuneHubPython_nativeActivateEngine(
         PyGILState_STATE gil = PyGILState_Ensure();
         PyObject *module = PyImport_ImportModule("tunehub_embedded_extract");
         PyObject *fn = module ? PyObject_GetAttrString(module, "activate_verified_android_engine") : NULL;
+        js_env = env;
         PyObject *result = fn ? PyObject_CallFunction(fn, "sss", source, yt_version, ejs_version) : NULL;
+        js_env = NULL;
         if (result == Py_True) ok = JNI_TRUE;
         Py_XDECREF(result);
         Py_XDECREF(fn);
@@ -506,14 +410,10 @@ Java_dev_tunehub_app_TuneHubPython_nativeExtract(JNIEnv *env, jobject self,
     }
     PyObject *module = arg ? PyImport_ImportModule("tunehub_embedded_extract") : NULL;
     PyObject *fn = module ? PyObject_GetAttrString(module, "extract_json") : NULL;
-#ifdef TUNEHUB_QJS_HEAP_PROBE
-    heap_probe_enabled = diagnostics == JNI_TRUE;
-#endif
+    js_env = env;
     PyObject *report = fn ? PyObject_CallFunctionObjArgs(
         fn, arg, diagnostics == JNI_TRUE ? Py_True : Py_False, NULL) : NULL;
-#ifdef TUNEHUB_QJS_HEAP_PROBE
-    heap_probe_enabled = 0;
-#endif
+    js_env = NULL;
     if (report && PyUnicode_Check(report)) {
         Py_ssize_t size = 0;
         const char *json = PyUnicode_AsUTF8AndSize(report, &size);
