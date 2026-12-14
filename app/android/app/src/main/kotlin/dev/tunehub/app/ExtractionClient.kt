@@ -152,7 +152,15 @@ internal object ExtractionClient {
             }
 
             override fun onBindingDied(name: ComponentName) {
-                if (connection === this) bindingFailed()
+                if (connection !== this) return
+                val switching = reload
+                val binder = remoteBinder
+                when {
+                    switching == null -> bindingFailed()
+                    binder == null -> rebindAfterWorkerDeath(switching)
+                    !binder.isBinderAlive -> connectionLost()
+                    // DeathRecipient handles a process that has not exited yet.
+                }
             }
 
             override fun onNullBinding(name: ComponentName) {
@@ -390,15 +398,19 @@ internal object ExtractionClient {
             return
         }
         // A ServiceConnection callback can arrive before DeathRecipient.
-        // Keep the existing auto-create binding: Android reconnects it after
-        // process death. Do not unbind a replacement service mid-startup.
         val binder = remoteBinder ?: return
         if (binder.isBinderAlive) {
             if (switching.phase != ReloadPhase.RETIRE) failReload(switching, "engine_failed")
             return
         }
+        rebindAfterWorkerDeath(switching)
+    }
+
+    private fun rebindAfterWorkerDeath(switching: Reload) {
         switching.controlId?.let { remove(it) }
-        clearRemote()
+        // Some Android builds decline to restart a dead bound service.
+        // Issue a fresh bind only after death and discard old callbacks.
+        clearBinding()
         if (switching.phase == ReloadPhase.ACTIVATE) {
             if (switching.recovering) {
                 failReload(switching, "engine_initialization_failed")
@@ -411,7 +423,7 @@ internal object ExtractionClient {
         val lost = pending.values.filter { it.sent }.mapNotNull { remove(it.id) }
         switching.phase = ReloadPhase.ACTIVATE
         for (call in lost) call.complete(null, "engine_failed")
-        // onServiceConnected will deliver the replacement Binder.
+        ensureBound()
     }
 
     private fun disconnect(timedOut: Long? = null) {

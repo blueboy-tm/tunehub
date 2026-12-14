@@ -94,6 +94,9 @@ The emulator harness requires genuine upstream yt-dlp 2026.12.06 and
 Run it on a dedicated x86_64 emulator. It resets only the isolated test APK's
 app data per run and uses extraction-process restarts for the version changes. It also verifies
 that the main UI PID survives termination of the native worker.
+For a connected test phone, pass `--allow-physical-device`. If the phone
+restricts `pm clear`, also pass `--fresh-install` to reinstall the isolated
+`dev.tunehub.app.enginetest` package.
 
 ```sh
 python3 app/tool/android_modular_engine_smoke.py \

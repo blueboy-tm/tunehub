@@ -18,8 +18,8 @@ anti-replay sequence, cancellation and rollback semantics are retained.
 After a successful signed install, rollback or restore, the client drains
 previously sent IPC work and requests retirement. The service checks that
 startup is finished, no work is admitted, and the durable change is pending.
-It exits only its own PID; the existing auto-create binding reconnects after
-Binder death. New extraction requests are held unsent within their original
+It exits only its own PID; the client binds a fresh worker after Binder death.
+New extraction requests are held unsent within their original
 deadline while the new worker verifies and probes the selected engine. A single
 bounded recovery is allowed after failed imports or death during activation.
 Status/cancel during committed reload do not enqueue competing work. If drain
