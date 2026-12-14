@@ -1,0 +1,75 @@
+# Goal 6 — Production UI, UX & Intelligent Playback
+
+Status: **planned**, no code changed by this specification. Read AGENTS.md
+and the architecture index first. UX decisions consolidate the owner's
+requirements and agreed design direction. The final visual language is
+pending a separate owner-supplied image/reference document; conceptual
+examples are not final art or a mandate to copy other music apps.
+
+## Product principles
+
+- Playback First: react immediately, prioritize the user's current action.
+- Maximum control, minimum complexity: music first; source, quality and mode
+  obvious and reachable. Technical details available on demand.
+- Progressive Everything: useful cached/partial data immediately, stable
+  identities, no unexpected scroll jumps or late results overwriting selection.
+- Graceful Recovery: retain working playback, actionable errors, bounded retry.
+- Identity Integrity: exact recording proof separate from media availability;
+  no automatic promotion of Possible Sources or Spotify playback.
+- Continuous Experience: a single session across screens, system media
+  controls and background; audio continues in Video mode on mobile.
+- Artwork-first, adaptive, accessible, English/Persian RTL; visual reference
+  will specify colors, typography, shape, motion and density.
+- Performance by design: bounded concurrency/caches, no unnecessary native
+  player creation, no expensive animation/decoder activity in background.
+
+## Task order and completion ledger
+
+Every row starts Planned. Update evidence and status only after completing
+that task; a prepared patch is not a verified result. Subtasks may have
+separate PRs. Dependencies are explicit; do not implement future features
+merely to make a mockup look complete.
+
+| ID | Task | Depends on | Status |
+| --- | --- | --- | --- |
+| 6.1 | [UX contracts and visual direction gate](6.1-ux-contracts.md) | Goal 5 | Awaiting visual reference |
+| 6.2 | [Design system and responsive shell](6.2-shell-design-system.md) | 6.1 | Planned |
+| 6.3 | [Stable progressive loading](6.3-progressive-loading.md) | 6.2 | Planned |
+| 6.4 | [Home, search and common actions](6.4-home-search.md) | 6.3 | Planned |
+| 6.5 | [Artist, album and track details](6.5-details.md) | 6.3–6.4 | Planned |
+| 6.6 | [Playback-driven source discovery](6.6-source-discovery.md) | 6.3, 6.5 | Planned |
+| 6.7 | [Playable source switching and recovery](6.7-source-switching.md) | 6.6 | Planned |
+| 6.8 | [Device-aware quality and video background](6.8-quality-video.md) | 6.7 | Planned |
+| 6.9 | [Mini Player, Now Playing and source picker](6.9-player-ui.md) | 6.2, 6.6–6.8 | Planned |
+| 6.10 | [Settings, storage and engine UX](6.10-settings.md) | 6.2, 6.8 | Planned |
+| 6.11 | [Polish, accessibility and native verification](6.11-verification.md) | 6.2–6.10 | Planned |
+
+## Existing implementation entry points
+
+These are inspection anchors, not a predetermined file-change list:
+app/lib/app (bootstrap, router, composition); app/lib/shared (navigation,
+localization, components); features/search, discovery, artwork, history,
+cache, settings, playback, media_extraction, diagnostics; pure Dart
+lib/src/domain and application identity/catalog rules. Existing
+PlaybackController, playback_selection, media_kit_playback,
+PlaybackHttpSession, background_playback, background_artwork, DetailEntry,
+DetailRegistry, CanonicalRepository/Projector and ProviderSelection are
+contracts to reuse, not rewrite from scratch. Inspect actual paths.
+
+## Definition of done
+
+All required tasks complete with regression evidence; responsive UI in
+light/dark and Persian/English; no fake controls or fictional content;
+stable progressive results including artist filtering; explicit playable
+source selection with independent availability states; background discovery
+does not delay first playback; switching/recovery preserves session and
+identity; real-device audio/video lifecycle verified. User approves visual
+and interaction direction. Release-specific remaining limitations go to
+Goal 9; do not claim native validation from unit tests.
+
+Proposals requiring separate scope approval: Sleep Timer, session restore
+(last track/position without auto-playing), PiP, additional quality preference
+persistence beyond specified settings, haptics and sharing integrations.
+They may be accepted as small follow-up tasks; do not make Goal 6 depend on
+unapproved scope. Favorites/playlists/listening history are Goal 7; queue,
+next/previous, shuffle/repeat, radio, autoplay and prefetch are Goal 8.
