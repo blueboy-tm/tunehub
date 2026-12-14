@@ -1,5 +1,10 @@
 # Android extraction backend (2.6.6)
 
+> Current Android native execution is hosted by the private extraction service.
+> See [ANDROID-EXTRACTION-PROCESS.md](ANDROID-EXTRACTION-PROCESS.md) for IPC,
+> process lifetime, watchdog and release validation. The original extraction
+> policy and provider contracts below remain applicable.
+
 The Android production channel `dev.tunehub/media_extraction` uses the same
 Dart protocol and embedded Python adapter as iOS. The platform provider selects
 Android lazily. The debug-only smoke channel remains gated by FLAG_DEBUGGABLE.

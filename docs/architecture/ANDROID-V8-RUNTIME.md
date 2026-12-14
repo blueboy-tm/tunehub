@@ -38,10 +38,11 @@ The serial native worker passes bounded UTF-8 input/output through JNI.
 A fresh V8 runtime is closed per call. The adapter does not bind Java objects,
 Node, filesystem or network APIs. The Javet guard applies the existing 1–30000
 ms deadline; input is limited to 8 MiB and output to 4 MiB. The V8 heap flag
-requests 256 MiB, not a hard process-wide memory or stack cap. Native fatal
-OOM, termination of long native operations, and isolation from the host
-application still require review/validation before production. Do not infer
-equivalent sandboxing from the previous QuickJS limit. The structured clone
+requests 256 MiB, not a hard process-wide memory or stack cap. Native fatal OOM and stuck operations are now contained by a private
+same-UID extraction service candidate; see [ANDROID-EXTRACTION-PROCESS.md](ANDROID-EXTRACTION-PROCESS.md).
+Native device validation is still required. A separate process is not a
+security sandbox or a hard process-wide memory cap. Do not infer equivalent
+sandboxing from the previous QuickJS limit. The structured clone
 shim is deliberately limited to the EJS AST data contract; it is not a general
 browser structured-clone implementation. Unsupported object/accessor kinds
 are rejected. Test representative actual EJS payloads with this version.

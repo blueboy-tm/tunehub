@@ -129,6 +129,9 @@ class Device:
     def pid(self):
         return self.adb('shell', 'pidof', PACKAGE, check=False)
 
+    def worker_pid(self):
+        return self.adb('shell', 'pidof', PACKAGE + ':extraction', check=False)
+
     def restart(self):
         previous = self.pid()
         self.adb('shell', 'am', 'force-stop', PACKAGE)
@@ -150,6 +153,16 @@ def exercise(device, root, apk):
     device.adb('shell', 'mkdir', '-p', INBOX)
     expect_engine(device.command('probe'), BASELINE, 'bundled')
     print('PASS bundled CPython and offline EJS/V8 probe', flush=True)
+    before = device.command('probe')
+    assert str(before['mainPid']) == device.pid()
+    assert str(before['workerPid']) == device.worker_pid()
+    assert before['mainPid'] != before['workerPid']
+    assert device.command('terminate') == 'engine_failed'
+    assert device.pid() == str(before['mainPid'])
+    after = device.command('probe')
+    expect_engine(after, BASELINE, 'bundled')
+    assert after['mainPid'] == before['mainPid'] and after['workerPid'] != before['workerPid']
+    print('PASS private process death and recovery without UI restart', flush=True)
     for fixture, error in (
         ('wrong-key', 'signature_invalid'), ('signature', 'signature_invalid'),
         ('tampered', 'signature_invalid'), ('corrupt', 'checksum_invalid'),
@@ -199,18 +212,12 @@ def exercise(device, root, apk):
     device.push(root / 'crash')
     assert device.command('stage')['state'] == 'pending_restart'
     device.adb('shell', 'am', 'force-stop', PACKAGE)
-    device.start('probe')
-    deadline = time.monotonic() + 25
-    attempt_seen = False
-    while time.monotonic() < deadline:
-        pid = device.pid()
-        attempt_seen |= bool(pid)
-        if attempt_seen and not pid:
-            break
-        time.sleep(0.15)
-    else:
-        raise RuntimeError('The trial process did not terminate')
+    assert device.command('probe') == 'engine_failed'
+    ui_pid = device.pid()
+    assert ui_pid
     recovered = device.command('probe')
+    assert device.pid() == ui_pid == str(recovered['mainPid'])
+    assert str(recovered['workerPid']) != ui_pid
     expect_engine(recovered, BASELINE, 'modular')
     assert recovered['failure'] == 'activation_interrupted' and recovered['staging'] == 0
     print('PASS incomplete activation journal detected after process termination', flush=True)
