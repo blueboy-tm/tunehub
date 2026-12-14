@@ -193,8 +193,8 @@ class EngineSettings extends ConsumerWidget {
               modular
                   ? tr(
                       context,
-                      'Approved updates download automatically and activate after restart',
-                      'به‌روزرسانی‌های تأییدشده خودکار دریافت و پس از راه‌اندازی مجدد فعال می‌شوند',
+                      'Approved updates download and activate automatically when the extraction engine is idle',
+                      'به‌روزرسانی‌های تأییدشده خودکار دریافت و پس از پایان استخراج جاری فعال می‌شوند',
                     )
                   : signedDesktop
                   ? tr(

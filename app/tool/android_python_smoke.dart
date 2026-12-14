@@ -11,6 +11,18 @@ Future<void> main() async {
   runApp(const MaterialApp(home: Scaffold(body: Center(child: Text('Android Python smoke')))));
   try {
     if (!Platform.isAndroid) throw StateError('Android required');
+    final mainInfo = jsonDecode((await _channel.invokeMethod<String>('mainProcessInfo'))!) as Map<String, dynamic>;
+    final workerInfo = jsonDecode((await _channel.invokeMethod<String>('processInfo'))!) as Map<String, dynamic>;
+    if (mainInfo['pid'] == workerInfo['pid'] || workerInfo['pid'] is! int ||
+        !(workerInfo['process'] as String).endsWith(':extraction')) {
+      throw StateError('Extraction is not in its own process');
+    }
+    final large = await _channel.invokeMethod<String>('largeReplySmoke');
+    if (large == null || large.length != 2 * 1024 * 1024 ||
+        large.codeUnits.any((value) => value != 120)) {
+      throw StateError('Large IPC reply mismatch');
+    }
+    debugPrint('ANDROID_EXTRACTION_IPC PASS main=${mainInfo["pid"]} worker=${workerInfo["pid"]}');
     for (var i = 1; i <= 3; i++) {
       final watch = Stopwatch()..start();
       final raw = await _channel.invokeMethod<String>('smoke').timeout(

@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+import uuid
 import zipfile
 
 PACKAGE = 'dev.tunehub.app.enginetest'
@@ -89,9 +90,9 @@ def sign(package, key):
 
 
 class Device:
-    def __init__(self, serial):
-        if not serial.startswith('emulator-'):
-            raise ValueError('An isolated emulator is required')
+    def __init__(self, serial, *, allow_physical_device=False):
+        if not serial.startswith('emulator-') and not allow_physical_device:
+            raise ValueError('Use an emulator or explicitly pass --allow-physical-device')
         self.serial = serial
 
     def adb(self, *args, check=True):
@@ -105,13 +106,24 @@ class Device:
     def logs(self):
         return self.adb('logcat', '-d', '-v', 'raw', '-s', 'TuneHubEngineFixture:I').splitlines()
 
-    def command(self, action):
-        count = len(self.logs())
+    def log_marker(self):
+        marker = f'fixture-marker-{uuid.uuid4().hex}'
+        self.adb('shell', 'log', '-t', 'TuneHubEngineFixture', marker)
+        return marker
+
+    def logs_after(self, marker):
+        lines = self.logs()
+        if marker not in lines:
+            raise RuntimeError('Fixture log marker no longer available')
+        return lines[lines.index(marker) + 1:]
+
+    def command(self, action, timeout=30):
+        marker = self.log_marker()
         self.start(action)
-        expiry = time.monotonic() + 30
+        expiry = time.monotonic() + timeout
         prefix = action + ' '
         while time.monotonic() < expiry:
-            new = self.logs()[count:]
+            new = self.logs_after(marker)
             for line in new:
                 if line.startswith(prefix):
                     value = line[len(prefix):]
@@ -120,7 +132,7 @@ class Device:
                         output['origins'] = next(json.loads(info) for info in new if info.startswith('{'))
                     return output
             time.sleep(0.3)
-        raise RuntimeError(f'No {action} response: {self.logs()[count:]}')
+        raise RuntimeError(f'No {action} response: {self.logs_after(marker)}')
 
     def push(self, directory):
         for file in FILES:
@@ -128,6 +140,9 @@ class Device:
 
     def pid(self):
         return self.adb('shell', 'pidof', PACKAGE, check=False)
+
+    def worker_pid(self):
+        return self.adb('shell', 'pidof', PACKAGE + ':extraction', check=False)
 
     def restart(self):
         previous = self.pid()
@@ -144,12 +159,34 @@ def expect_engine(status, version, origin):
     assert status['activeYtDlp'] == version and status['activeEjs'] == '0.9.0', status
 
 
-def exercise(device, root, apk):
+def exercise(device, root, apk, *, fresh_install=False):
+    if fresh_install and device.adb('shell', 'pm', 'path', PACKAGE, check=False):
+        assert device.adb('uninstall', PACKAGE) == 'Success'
     device.adb('install', '-r', apk)
-    assert device.adb('shell', 'pm', 'clear', PACKAGE) == 'Success'
+    if not fresh_install:
+        assert device.adb('shell', 'pm', 'clear', PACKAGE) == 'Success'
     device.adb('shell', 'mkdir', '-p', INBOX)
     expect_engine(device.command('probe'), BASELINE, 'bundled')
     print('PASS bundled CPython and offline EJS/V8 probe', flush=True)
+    before = device.command('probe')
+    assert str(before['mainPid']) == device.pid()
+    assert str(before['workerPid']) == device.worker_pid()
+    assert before['mainPid'] != before['workerPid']
+    assert device.command('terminate') == 'engine_failed'
+    assert device.pid() == str(before['mainPid'])
+    after = device.command('probe')
+    expect_engine(after, BASELINE, 'bundled')
+    assert after['mainPid'] == before['mainPid'] and after['workerPid'] != before['workerPid']
+    print('PASS private process death and recovery without UI restart', flush=True)
+    started = time.monotonic()
+    assert device.command('deadline', timeout=70) == 'engine_failed'
+    assert 45 <= time.monotonic() - started < 65
+    assert device.pid() == str(after['mainPid'])
+    deadline_recovered = device.command('probe')
+    expect_engine(deadline_recovered, BASELINE, 'bundled')
+    assert deadline_recovered['mainPid'] == after['mainPid']
+    assert deadline_recovered['workerPid'] != after['workerPid']
+    print('PASS native watchdog retires a stuck worker; UI remains alive', flush=True)
     for fixture, error in (
         ('wrong-key', 'signature_invalid'), ('signature', 'signature_invalid'),
         ('tampered', 'signature_invalid'), ('corrupt', 'checksum_invalid'),
@@ -169,55 +206,72 @@ def exercise(device, root, apk):
     assert device.restart()['staging'] == 0
     print('PASS interrupted download and abandoned staging cleanup', flush=True)
 
+    exercise_reload(device, root)
+
+
+def exercise_reload(device, root):
     device.push(root / 'fixture-1')
     assert device.command('stage')['state'] == 'pending_restart'
     expect_engine(device.command('probe'), BASELINE, 'bundled')
     expect_engine(device.restart(), BASELINE, 'modular')
+    # Start a fixed native operation before staging a newer signed engine.
+    # The automatic reload must drain it, keep the UI PID and use a new worker.
+    old = device.command('probe')
     device.push(root / 'fixture-2')
-    assert device.command('stage')['pending'] == SUCCESSOR
-    expect_engine(device.command('probe'), BASELINE, 'modular')
-    activated = device.restart()
+    marker = device.log_marker()
+    device.start('hold')
+    until = time.monotonic() + 10
+    while not any(line.startswith('HOLD_STARTED pid=') for line in device.logs_after(marker)):
+        if time.monotonic() >= until:
+            raise RuntimeError('Native hold did not start')
+        time.sleep(0.1)
+    switched = device.command('stageReload', timeout=150)
+    assert isinstance(switched, dict) and switched['state'] == 'active' and not switched['restartRequired'], switched
+    assert switched['mainPid'] == old['mainPid'] and switched['workerPid'] != old['workerPid'], switched
+    assert any(line.startswith('hold {') for line in device.logs_after(marker)), 'Native call was interrupted'
+    activated = device.command('probe')
     expect_engine(activated, SUCCESSOR, 'modular')
     assert activated['previous'] == BASELINE and activated['packages'] == 2
-    print('PASS native process restart switched 2026.12.06 to 2026.12.12 with verified origins', flush=True)
+    print('PASS automatic reload drained native work, switched signed versions and kept UI alive', flush=True)
 
     device.push(root / 'fixture-1')
     assert device.command('stage') == 'release_obsolete'
-    assert device.command('rollback')['pending'] == BASELINE
-    expect_engine(device.command('probe'), SUCCESSOR, 'modular')
-    expect_engine(device.restart(), BASELINE, 'modular')
+    rolled = device.command('rollbackReload', timeout=150)
+    assert rolled['mainPid'] == activated['mainPid'] and rolled['workerPid'] != activated['workerPid']
+    assert not rolled['restartRequired']
+    expect_engine(device.command('probe'), BASELINE, 'modular')
     print('PASS anti-replay and rollback to previous verified engine', flush=True)
 
     device.push(root / 'failed-import')
-    assert device.command('stage')['state'] == 'pending_restart'
-    assert device.restart() == 'engine_initialization_failed'
-    assert device.command('status')['state'] == 'rollback_required'
-    assert device.command('probe') == 'engine_initialization_failed'
-    expect_engine(device.restart(), BASELINE, 'modular')
-    print('PASS failed candidate import retires the process and recovers on restart', flush=True)
+    failed = device.command('stageReload', timeout=150)
+    assert failed['failure'] == 'engine_initialization_failed' and not failed['restartRequired'], failed
+    assert failed['mainPid'] == activated['mainPid']
+    expect_engine(device.command('probe'), BASELINE, 'modular')
+    print('PASS failed candidate import automatically reloads a verified fallback', flush=True)
 
     device.push(root / 'crash')
     assert device.command('stage')['state'] == 'pending_restart'
     device.adb('shell', 'am', 'force-stop', PACKAGE)
-    device.start('probe')
-    deadline = time.monotonic() + 25
-    attempt_seen = False
-    while time.monotonic() < deadline:
-        pid = device.pid()
-        attempt_seen |= bool(pid)
-        if attempt_seen and not pid:
-            break
-        time.sleep(0.15)
+    first = device.command('probe')
+    ui_pid = device.pid()
+    assert ui_pid
+    # A worker may die before its first Binder connection. In that case
+    # the unsent probe can reach the recovered worker directly; sent calls
+    # must never be replayed by the client.
+    if isinstance(first, dict):
+        recovered = first
     else:
-        raise RuntimeError('The trial process did not terminate')
-    recovered = device.command('probe')
+        assert first == 'engine_failed', first
+        recovered = device.command('probe')
+    assert device.pid() == ui_pid == str(recovered['mainPid'])
+    assert str(recovered['workerPid']) != ui_pid
     expect_engine(recovered, BASELINE, 'modular')
     assert recovered['failure'] == 'activation_interrupted' and recovered['staging'] == 0
     print('PASS incomplete activation journal detected after process termination', flush=True)
 
-    assert device.command('restore')['restartRequired']
-    expect_engine(device.command('probe'), BASELINE, 'modular')
-    bundled = device.restart()
+    restored = device.command('restoreReload', timeout=150)
+    assert restored['mainPid'] == recovered['mainPid'] and not restored['restartRequired']
+    bundled = device.command('probe')
     expect_engine(bundled, BASELINE, 'bundled')
     assert bundled['packages'] <= 1 and bundled['staging'] == 0
     print('PASS restore bundled engine and bounded cleanup without reinstalling the APK', flush=True)
@@ -226,12 +280,17 @@ def exercise(device, root, apk):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--device', required=True)
+    parser.add_argument('--allow-physical-device', action='store_true',
+                        help=f'Allow testing on a physical device and clearing only {PACKAGE}')
+    parser.add_argument('--fresh-install', action='store_true',
+                        help=f'Reinstall only {PACKAGE} instead of using pm clear')
     parser.add_argument('--apk', type=Path, required=True)
     parser.add_argument('--fixtures', type=Path, required=True)
     parser.add_argument('--fixture-signing-key', type=Path, required=True)
     args = parser.parse_args()
     prepare(args.fixtures, args.fixture_signing_key)
-    exercise(Device(args.device), args.fixtures, args.apk)
+    exercise(Device(args.device, allow_physical_device=args.allow_physical_device),
+             args.fixtures, args.apk, fresh_install=args.fresh_install)
 
 
 if __name__ == '__main__':

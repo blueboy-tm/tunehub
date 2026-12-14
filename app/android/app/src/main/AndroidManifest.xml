@@ -4,6 +4,11 @@
         android:label="TuneHub"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Same UID, private native worker; no exported IPC or isolated UID. -->
+        <service
+            android:name=".ExtractionService"
+            android:exported="false"
+            android:process=":extraction" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

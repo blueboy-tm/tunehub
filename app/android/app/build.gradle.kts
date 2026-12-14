@@ -117,6 +117,10 @@ abstract class TuneHubPythonSources : Sync() {
 }
 
 androidComponents.onVariants { variant ->
+    // Dependencies ship native libraries for ABIs that have no bundled Python.
+    for (abi in listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") - tuneHubAbis.toSet()) {
+        variant.packaging.jniLibs.excludes.add("**/$abi/*.so")
+    }
     val suffix = variant.name.replaceFirstChar { it.uppercase() }
     val native = tasks.register<TuneHubPythonSources>("generate${suffix}TuneHubPythonJni") {
         dependsOn(verifyTuneHubPython)

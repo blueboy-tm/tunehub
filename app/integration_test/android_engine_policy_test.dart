@@ -16,7 +16,7 @@ void main() {
       expect(status?['standalone'], standalone);
       expect(status?['enabled'], isFalse);
       expect(status?['state'], 'bundled');
-      for (final action in ['check', 'install', 'rollback', 'restore']) {
+      for (final action in ['check', 'install', 'rollback', 'restore', 'reload']) {
         await expectLater(
           updates.invokeMethod<Object?>(action),
           throwsA(

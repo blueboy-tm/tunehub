@@ -56,8 +56,10 @@ Bundled is the initial state. Cancellation before publication discards staging.
 A cold-start cleanup prunes abandoned staging directories and keeps the active,
 previous and pending packages plus any package pinned by the current process.
 
-The native loader captures its selection once per Android process, independently
-of Flutter or Activity recreation. Before candidate imports, it re-verifies the
+The native loader captures its selection once per dedicated extraction process,
+independently of Flutter or Activity recreation. The private service is the
+sole owner of the durable journal and update worker; see
+[ANDROID-EXTRACTION-PROCESS.md](ANDROID-EXTRACTION-PROCESS.md). Before candidate imports, it re-verifies the
 signed ZIP against the stored files and commits a trial record using Android
 AtomicFile with a directory sync. CPython stays isolated. The trusted adapter
 registers a finder for only the two top-level packages rather than changing
@@ -68,10 +70,12 @@ after that probe succeeds.
 
 If initialization fails after candidate imports begin, the process retires its
 interpreter and requests a restart. No provider request participates in the
-activation decision. If the process exits mid-trial, the next process recovers
-from the journal to a previous verified package or the bundle. Rollback and
-restore selections apply only after restart. TuneHub does not close itself to
-activate an update. The storage and Python workers retain process ownership
+activation decision. If the extraction process exits mid-trial, the next extraction process recovers
+from the journal to a previous verified package or the bundle. Install, rollback and restore now request an idle extraction-process reload.
+The current interpreter is never replaced in place. TuneHub does not close
+its UI or player to activate an update. If reload fails, the durable pending
+selection is preserved for a later attempt. Unexpected worker termination can
+also apply a pending change. The storage and Python workers retain process ownership
 over the selected files, and cleanup never reaches the app's other folders.
 
 An uncertain journal commit suspends journal writes and package cleanup.
@@ -88,7 +92,11 @@ channel, and prepare `fixture-1` and `fixture-2` with the Phase 2.7.1 packager.
 The emulator harness requires genuine upstream yt-dlp 2026.12.06 and
 2026.12.12 with EJS 0.9.0 and creates separate signed negative test fixtures.
 Run it on a dedicated x86_64 emulator. It resets only the isolated test APK's
-app data per run and uses native process restarts for the version changes.
+app data per run and uses extraction-process restarts for the version changes. It also verifies
+that the main UI PID survives termination of the native worker.
+For a connected test phone, pass `--allow-physical-device`. If the phone
+restricts `pm clear`, also pass `--fresh-install` to reinstall the isolated
+`dev.tunehub.app.enginetest` package.
 
 ```sh
 python3 app/tool/android_modular_engine_smoke.py \
