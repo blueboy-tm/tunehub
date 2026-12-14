@@ -16,6 +16,7 @@ class _Android extends AndroidEngineUpdates {
   final calls = <AndroidEngineAction>[];
   bool enabled = true;
   bool pending = false;
+  bool activated = false;
   bool offered = false;
   bool hasOffer = true;
   int failures = 0;
@@ -28,11 +29,11 @@ class _Android extends AndroidEngineUpdates {
   Future<AndroidEngineStatus> status() async => AndroidEngineStatus.fromMap({
     'enabled': enabled,
     'standalone': enabled,
-    'state': pending ? 'pending_restart' : 'bundled',
+    'state': pending ? 'pending_restart' : activated ? 'active' : 'bundled',
     'restartRequired': pending,
     'pending': pending ? '2026.12.12' : null,
     'updateVersion': offered ? '2026.12.12' : null,
-    'activeYtDlp': '2026.12.06',
+    'activeYtDlp': activated ? '2026.12.12' : '2026.12.06',
     'updateFailure': failure,
   });
 
@@ -56,7 +57,8 @@ class _Android extends AndroidEngineUpdates {
           throw PlatformException(code: failure!);
         }
         offered = false;
-        pending = true;
+        pending = false;
+        activated = true;
         break;
       case AndroidEngineAction.cancel:
         cancelled = true;
@@ -64,9 +66,14 @@ class _Android extends AndroidEngineUpdates {
           if (!gate.isCompleted) gate.complete();
         }
         break;
+      case AndroidEngineAction.reload:
+        pending = false;
+        activated = true;
+        break;
       case AndroidEngineAction.rollback:
       case AndroidEngineAction.restore:
-        pending = true;
+        pending = false;
+        activated = false;
         offered = false;
         break;
     }
@@ -121,7 +128,7 @@ void main() {
     return scope;
   }
 
-  test('eligible new install automatically stages a signed offer', () async {
+  test('eligible new install automatically activates a signed offer', () async {
     final android = _Android();
     final scope = await settings(android);
     expect(
@@ -134,8 +141,8 @@ void main() {
               .read(engineUpdatesProvider)
               .requireValue
               .android
-              ?.requiresRestart ==
-          true,
+              ?.ytDlp ==
+          '2026.12.12',
     );
     expect(android.calls, [
       AndroidEngineAction.check,
@@ -143,8 +150,9 @@ void main() {
     ]);
     expect(
       scope.read(engineUpdatesProvider).requireValue.android?.ytDlp,
-      '2026.12.06',
+      '2026.12.12',
     );
+    expect(android.pending, isFalse);
   });
 
   test('saved opt-out and manual check remain manual', () async {
@@ -163,19 +171,20 @@ void main() {
   });
 
   test(
-    'ineligible and already staged installations do not auto-install',
+    'ineligible builds do not update and staged changes reload without redownload',
     () async {
       final disabled = _Android()..enabled = false;
       final pending = _Android()..pending = true;
       final a = await settings(disabled);
-      await settings(pending);
+      final b = await settings(pending);
       expect(
         a.read(engineUpdatesProvider).requireValue.preferences.automatic,
         isFalse,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await _until(() => b.read(engineUpdatesProvider).requireValue.android?.ytDlp == '2026.12.12');
       expect(disabled.calls, isEmpty);
-      expect(pending.calls, isEmpty);
+      expect(pending.calls, [AndroidEngineAction.reload]);
+      expect(pending.pending, isFalse);
     },
   );
 

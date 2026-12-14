@@ -29,7 +29,6 @@ internal object ExtractionClient {
     private class Reload(
         val snapshot: Map<*, *>,
         val complete: (Any?, String?) -> Unit,
-        val fixture: Boolean,
     ) {
         var phase = ReloadPhase.DRAIN
         var timeout: Runnable? = null
@@ -49,13 +48,14 @@ internal object ExtractionClient {
         var timeout: Runnable? = null
         val native = domain == "extract" ||
             (domain == "smoke" && method !in setOf("processInfo", "largeReplySmoke")) ||
-            (domain == "fixture" && method in setOf("probe", "deadline"))
+            (domain == "fixture" && method in setOf("probe", "deadline", "hold"))
     }
 
     private val pending = linkedMapOf<Long, Pending>()
 
     private fun duringReload(status: Reload): Map<*, *> =
-        status.snapshot + mapOf("operation" to "reloading", "restartRequired" to true)
+        status.snapshot.entries.associate { it.key to it.value } +
+            mapOf("operation" to "reloading", "restartRequired" to true)
 
     fun prepare(context: Context) {
         check(Looper.myLooper() == Looper.getMainLooper())
@@ -117,6 +117,11 @@ internal object ExtractionClient {
         val binding = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, service: IBinder) {
                 if (connection !== this) return
+                // A replacement connection can race the old DeathRecipient.
+                if (remoteBinder != null && remoteBinder !== service) {
+                    connectionLost()
+                    if (connection !== this) return
+                }
                 remote = Messenger(service)
                 remoteBinder = service
                 val recipient = IBinder.DeathRecipient {
@@ -143,23 +148,23 @@ internal object ExtractionClient {
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
-                if (connection === this) connectionLost()
+                if (connection === this && remoteBinder != null) connectionLost()
             }
 
             override fun onBindingDied(name: ComponentName) {
-                if (connection === this) connectionLost()
+                if (connection === this) bindingFailed()
             }
 
             override fun onNullBinding(name: ComponentName) {
-                if (connection === this) connectionLost()
+                if (connection === this) bindingFailed()
             }
         }
         connection = binding
         try {
             if (!app.bindService(Intent(app, ExtractionService::class.java), binding,
-                    Context.BIND_AUTO_CREATE)) connectionLost()
+                    Context.BIND_AUTO_CREATE)) bindingFailed()
         } catch (_: Exception) {
-            connectionLost()
+            bindingFailed()
         }
     }
 
@@ -244,7 +249,7 @@ internal object ExtractionClient {
     }
 
     private fun beginReload(snapshot: Map<*, *>, call: Pending) {
-        val switching = Reload(snapshot, call.complete, call.domain == "fixture")
+        val switching = Reload(snapshot, call.complete)
         reload = switching
         // The total budget covers drain, service death, verification and one
         // bounded recovery. Never leave a permanently suspended request queue.
@@ -273,6 +278,8 @@ internal object ExtractionClient {
                 switching.phase = ReloadPhase.DRAIN
                 main.postDelayed({ pumpReload(switching) }, 100L)
             } else if (error != null) {
+                // Explicit retirement refusal means no process exit is pending.
+                switching.phase = ReloadPhase.DRAIN
                 failReload(switching, error)
             } else if (value == "retiring") {
                 // The old service will kill itself; keep the admission gate
@@ -316,7 +323,6 @@ internal object ExtractionClient {
         if (reload !== switching) return
         switching.timeout?.let { main.removeCallbacks(it) }
         reload = null
-        // Fixture-only counters are not part of the Flutter production status.
         switching.complete(value, null)
         resumeQueued()
     }
@@ -334,23 +340,39 @@ internal object ExtractionClient {
         switching.timeout?.let { main.removeCallbacks(it) }
         switching.controlId?.let { remove(it) }
         reload = null
-        // A timed-out retirement may be in progress. Do not reuse that Binder
-        // or force a second service into the same store while it can be alive.
-        // Drop the binding; the service's last-unbind retirement handles exit.
-        disconnect()
-        switching.complete(null, error)
+        if (switching.phase == ReloadPhase.DRAIN) {
+            // Never cancel an already admitted extraction merely because reload
+            // could not drain in time. The verified change remains pending.
+            switching.complete(null, error)
+            resumeQueued()
+        } else {
+            // An ambiguous retirement/activation may still be in progress.
+            // Retire the binding rather than reuse the possibly blocked worker.
+            disconnect()
+            switching.complete(null, error)
+        }
     }
 
-    private fun clearBinding() {
-        val old = connection
+    private fun clearRemote() {
         val binder = remoteBinder
         val recipient = deathRecipient
-        connection = null
         remote = null
         remoteBinder = null
         deathRecipient = null
         if (binder != null && recipient != null) runCatching { binder.unlinkToDeath(recipient, 0) }
+    }
+
+    private fun clearBinding() {
+        val old = connection
+        connection = null
+        clearRemote()
         if (old != null) runCatching { context?.unbindService(old) }
+    }
+
+    private fun bindingFailed() {
+        val switching = reload
+        if (switching == null) disconnect()
+        else failReload(switching, "engine_failed")
     }
 
     private fun connectionLost() {
@@ -360,10 +382,15 @@ internal object ExtractionClient {
             return
         }
         // A ServiceConnection callback can arrive before DeathRecipient.
-        // In retirement never bind a new owner while the old Binder lives.
-        if (switching.phase == ReloadPhase.RETIRE && remoteBinder?.isBinderAlive == true) return
+        // Keep the existing auto-create binding: Android reconnects it after
+        // process death. Do not unbind a replacement service mid-startup.
+        val binder = remoteBinder ?: return
+        if (binder.isBinderAlive) {
+            if (switching.phase != ReloadPhase.RETIRE) failReload(switching, "engine_failed")
+            return
+        }
         switching.controlId?.let { remove(it) }
-        clearBinding()
+        clearRemote()
         if (switching.phase == ReloadPhase.ACTIVATE) {
             if (switching.recovering) {
                 failReload(switching, "engine_initialization_failed")
@@ -376,15 +403,19 @@ internal object ExtractionClient {
         val lost = pending.values.filter { it.sent }.mapNotNull { remove(it.id) }
         switching.phase = ReloadPhase.ACTIVATE
         for (call in lost) call.complete(null, "engine_failed")
-        ensureBound()
+        // onServiceConnected will deliver the replacement Binder.
     }
 
     private fun disconnect(timedOut: Long? = null) {
         val switching = reload
         if (switching != null) {
-            if (switching.phase == ReloadPhase.RETIRE && remoteBinder?.isBinderAlive == true) {
-                failReload(switching, "timeout")
-            } else connectionLost()
+            // A sent native deadline still retires the stuck worker. During
+            // DRAIN fail the specific caller and let the service watchdog own
+            // native termination instead of unbinding an active update.
+            if (switching.phase == ReloadPhase.DRAIN && timedOut != null) {
+                finish(timedOut, null, "timeout")
+            } else if (remoteBinder?.isBinderAlive == false) connectionLost()
+            else failReload(switching, "timeout")
             return
         }
         clearBinding()

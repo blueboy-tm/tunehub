@@ -71,10 +71,11 @@ after that probe succeeds.
 If initialization fails after candidate imports begin, the process retires its
 interpreter and requests a restart. No provider request participates in the
 activation decision. If the extraction process exits mid-trial, the next extraction process recovers
-from the journal to a previous verified package or the bundle. Rollback and
-restore selections apply only after extraction-process restart (including an
-unexpected worker termination). TuneHub does not close itself to
-activate an update. The storage and Python workers retain process ownership
+from the journal to a previous verified package or the bundle. Install, rollback and restore now request an idle extraction-process reload.
+The current interpreter is never replaced in place. TuneHub does not close
+its UI or player to activate an update. If reload fails, the durable pending
+selection is preserved for a later attempt. Unexpected worker termination can
+also apply a pending change. The storage and Python workers retain process ownership
 over the selected files, and cleanup never reaches the app's other folders.
 
 An uncertain journal commit suspends journal writes and package cleanup.

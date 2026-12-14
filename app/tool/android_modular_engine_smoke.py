@@ -195,28 +195,40 @@ def exercise(device, root, apk):
     assert device.command('stage')['state'] == 'pending_restart'
     expect_engine(device.command('probe'), BASELINE, 'bundled')
     expect_engine(device.restart(), BASELINE, 'modular')
+    # Start a fixed native operation before staging a newer signed engine.
+    # The automatic reload must drain it, keep the UI PID and use a new worker.
+    old = device.command('probe')
+    count = len(device.logs())
+    device.start('hold')
+    until = time.monotonic() + 10
+    while not any(line.startswith('HOLD_STARTED pid=') for line in device.logs()[count:]):
+        if time.monotonic() >= until:
+            raise RuntimeError('Native hold did not start')
+        time.sleep(0.1)
     device.push(root / 'fixture-2')
-    assert device.command('stage')['pending'] == SUCCESSOR
-    expect_engine(device.command('probe'), BASELINE, 'modular')
-    activated = device.restart()
+    switched = device.command('stageReload', timeout=150)
+    assert switched['state'] == 'active' and not switched['restartRequired'], switched
+    assert switched['mainPid'] == old['mainPid'] and switched['workerPid'] != old['workerPid'], switched
+    assert any(line.startswith('hold {') for line in device.logs()[count:]), 'Native call was interrupted'
+    activated = device.command('probe')
     expect_engine(activated, SUCCESSOR, 'modular')
     assert activated['previous'] == BASELINE and activated['packages'] == 2
-    print('PASS native process restart switched 2026.12.06 to 2026.12.12 with verified origins', flush=True)
+    print('PASS automatic reload drained native work, switched signed versions and kept UI alive', flush=True)
 
     device.push(root / 'fixture-1')
     assert device.command('stage') == 'release_obsolete'
-    assert device.command('rollback')['pending'] == BASELINE
-    expect_engine(device.command('probe'), SUCCESSOR, 'modular')
-    expect_engine(device.restart(), BASELINE, 'modular')
+    rolled = device.command('rollbackReload', timeout=150)
+    assert rolled['mainPid'] == activated['mainPid'] and rolled['workerPid'] != activated['workerPid']
+    assert not rolled['restartRequired']
+    expect_engine(device.command('probe'), BASELINE, 'modular')
     print('PASS anti-replay and rollback to previous verified engine', flush=True)
 
     device.push(root / 'failed-import')
-    assert device.command('stage')['state'] == 'pending_restart'
-    assert device.restart() == 'engine_initialization_failed'
-    assert device.command('status')['state'] == 'rollback_required'
-    assert device.command('probe') == 'engine_initialization_failed'
-    expect_engine(device.restart(), BASELINE, 'modular')
-    print('PASS failed candidate import retires the process and recovers on restart', flush=True)
+    failed = device.command('stageReload', timeout=150)
+    assert failed['failure'] == 'engine_initialization_failed' and not failed['restartRequired'], failed
+    assert failed['mainPid'] == activated['mainPid']
+    expect_engine(device.command('probe'), BASELINE, 'modular')
+    print('PASS failed candidate import automatically reloads a verified fallback', flush=True)
 
     device.push(root / 'crash')
     assert device.command('stage')['state'] == 'pending_restart'
@@ -238,9 +250,9 @@ def exercise(device, root, apk):
     assert recovered['failure'] == 'activation_interrupted' and recovered['staging'] == 0
     print('PASS incomplete activation journal detected after process termination', flush=True)
 
-    assert device.command('restore')['restartRequired']
-    expect_engine(device.command('probe'), BASELINE, 'modular')
-    bundled = device.restart()
+    restored = device.command('restoreReload', timeout=150)
+    assert restored['mainPid'] == recovered['mainPid'] and not restored['restartRequired']
+    bundled = device.command('probe')
     expect_engine(bundled, BASELINE, 'bundled')
     assert bundled['packages'] <= 1 and bundled['staging'] == 0
     print('PASS restore bundled engine and bounded cleanup without reinstalling the APK', flush=True)

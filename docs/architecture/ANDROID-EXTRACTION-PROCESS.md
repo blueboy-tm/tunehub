@@ -15,8 +15,17 @@ An application-context binding survives Activity and FlutterEngine recreation.
 At service startup the store opens and captures its selection before update
 commands can stage a package. Existing signed verification, activation trial,
 anti-replay sequence, cancellation and rollback semantics are retained.
-Pending updates apply on the next extraction-process restart; worker crash or
-OS reclamation may therefore activate a pending engine without a UI restart.
+After a successful signed install, rollback or restore, the client drains
+previously sent IPC work and requests retirement. The service checks that
+startup is finished, no work is admitted, and the durable change is pending.
+It exits only its own PID; the existing auto-create binding reconnects after
+Binder death. New extraction requests are held unsent within their original
+deadline while the new worker verifies and probes the selected engine. A single
+bounded recovery is allowed after failed imports or death during activation.
+Status/cancel during committed reload do not enqueue competing work. If drain
+or activation fails, the real journal state is retained; no update mutation is
+replayed. A later automatic cycle or manual Reload action can resume a pending
+change. Worker crash or OS reclamation may also activate a pending engine.
 A failed candidate import still retires its interpreter, and a durable trial
 left by a killed worker is recovered on the next service process.
 
@@ -88,6 +97,13 @@ Host unit tests: from app/android, with prepared assets, run
 They cover framing, Unicode, large replies, malformed lengths, truncation and
 journal recovery. The offline Python CI includes source-wiring checks; this is
 not a substitute for compilation or Android IPC execution.
+
+Run the signed fixture with automatic reload during a native operation and verify
+the old call completes, new worker PID differs, and UI PID stays unchanged.
+The overall reload deadline is 120 seconds; a queued extraction still has its
+original 57-second native client deadline. Do not advertise guaranteed seamless
+next-track switching while activation is underway. Current audio playback is
+independent of this worker.
 
 Before merge, run the native smoke on arm64 and x86_64; verify signed update
 activation/rollback, crash recovery, concurrent cancellation/status,

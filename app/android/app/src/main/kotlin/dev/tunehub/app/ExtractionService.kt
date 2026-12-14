@@ -34,7 +34,7 @@ class ExtractionService : Service() {
     private val nativeBusy = AtomicBoolean()
     private val startupFinished = AtomicBoolean()
     // Only the main service handler admits work or begins retirement.
-    private var retiring = false
+    @Volatile private var retiring = false
     private val endpoint = Messenger(Handler(Looper.getMainLooper()) { message ->
         receive(message)
         true
@@ -133,7 +133,7 @@ class ExtractionService : Service() {
         }
         val native = domain == "extract" || domain == "control" ||
             (domain == "smoke" && method !in setOf("processInfo", "largeReplySmoke")) ||
-            (domain == "fixture" && method in setOf("probe", "deadline"))
+            (domain == "fixture" && method in setOf("probe", "deadline", "hold"))
         if (admitted.incrementAndGet() > ExtractionIpc.MAX_REQUESTS) {
             admitted.decrementAndGet()
             reject(pipe, "busy")
@@ -213,9 +213,11 @@ class ExtractionService : Service() {
                     ExtractionIpc.send(pipe, ExtractionIpc.STRING, "retiring")
                 } else {
                     val reply = mapReply(snapshot)
+                    retiring = false
                     ExtractionIpc.send(pipe, reply.kind, reply.text)
                 }
             } catch (error: Exception) {
+                if (!exit) retiring = false
                 runCatching {
                     ExtractionIpc.send(pipe, ExtractionIpc.ERROR,
                         (error as? EngineUpdateError)?.code ?: "update_failed")
@@ -223,7 +225,7 @@ class ExtractionService : Service() {
             } finally {
                 runCatching { pipe.close() }
                 if (exit) Process.killProcess(Process.myPid())
-                else Handler(Looper.getMainLooper()).post { retiring = false }
+                else retiring = false
             }
         }
     }
@@ -274,6 +276,10 @@ class ExtractionService : Service() {
             "rollback", "restore", "rollbackReload", "restoreReload" ->
                 ModularEngineStore.get(this).queueRollback(method == "restore" || method == "restoreReload")
             "probe" -> Log.i("TuneHubEngineFixture", TuneHubPython.engineDiagnostic(this))
+            "hold" -> {
+                Log.i("TuneHubEngineFixture", "HOLD_STARTED pid=" + Process.myPid())
+                Thread.sleep(8_000L)
+            }
             "deadline" -> {
                 // Fixed test-only stall. Exercise the real production watchdog,
                 // not an OOM, untrusted JS or an arbitrary requested duration.
