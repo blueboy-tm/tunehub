@@ -152,9 +152,28 @@ class PlaybackController extends Notifier<PlaybackView> {
     ref.read(providerPolicyControllerProvider).enabled,
   );
 
-  Future<void> _start(PlaybackRequest request, {PlaybackVariant? alternate}) {
+  Future<void> _start(
+    PlaybackRequest request, {
+    PlaybackVariant? alternate,
+    Stopwatch? requestClock,
+  }) {
     _cancelQualitySwitch();
     final generation = ++_generation;
+    final attempt = Stopwatch()..start();
+    final startup = requestClock ?? attempt;
+    var readyLogged = false;
+    void logReady(PlaybackSnapshot snapshot) {
+      if (readyLogged || !snapshot.ready || !snapshot.playing) return;
+      readyLogged = true;
+      debugDiagnostic(
+        'playback.timing',
+        () => 'stage=first_ready elapsed_ms=${startup.elapsedMilliseconds} '
+            'attempt_ms=${attempt.elapsedMilliseconds} '
+            'provider=${playbackProviderLabel(request.source.provider)} '
+            'fallback=${alternate != null}',
+      );
+    }
+
     if (alternate == null) _variants = const [];
     state = PlaybackView(
       phase: alternate == null
@@ -166,6 +185,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     return _enqueue(() async {
       if (!_current(generation)) return;
       var stage = 'playback.release_previous';
+      PlaybackBackend? staged;
+      ({Object error, StackTrace stack})? initializationFailure;
       try {
         await _release();
         if (!_current(generation)) return;
@@ -177,6 +198,15 @@ class PlaybackController extends Notifier<PlaybackView> {
         PlaybackVariant? fallback;
         final DateTime now;
         if (alternate == null) {
+          // Begin native initialization while the resolver is working. Until
+          // selection succeeds, the staged player has no URL or relay session.
+          // Preserve extraction/format errors if initialization also fails.
+          stage = 'player.initialize';
+          try {
+            staged = ref.read(playbackBackendFactoryProvider)();
+          } catch (error, stack) {
+            initializationFailure = (error: error, stack: stack);
+          }
           stage = 'extraction';
           final source = (request.source.provider, request.source.url);
           final recent = _recentMedia;
@@ -237,6 +267,13 @@ class PlaybackController extends Notifier<PlaybackView> {
           variant = alternate.needsRefresh(now) ? null : alternate;
         }
         if (variant == null) throw const ExtractionException('no_formats');
+        debugDiagnostic(
+          'playback.timing',
+          () => 'stage=${alternate == null ? "resolve_ready" : "fallback_ready"} '
+              'elapsed_ms=${startup.elapsedMilliseconds} '
+              'attempt_ms=${attempt.elapsedMilliseconds} '
+              'provider=${playbackProviderLabel(request.source.provider)}',
+        );
         final format = variant.format;
         if (kDebugMode) {
           logPlaybackFormat(
@@ -251,9 +288,20 @@ class PlaybackController extends Notifier<PlaybackView> {
           quality: variant.quality,
         );
         stage = 'player.initialize';
-        final backend = ref.read(playbackBackendFactoryProvider)();
+        if (initializationFailure case final failure?) {
+          Error.throwWithStackTrace(failure.error, failure.stack);
+        }
+        final backend = staged ?? ref.read(playbackBackendFactoryProvider)();
+        staged = null;
         _backend = backend;
-        _observeBackend(backend, generation, request, fallback: fallback);
+        _observeBackend(
+          backend,
+          generation,
+          request,
+          fallback: fallback,
+          requestClock: startup,
+          onSnapshot: logReady,
+        );
         stage = 'playback.backend_open';
         await backend.open(format, volume: state.volume);
         if (!_current(generation)) {
@@ -266,7 +314,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           throw const ExtractionException('provider_disabled');
         }
         stage = 'playback.activate';
-        _publishSnapshot(backend.snapshot);
+        final snapshot = backend.snapshot;
+        logReady(snapshot);
+        _publishSnapshot(snapshot);
       } on ExtractionException catch (error, stack) {
         debugDiagnosticError(
           stage,
@@ -309,6 +359,19 @@ class PlaybackController extends Notifier<PlaybackView> {
           },
         );
         _fail(generation, request, 'playback_failed');
+      } finally {
+        // A failed, disabled or superseded extraction never promotes its
+        // staged backend. Dispose it before the serialized queue advances.
+        try {
+          await staged?.dispose();
+        } catch (error, stack) {
+          debugDiagnosticError(
+            'player.dispose_staged',
+            error,
+            stack,
+            category: 'player_error',
+          );
+        }
       }
     });
   }
@@ -330,10 +393,15 @@ class PlaybackController extends Notifier<PlaybackView> {
     int generation,
     PlaybackRequest request, {
     PlaybackVariant? fallback,
+    Stopwatch? requestClock,
+    void Function(PlaybackSnapshot)? onSnapshot,
   }) {
     bool active() => _current(generation) && identical(_backend, backend);
     _updates = backend.updates.listen((snapshot) {
-      if (active()) _publishSnapshot(snapshot);
+      if (active()) {
+        onSnapshot?.call(snapshot);
+        _publishSnapshot(snapshot);
+      }
     });
     _errors = backend.errors.listen((failure) {
       if (!active()) return;
@@ -345,7 +413,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           'playback.format_fallback',
           () => 'status=403 from=direct to=hls',
         );
-        unawaited(_start(request, alternate: fallback));
+        unawaited(
+          _start(request, alternate: fallback, requestClock: requestClock),
+        );
         return;
       }
       _fail(generation, request, 'playback_failed');
