@@ -98,6 +98,73 @@ jobs:
         run: |
           set -euo pipefail
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name signed-engine --dir "$RUNNER_TEMP/signed"
+          python3 packages/tunehub_ytdlp/scripts/sync_published_pins.py --signed "$RUNNER_TEMP/signed" --digest "$SIGNED_DIGEST" --check-only
           python3 packages/tunehub_ytdlp/scripts/engine_release.py publish \
             --signed "$RUNNER_TEMP/signed" --digest "$SIGNED_DIGEST" \
             --repo "$GITHUB_REPOSITORY" --revision "$GITHUB_SHA"
+
+  sync-bundled-pins:
+    needs: [sign, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Apply exact published pins and run offline regression
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNED_DIGEST: ${{ needs.sign.outputs.signed_digest }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name signed-engine --dir "$RUNNER_TEMP/signed"
+          python3 packages/tunehub_ytdlp/scripts/sync_published_pins.py --signed "$RUNNER_TEMP/signed" --digest "$SIGNED_DIGEST"
+          python3 -m unittest discover -s packages/tunehub_ytdlp/scripts -p 'test_*.py'
+      - name: Open and merge the approved bundled pin PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          lock=packages/tunehub_ytdlp/lib/runtime.lock.json
+          [[ "$GITHUB_REF_NAME" == "$DEFAULT_BRANCH" ]]
+          [[ -z "$(git status --porcelain --untracked-files=no | grep -v "^ M $lock$" || true)" ]]
+          if git diff --quiet -- "$lock"; then
+            echo 'Bundled pins already current.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/contents/$lock?ref=$current" --jq .content | base64 -d > "$RUNNER_TEMP/current-lock.json"
+            if python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1])) != json.load(open(sys.argv[2])))' "$lock" "$RUNNER_TEMP/current-lock.json"; then
+              echo 'Published bundled pins already present on default branch.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo 'Default branch advanced during publication; reconcile bundled pins manually.' >&2
+            exit 1
+          fi
+          version=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["yt_dlp_version"])' "$lock")
+          branch="automation/bundled-engine-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git add -- "$lock"
+          git commit -m "chore(runtime): bundle yt-dlp $version"
+          head=$(git rev-parse HEAD)
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$branch" \
+            --title "Bundle approved yt-dlp $version" \
+            --body "Exact reviewed lock from successful signed engine publication run $GITHUB_RUN_ID. Offline regression passed in the publication workflow. Only bundled yt-dlp version and checksums change.")
+          echo "Bundled pin PR: $url" >> "$GITHUB_STEP_SUMMARY"
+          number=$(gh pr view "$url" --repo "$GITHUB_REPOSITORY" --json number --jq .number)
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$DEFAULT_BRANCH" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          # Respect branch protection; never use admin bypass or force push.
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$number/merge" \
+            -f sha="$head" -f merge_method=merge > "$RUNNER_TEMP/pin-merge.json"
+          jq -e '.merged == true' "$RUNNER_TEMP/pin-merge.json"
+          echo "Bundled yt-dlp $version merged." >> "$GITHUB_STEP_SUMMARY"
