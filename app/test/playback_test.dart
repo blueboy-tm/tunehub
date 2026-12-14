@@ -589,27 +589,93 @@ void main() {
       final controller = c.read(playbackControllerProvider.notifier);
       await controller.playTrack(track('Spotify only', {'Spotify': spotify}));
       expect(calls, isEmpty);
+      expect(backends, isEmpty);
       final a = controller.playTrack(track('A', {'YM': ym}));
       await started.future;
+      expect(backends, hasLength(1));
+      expect(backends.first.opens, 0);
       final b = controller.playTrack(track('B', {'Y': yt}));
       final d = controller.playTrack(track('C', {'SC': sc}));
       first.complete(media([format('a')]));
       await Future.wait([a, b, d]);
       expect(calls, ['YM', 'SC']);
-      expect(backends.length, 1);
+      expect(backends, hasLength(2));
+      expect(backends.first.disposed, isTrue);
+      expect(backends.first.opens, 0);
+      expect(backends.last.opens, 1);
       expect(c.read(playbackControllerProvider).request?.item.name, 'C');
       expect(c.read(playbackControllerProvider).phase, PlaybackPhase.active);
       await controller.toggle();
-      expect(backends.single.snapshot.playing, isFalse);
+      expect(backends.last.snapshot.playing, isFalse);
       await controller.seek(const Duration(seconds: 10));
-      expect(backends.single.snapshot.position, const Duration(seconds: 10));
+      expect(backends.last.snapshot.position, const Duration(seconds: 10));
       c.read(providerPolicyControllerProvider.notifier).setEnabled('SC', false);
       // stop is serialized behind any controls.
       await controller.stop();
-      expect(backends.single.disposed, isTrue);
+      expect(backends.last.disposed, isTrue);
       expect(c.read(playbackControllerProvider).phase, PlaybackPhase.idle);
     },
   );
+  test('failed or empty extraction disposes the unopened player', () async {
+    final backends = <FakeBackend>[];
+    var calls = 0;
+    final c = ProviderContainer(
+      overrides: [
+        providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+        playbackResolverProvider.overrideWithValue((_) async {
+          if (++calls == 1) throw const ExtractionException('network_error');
+          return media([format('251', protocol: 'http_dash_segments')]);
+        }),
+        playbackBackendFactoryProvider.overrideWithValue(() {
+          final backend = FakeBackend();
+          backends.add(backend);
+          return backend;
+        }),
+      ],
+    );
+    addTearDown(c.dispose);
+    final controller = c.read(playbackControllerProvider.notifier);
+    for (final code in ['network_error', 'no_formats']) {
+      await controller.playTrack(track('A', {'YM': ym}));
+      expect(c.read(playbackControllerProvider).error, code);
+      expect(backends.last.opens, 0);
+      expect(backends.last.disposed, isTrue);
+    }
+    expect(backends, hasLength(2));
+  });
+
+  test('disabling a provider during extraction disposes the staged player', () async {
+    final started = Completer<void>();
+    final resolved = Completer<ExtractedMedia>();
+    final backend = FakeBackend();
+    var calls = 0;
+    final c = ProviderContainer(
+      overrides: [
+        providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+        playbackResolverProvider.overrideWithValue((_) {
+          calls++;
+          started.complete();
+          return resolved.future;
+        }),
+        playbackBackendFactoryProvider.overrideWithValue(() => backend),
+      ],
+    );
+    addTearDown(c.dispose);
+    final controller = c.read(playbackControllerProvider.notifier);
+    final playing = controller.playTrack(track('A', {'YM': ym}));
+    await started.future;
+    expect(backend.opens, 0);
+    c.read(providerPolicyControllerProvider.notifier).setEnabled('YM', false);
+    resolved.complete(media([format('251')]));
+    await playing;
+    await controller.stop();
+    expect(backend.opens, 0);
+    expect(backend.disposed, isTrue);
+    await controller.playTrack(track('B', {'YM': ym}));
+    expect(calls, 1);
+    expect(c.read(playbackControllerProvider).phase, PlaybackPhase.idle);
+  });
+
   test(
     'explicit possible source retains native identity and never changes original track',
     () async {

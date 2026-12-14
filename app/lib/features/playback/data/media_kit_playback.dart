@@ -64,22 +64,25 @@ class MediaKitPlayback implements VideoPlaybackBackend {
           (log) => logMpvMessage(log.prefix, log.level, log.text),
         ),
       );
-      final native = _player.platform;
-      if (native is NativePlayer) {
-        unawaited(
-          native.future?.then<void>(
-            (_) {},
-            onError: (Object error, StackTrace stack) {
-              debugDiagnosticError(
-                'player.native_initialize',
-                error,
-                stack,
-                category: 'player_initialization_error',
-              );
-            },
-          ),
-        );
-      }
+    }
+    // Observe initialization errors immediately, including release builds:
+    // a staged player may initialize long before open() or dispose() awaits
+    // the same future. Those operations still see the original failure.
+    final native = _player.platform;
+    if (native is NativePlayer) {
+      unawaited(
+        native.future?.then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            debugDiagnosticError(
+              'player.native_initialize',
+              error,
+              stack,
+              category: 'player_initialization_error',
+            );
+          },
+        ),
+      );
     }
     _subscriptions.add(
       _player.stream.error.listen((message) {
@@ -215,8 +218,11 @@ class MediaKitPlayback implements VideoPlaybackBackend {
     } finally {
       try {
         final native = _player.platform;
-        if (native is NativePlayer) await native.future;
-        await _player.dispose();
+        try {
+          if (native is NativePlayer) await native.future;
+        } finally {
+          await _player.dispose();
+        }
       } finally {
         await _updates.close();
         await _errors.close();

@@ -13,3 +13,26 @@ Base: master `4113cfce433eb1116450bd878ad3eb63c6d00bdd`.
 Dependencies: `media_kit 1.2.6`, `media_kit_libs_audio 1.0.7`. Linux needs system libmpv (`sudo apt install libmpv-dev mpv` on Debian/Ubuntu). Upstream lists Android, iOS, Linux, Windows, macOS. Native Windows ARM64 is NOT established by the default Windows audio library (upstream packages x64); treat Windows ARM64 as unresolved, not as supported. Platform and codec compatibility require native smoke tests; do not claim all five tested. Review libmpv/FFmpeg and bundled native-library redistribution requirements before distributing app builds.
 
 Host verification: run root and app analyzers before changes, then resolve dependencies and format new/changed Dart files, `flutter analyze`, `flutter test test/playback_test.dart`, existing Flutter suite. Verify search/album taps, detail access, Spotify only, provider disable, rapid track switches, MP3/HLS, pause/seek, and native build/smoke per OS. Adapt any existing tests whose old assertion was track tap opens detail; detail now has an explicit action. Playback HTTP regressions use sanitized loopback fixtures. Native smoke remains a separate check on each platform.
+
+## Startup performance
+
+The shared playback controller stages a fresh native player while the authorized
+resolver runs. The player receives no media URL or relay session before a valid
+format is selected and the provider policy is rechecked. Superseded, disabled,
+failed and empty resolutions dispose the unopened player within the serialized
+queue; extraction remains single-flight. HLS fallback and quality switching
+retain their existing selection and lease rules.
+
+Debug-only `playback.timing` records `resolve_ready` (request through eligible
+format selection) and `first_ready` (first ready and playing player snapshot,
+not a measurement of audible output). Fallback attempts are marked separately.
+Only fixed stage names, elapsed milliseconds, provider labels and a fallback
+flag are logged. No media URLs or credentials are included.
+
+For native validation on Linux, Windows, macOS, Android and iOS, use at least
+five distinct tracks per supported provider after startup; separately record
+first playback, subsequent playback, and a restart. Report median and range
+for resolve and first-ready times, selected runtime version, platform/device,
+and network conditions. Include rapid track switching and provider disable
+smoke checks. The current goal is approximately five seconds or less for
+resolve under ordinary network conditions, not a guaranteed network SLA.
