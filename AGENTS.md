@@ -35,6 +35,7 @@
   data. Preserve relay TLS, scoped headers/cookies, signed manifests, leases,
   rollback, anti-replay and mobile runtime boundaries. Do not weaken checks to
   make tests pass.
+- All new user-visible strings use Flutter generated localization after task 6.1A; no new inline bilingual helpers, concatenated translated sentences or hardcoded locale lists. Sorting follows task 6.3A: local view projection, stable IDs/anchors, honest metadata and no added network calls.
 - Artwork roles and entity association stay accurate; distinguish source,
   decode and display dimensions. Reuse validated cache. Personal library data
   stays separate from disposable caches. Preserve localization and RTL.

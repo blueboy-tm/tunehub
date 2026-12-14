@@ -18,7 +18,7 @@ examples are not final art or a mandate to copy other music apps.
   no automatic promotion of Possible Sources or Spotify playback.
 - Continuous Experience: a single session across screens, system media
   controls and background; audio continues in Video mode on mobile.
-- Artwork-first, adaptive, accessible, English/Persian RTL; visual reference
+- Artwork-first, adaptive, accessible, resource-based multilingual localization including RTL; visual reference
   will specify colors, typography, shape, motion and density.
 - Performance by design: bounded concurrency/caches, no unnecessary native
   player creation, no expensive animation/decoder activity in background.
@@ -33,9 +33,11 @@ merely to make a mockup look complete.
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
 | 6.1 | [UX contracts and visual direction gate](6.1-ux-contracts.md) | Goal 5 | Awaiting visual reference |
-| 6.2 | [Design system and responsive shell](6.2-shell-design-system.md) | 6.1 | Planned |
+| 6.1A | [Official Flutter localization foundation](6.1A-localization.md) | 6.1 UX contracts; independent of visual reference | Planned |
+| 6.2 | [Design system and responsive shell](6.2-shell-design-system.md) | 6.1 visual approval, 6.1A | Planned |
 | 6.3 | [Stable progressive loading](6.3-progressive-loading.md) | 6.2 | Planned |
-| 6.4 | [Home, search and common actions](6.4-home-search.md) | 6.3 | Planned |
+| 6.3A | [Shared sorting and view ordering](6.3A-sorting.md) | 6.3 | Planned |
+| 6.4 | [Home, search and common actions](6.4-home-search.md) | 6.3A | Planned |
 | 6.5 | [Artist, album and track details](6.5-details.md) | 6.3–6.4 | Planned |
 | 6.6 | [Playback-driven source discovery](6.6-source-discovery.md) | 6.3, 6.5 | Planned |
 | 6.7 | [Playable source switching and recovery](6.7-source-switching.md) | 6.6 | Planned |
@@ -59,8 +61,8 @@ contracts to reuse, not rewrite from scratch. Inspect actual paths.
 ## Definition of done
 
 All required tasks complete with regression evidence; responsive UI in
-light/dark and Persian/English; no fake controls or fictional content;
-stable progressive results including artist filtering; explicit playable
+light/dark and all approved complete locales (including RTL); no fake controls or fictional content;
+stable progressive results including artist filtering and sorting; generated ARB localization with migration and completeness tests; explicit playable
 source selection with independent availability states; background discovery
 does not delay first playback; switching/recovery preserves session and
 identity; real-device audio/video lifecycle verified. User approves visual
