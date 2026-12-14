@@ -40,6 +40,13 @@ final desktopRuntimeStoreProvider =
       };
     });
 
+// Warm only the desktop runtime. No extraction or provider request is made.
+final desktopRuntimeWarmupProvider = FutureProvider<void>((ref) async {
+  if (!Platform.isLinux && !Platform.isWindows && !Platform.isMacOS) return;
+  final load = ref.watch(desktopRuntimeStoreProvider);
+  await (await load()).prepare();
+});
+
 final engineUpdateServiceProvider = Provider<EngineUpdateService>((ref) {
   final mobile = Platform.isAndroid || Platform.isIOS;
   final target = mobile

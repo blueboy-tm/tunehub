@@ -32,6 +32,8 @@ class DesktopRuntimeStore {
   final Future<BundledRuntime> Function() _loadBundled;
   final DesktopRuntimeTrust _signedTrust;
   BundledRuntime? _bundled;
+  BundledRuntime? _verifiedRuntime;
+  Future<void>? _preparing;
 
   Future<BundledRuntime> bundled() async => _bundled ??= await _loadBundled();
   bool get signedUpdatesEnabled => _signedTrust.canVerify;
@@ -108,8 +110,31 @@ class DesktopRuntimeStore {
     }
   }
 
-  Future<T> use<T>(Future<T> Function(RuntimeSelection) run) =>
-      _withSelection(run, execution: true);
+  /// Start local verification before playback. A concurrent extraction waits
+  /// for this attempt, then takes its own normal execution lease.
+  Future<void> prepare() {
+    if (_preparing case final pending?) return pending;
+    final pending = _withSelection<void>((_) async {}, execution: false);
+    _preparing = pending;
+    return pending.whenComplete(() {
+      _preparing = null;
+    });
+  }
+
+  Future<void> _waitForPreparation() async {
+    final pending = _preparing;
+    if (pending == null) return;
+    try {
+      await pending;
+    } on RuntimeException {
+      // Retry normal selection; startup failure must not poison the session.
+    }
+  }
+
+  Future<T> use<T>(Future<T> Function(RuntimeSelection) run) async {
+    await _waitForPreparation();
+    return _withSelection(run, execution: true);
+  }
 
   Future<T> _withSelection<T>(
     Future<T> Function(RuntimeSelection) run, {
@@ -118,7 +143,8 @@ class DesktopRuntimeStore {
     var started = false;
     try {
       return await _exclusive(() async {
-        final current = await _current(await _records());
+        final current = await _current(await _records(), reuseVerified: true);
+        if (current.runtime == null) _verifiedRuntime = null;
         final selection = (
           runtime: current.runtime ?? await bundled(),
           recovered: current.recovered,
@@ -145,12 +171,15 @@ class DesktopRuntimeStore {
         rethrow;
       }
       // An inaccessible managed store cannot change the installed app bundle.
+      _verifiedRuntime = null;
       return run((runtime: await bundled(), recovered: true));
     }
   }
 
-  Future<RuntimeSelection> inspect() =>
-      _withSelection((selection) async => selection, execution: false);
+  Future<RuntimeSelection> inspect() async {
+    await _waitForPreparation();
+    return _withSelection((selection) async => selection, execution: false);
+  }
 
   Future<File?> _pinExecution(String id) async {
     if (await FileSystemEntity.type(
@@ -302,6 +331,7 @@ class DesktopRuntimeStore {
     required String manifestDigest,
     required String target,
     required RuntimeVersions versions,
+    bool reuseVerified = false,
   }) async {
     if (await FileSystemEntity.type(root.path, followLinks: false) !=
         FileSystemEntityType.directory) {
@@ -310,17 +340,20 @@ class DesktopRuntimeStore {
     final runtime = await BundledRuntime.load(
       directory: root,
       expectedManifestDigest: manifestDigest,
+      previouslyVerified: reuseVerified ? _verifiedRuntime : null,
     );
     if (runtime.manifestTarget != target || runtime.versions != versions) {
       throw const RuntimeException('runtime_incompatible');
     }
+    if (reuseVerified) _verifiedRuntime = runtime;
     return runtime;
   }
 
   Future<BundledRuntime?> _installed(
     String id,
-    _SignedProgress? progress,
-  ) async {
+    _SignedProgress? progress, {
+    bool reuseVerified = false,
+  }) async {
     final signed = id.startsWith(_signedPrefix);
     final digest = _installationName.firstMatch(
       signed ? id.substring(_signedPrefix.length) : id,
@@ -364,6 +397,7 @@ class DesktopRuntimeStore {
           manifestDigest: digest,
           target: approval.target,
           versions: approval.versions,
+          reuseVerified: reuseVerified,
         );
       }
       final approval = catalog.approved[digest];
@@ -373,13 +407,18 @@ class DesktopRuntimeStore {
         manifestDigest: digest,
         target: approval.target,
         versions: approval.versions,
+        reuseVerified: reuseVerified,
       );
     } on RuntimeException {
+      if (reuseVerified) _verifiedRuntime = null;
       return null;
     }
   }
 
-  Future<_Installed> _current(List<_JournalRecord> records) async {
+  Future<_Installed> _current(
+    List<_JournalRecord> records, {
+    bool reuseVerified = false,
+  }) async {
     var recovered = false;
     for (final record in records) {
       final activation = await _read(record);
@@ -390,13 +429,21 @@ class DesktopRuntimeStore {
       final active = activation.active;
       if (active == null)
         return (id: null, runtime: null, recovered: recovered);
-      final selected = await _installed(active, activation.signed);
+      final selected = await _installed(
+        active,
+        activation.signed,
+        reuseVerified: reuseVerified,
+      );
       if (selected != null)
         return (id: active, runtime: selected, recovered: recovered);
       final previous = activation.previous;
       final fallback = previous == null
           ? null
-          : await _installed(previous, activation.signed);
+          : await _installed(
+              previous,
+              activation.signed,
+              reuseVerified: reuseVerified,
+            );
       return (
         id: fallback == null ? null : previous,
         runtime: fallback,
@@ -445,6 +492,7 @@ class DesktopRuntimeStore {
     );
     final suffix = signed == null ? '' : '-signed';
     await record.rename(_path('activation-$generation$suffix.json'));
+    _verifiedRuntime = null;
     // Publication already succeeded. Failure to prune a journal is harmless.
     for (final entry in records.skip(1)) {
       try {
