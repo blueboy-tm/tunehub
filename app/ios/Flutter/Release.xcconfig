@@ -4,4 +4,4 @@
 EXCLUDED_ARCHS[sdk=iphonesimulator*] = $(inherited) x86_64
 HEADER_SEARCH_PATHS = $(inherited) "$(BUILT_PRODUCTS_DIR)/Python.framework/Headers"
 CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = NO
-OTHER_LDFLAGS = $(inherited) -framework JavaScriptCore
+OTHER_LDFLAGS = $(inherited) -framework WebKit
