@@ -104,7 +104,14 @@ void main() {
       }), perform: (action) async => actions.add(action),
     )));
     expect(find.text('Download verified engine'), findsNothing);
-    expect(find.textContaining('fully close'), findsOneWidget);
+    expect(find.text('Engine activation pending'), findsOneWidget);
+    expect(find.textContaining('Reload only the extraction engine'), findsOneWidget);
+    expect(find.textContaining('fully close'), findsNothing);
+    await tester.ensureVisible(find.text('Reload engine'));
+    await tester.tap(find.text('Reload engine'));
+    await tester.pumpAndSettle();
+    expect(actions, [AndroidEngineAction.reload]);
+    actions.clear();
     await tester.ensureVisible(find.text('Restore bundled engine'));
     await tester.tap(find.text('Restore bundled engine'));
     await tester.pumpAndSettle();

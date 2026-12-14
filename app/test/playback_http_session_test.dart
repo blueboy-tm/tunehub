@@ -462,24 +462,54 @@ void main() {
       addTearDown(() => directory.delete(recursive: true));
       final certificate = '${directory.path}/cert.pem';
       final key = '${directory.path}/key.pem';
-      final generated = await Process.run('openssl', [
-        'req',
-        '-x509',
-        '-newkey',
-        'rsa:2048',
-        '-nodes',
-        '-days',
-        '2',
-        '-subj',
-        '/CN=localhost',
-        '-addext',
-        'subjectAltName=DNS:localhost',
-        '-out',
-        certificate,
-        '-keyout',
-        key,
+      final ca = '${directory.path}/ca.pem';
+      final caKey = '${directory.path}/ca-key.pem';
+      final csr = '${directory.path}/server.csr';
+      final extensions = '${directory.path}/extensions.cnf';
+      // Separate the trust anchor from the server leaf and explicitly
+      // declare TLS server usage for platform certificate verification.
+      final caConfig = '${directory.path}/ca.cnf';
+      await File(caConfig).writeAsString('''
+[req]
+distinguished_name = dn
+prompt = no
+x509_extensions = ca
+[dn]
+CN = TuneHub ephemeral test CA
+[ca]
+basicConstraints = critical,CA:TRUE,pathlen:0
+keyUsage = critical,keyCertSign,cRLSign
+subjectKeyIdentifier = hash
+''');
+      await File(extensions).writeAsString('''
+[server]
+basicConstraints = critical,CA:FALSE
+keyUsage = critical,digitalSignature,keyEncipherment
+extendedKeyUsage = serverAuth
+subjectAltName = DNS:localhost
+subjectKeyIdentifier = hash
+authorityKeyIdentifier = keyid,issuer
+''');
+      Future<void> openssl(List<String> args) async {
+        final result = await Process.run('openssl', args);
+        expect(result.exitCode, 0, reason: result.stderr.toString());
+      }
+      await openssl([
+        'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256',
+        '-days', '2', '-config', caConfig, '-out', ca, '-keyout', caKey,
       ]);
-      expect(generated.exitCode, 0, reason: generated.stderr.toString());
+      await openssl([
+        'req', '-new', '-newkey', 'rsa:2048', '-nodes', '-sha256',
+        '-subj', '/CN=localhost', '-out', csr, '-keyout', key,
+      ]);
+      await openssl([
+        'x509', '-req', '-in', csr, '-CA', ca, '-CAkey', caKey,
+        '-set_serial', '1', '-days', '2', '-sha256',
+        '-extfile', extensions, '-extensions', 'server', '-out', certificate,
+      ]);
+      await openssl([
+        'verify', '-CAfile', ca, '-purpose', 'sslserver', certificate,
+      ]);
       final server = await HttpServer.bindSecure(
         InternetAddress.loopbackIPv4,
         0,
@@ -500,7 +530,7 @@ void main() {
         'localhost',
         type: InternetAddressType.IPv4,
       )).single;
-      final trust = SecurityContext()..setTrustedCertificates(certificate);
+      final trust = SecurityContext()..setTrustedCertificates(ca);
       final client = HttpClient()
         ..connectionFactory = (_, _, _) =>
             PlaybackHttpSession.connectUpstreamTls(
@@ -514,6 +544,17 @@ void main() {
       final response = await request.close();
       expect(response.statusCode, HttpStatus.partialContent);
       expect(await utf8.decoder.bind(response).join(), 'test');
+
+      // A matching hostname alone must not authorize an untrusted chain.
+      final untrusted = await PlaybackHttpSession.connectUpstreamTls(
+        address,
+        server.port,
+        context: SecurityContext(withTrustedRoots: false),
+      );
+      await expectLater(
+        untrusted.socket,
+        throwsA(isA<HandshakeException>()),
+      );
 
       // Same IP, same trusted certificate, but the certificate has no IP SAN.
       final wrongHostname = await PlaybackHttpSession.connectUpstreamTls(
