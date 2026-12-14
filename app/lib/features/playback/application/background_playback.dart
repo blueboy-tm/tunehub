@@ -1,0 +1,236 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/diagnostics/debug_diagnostics.dart';
+import '../../artwork/application/artwork_access.dart';
+import 'background_artwork.dart';
+import '../domain/playback_backend.dart';
+
+/// Optional on desktop and in pure controller tests. One app-lifetime handler,
+/// one PlaybackController and one existing media_kit player.
+final backgroundPlaybackProvider = Provider<BackgroundPlayback?>((ref) => null);
+
+class BackgroundPlayback extends BaseAudioHandler {
+  BackgroundPlayback({
+    required Future<bool> Function() activateSession,
+    required Future<void> Function() deactivateSession,
+    this.resolveArtwork,
+  }) : _activateSession = activateSession,
+       _deactivateSession = deactivateSession;
+
+  final Future<bool> Function() _activateSession;
+  final Future<void> Function() _deactivateSession;
+  final ResolveBackgroundArtwork? resolveArtwork;
+  int _artworkGeneration = 0;
+  Uri? _artUri;
+  bool _sessionActive = false;
+  Future<void> Function()? _play, _pause, _stop;
+  Future<void> Function(Duration)? _seek;
+  PlaybackRequest? _request;
+  int _mediaId = 0;
+  bool _canSeek = false;
+  bool _switching = false;
+
+  static Future<BackgroundPlayback> initialize({required ArtworkAccess artwork}) async {
+    final session = await AudioSession.instance;
+    await session.configure(
+      const AudioSessionConfiguration.music().copyWith(
+        androidWillPauseWhenDucked: true,
+      ),
+    );
+    final handler = BackgroundPlayback(
+      activateSession: () => session.setActive(true),
+      deactivateSession: () async { await session.setActive(false); },
+      resolveArtwork: (request, current) => loadBackgroundArtwork(artwork, request, current),
+    );
+    await AudioService.init(
+      builder: () => handler,
+      config: const AudioServiceConfig(
+        androidNotificationChannelId: 'dev.tunehub.app.playback',
+        androidNotificationChannelName: 'TuneHub playback',
+        // Keep the existing media notification available for background
+        // resume. Stop/finish/failure publish idle, removing the service.
+        androidStopForegroundOnPause: false,
+        androidResumeOnClick: false,
+        artDownscaleWidth: 512,
+        artDownscaleHeight: 512,
+      ),
+    );
+    // App-lifetime subscriptions. No automatic resume after an interruption:
+    // it could conflict with a later user pause or source-policy change.
+    session.interruptionEventStream.listen((event) {
+      if (event.begin) unawaited(handler.pause());
+    });
+    session.becomingNoisyEventStream.listen((_) {
+      unawaited(handler.pause());
+    });
+    return handler;
+  }
+
+  void bind({
+    required Future<void> Function() play,
+    required Future<void> Function() pause,
+    required Future<void> Function() stop,
+    required Future<void> Function(Duration) seek,
+  }) {
+    _play = play;
+    _pause = pause;
+    _stop = stop;
+    _seek = seek;
+  }
+
+  void unbind() {
+    _play = null;
+    _pause = null;
+    _stop = null;
+    _seek = null;
+    publish(const PlaybackView());
+  }
+
+  Future<bool> activate() async {
+    if (_sessionActive) return true;
+    try {
+      return _sessionActive = await _activateSession();
+    } catch (error, stack) {
+      debugDiagnosticError('playback.audio_focus', error, stack,
+          category: 'player_control_error');
+      return false;
+    }
+  }
+
+  Future<void> deactivate() async {
+    if (!_sessionActive) return;
+    _sessionActive = false;
+    try {
+      await _deactivateSession();
+    } catch (error, stack) {
+      debugDiagnosticError('playback.audio_focus_release', error, stack,
+          category: 'player_control_error');
+    }
+  }
+
+  @override
+  Future<void> play() async { await _play?.call(); }
+
+  @override
+  Future<void> pause() async { await _pause?.call(); }
+
+  @override
+  Future<void> stop() async { await _stop?.call(); }
+
+  @override
+  Future<void> seek(Duration position) async { await _seek?.call(position); }
+
+  @override
+  Future<void> onTaskRemoved() async {
+    // Keep the running song on Android task removal. A paused session
+    // need not hold a foreground service after the UI has gone away.
+    if (!playbackState.value.playing) await stop();
+  }
+
+  /// Publish only display metadata and a validated local artwork file.
+  /// System callbacks never receive provider URLs, headers or relay tokens.
+  void _publishItem(PlaybackRequest request, Duration? duration) {
+    mediaItem.add(MediaItem(
+      id: 'tunehub-session-$_mediaId',
+      title: request.item.name,
+      artist: request.item.artists.join(', '),
+      duration: duration,
+      artUri: _artUri,
+    ));
+  }
+
+  void _loadArtwork(PlaybackRequest request) {
+    final resolve = resolveArtwork;
+    if (resolve == null) return;
+    final generation = _artworkGeneration;
+    bool current() => generation == _artworkGeneration &&
+        identical(_request, request);
+    unawaited(() async {
+      try {
+        final uri = await resolve(request, current);
+        if (!current() || uri == null || uri.scheme != 'file') return;
+        _artUri = uri;
+        _publishItem(request, mediaItem.value?.duration);
+      } catch (_) {
+        // Missing artwork must never fail or delay playback. Do not log URLs.
+      }
+    }());
+  }
+
+  // A provider-policy change invalidates any previously admitted artwork.
+  void refreshArtwork() {
+    final request = _request;
+    if (request == null) return;
+    _artworkGeneration++;
+    _artUri = null;
+    _publishItem(request, mediaItem.value?.duration);
+    _loadArtwork(request);
+  }
+
+  void publish(PlaybackView view) {
+    final request = view.request;
+    if (request == null ||
+        view.phase == PlaybackPhase.idle ||
+        view.phase == PlaybackPhase.failed ||
+        view.phase == PlaybackPhase.completed) {
+      if (_request != null) _artworkGeneration++;
+      _request = null;
+      _artUri = null;
+      _canSeek = false;
+      _switching = false;
+      if (playbackState.value.processingState != AudioProcessingState.idle) {
+        playbackState.add(PlaybackState());
+      }
+      if (mediaItem.value != null) mediaItem.add(null);
+      return;
+    }
+    final snapshot = view.snapshot;
+    final changedTrack = !identical(_request, request);
+    if (changedTrack) {
+      _request = request;
+      _mediaId++;
+      _artUri = null;
+      _artworkGeneration++;
+    }
+    final duration = snapshot.duration > Duration.zero ? snapshot.duration : null;
+    if (changedTrack || mediaItem.value?.duration != duration) {
+      _publishItem(request, duration);
+    }
+    if (changedTrack) _loadArtwork(request);
+    final processing = view.loading
+        ? AudioProcessingState.loading
+        : snapshot.buffering
+        ? AudioProcessingState.buffering
+        : AudioProcessingState.ready;
+    final previous = playbackState.value;
+    final controlsChanged = _canSeek != view.canSeek || _switching != view.switchingQuality;
+    _canSeek = view.canSeek;
+    _switching = view.switchingQuality;
+    // A native player's position events can arrive many times per second.
+    // Do not send each one across the system media-session platform channel.
+    if (!changedTrack && !controlsChanged &&
+        previous.processingState == processing &&
+        previous.playing == snapshot.playing &&
+        previous.updatePosition.inSeconds == snapshot.position.inSeconds &&
+        previous.bufferedPosition.inSeconds == snapshot.buffered.inSeconds &&
+        (snapshot.playing || previous.updatePosition == snapshot.position)) {
+      return;
+    }
+    playbackState.add(PlaybackState(
+      processingState: processing,
+      playing: snapshot.playing,
+      controls: [
+        if (!view.loading && !view.switchingQuality)
+          snapshot.playing ? MediaControl.pause : MediaControl.play,
+        MediaControl.stop,
+      ],
+      systemActions: {if (view.canSeek) MediaAction.seek},
+      updatePosition: snapshot.position,
+      bufferedPosition: snapshot.buffered,
+    ));
+  }
+}

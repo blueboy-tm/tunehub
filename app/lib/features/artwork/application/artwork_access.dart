@@ -8,6 +8,8 @@ import 'package:tunehub_app/features/artwork/data/artwork_cache.dart';
 /// Narrow artwork capability. Gallery observation and request admission retain
 /// the session lifetime; widgets do not need the discovery coordinator itself.
 abstract interface class ArtworkAccess implements Listenable {
+  factory ArtworkAccess.forSession(Discovery session) = _SessionArtworkAccess;
+
   ArtworkCache get artwork;
   List<String> get priority;
   Set<String> get enabled;

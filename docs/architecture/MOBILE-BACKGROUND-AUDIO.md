@@ -1,0 +1,49 @@
+# Mobile background audio
+
+The existing Riverpod PlaybackController owns media_kit and its private
+HTTP relay. audio_service exposes that same session to Android's
+mediaPlayback foreground service and iOS Now Playing/remote commands.
+No second player, new extractor, persistent stream URLs or runtime
+download path is introduced. Android uses the shared AudioServiceActivity
+Flutter engine, with the existing private :extraction service unchanged.
+iOS enables only the audio background mode.
+
+The audio_session music configuration is activated before opening playback
+and before resuming a paused track. Interruption/headphone removal pauses
+(or cancels an in-progress open/quality switch); no automatic resume.
+Stop, failure and completion remove the system media session. A paused
+Android session may retain its foreground notification for remote resume;
+task removal while paused stops it. System metadata contains display title,
+artist, duration, a local opaque ID and a validated local artwork file URI,
+not provider URLs or credentials. Artwork uses existing provider-policy-aware
+selection and cache, with bounded attempts; it loads independently of audio.
+Track changes, stop and provider-policy changes invalidate late artwork.
+Native notification artwork is downscaled to 512 pixels where supported.
+
+Scope: continuing an already playing audio track when pressing Home,
+switching apps or locking the screen, plus play/pause/seek/stop controls.
+Existing video-widget background pause behavior is deliberately unchanged;
+no PiP, next/previous queue or automatic playback after process death.
+Android task-removal survival depends on OS/OEM behavior. Force stop and
+iOS force quit are not supported.
+
+## Validation on physical devices
+
+From app, resolve packages with flutter pub get, review and commit the
+generated pubspec.lock and any required platform plugin registration changes.
+Run flutter analyze and flutter test test/playback_test.dart
+test/playback_quality_test.dart. Then install Release on each device.
+
+- Start YM/Y/SC audio and confirm audible output; Home and lock for 60+ seconds.
+- Confirm playback position advances and returning to app uses the same track.
+- Use lock-screen/notification play/pause/seek/stop. Stop and end-of-track
+  must remove the active notification; no new extraction on resume.
+- Check headset removal, phone call, competing audio app, Bluetooth, Android
+  recents swipe and pause/resume with screen locked. No unexpected auto resume.
+- Repeat Android extraction isolation and audio/video quality-switch smoke;
+  validate iOS audio session category with actual libmpv. Test no duplicate
+  Flutter engines/players on Activity recreation. Test desktop builds unchanged.
+- Android 14+ foreground service permissions and Android 15+ audio-focus
+  restrictions require device verification; battery policies can still stop apps.
+
+No native build or dependency resolution is claimed by this source-only change.

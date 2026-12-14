@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../features/playback/application/background_playback.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,7 +15,8 @@ import 'package:tunehub_app/features/media_extraction/application/engine_update_
 /// Owns one restored discovery session for the application's lifetime.
 class MusicApp extends StatefulWidget {
   final Discovery discovery;
-  const MusicApp({super.key, required this.discovery});
+  final BackgroundPlayback? backgroundPlayback;
+  const MusicApp({super.key, required this.discovery, this.backgroundPlayback});
 
   @override
   State<MusicApp> createState() => _MusicAppState();
@@ -40,6 +42,8 @@ class _MusicAppState extends State<MusicApp> {
     key: ObjectKey(widget.discovery),
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
+      if (widget.backgroundPlayback != null)
+        backgroundPlaybackProvider.overrideWithValue(widget.backgroundPlayback),
       navigationProvider.overrideWithValue(const TuneHubRouter()),
     ],
     child: const _AppView(),
