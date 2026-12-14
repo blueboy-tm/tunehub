@@ -83,16 +83,16 @@ class _PythonSmokeState extends State<PythonSmoke> {
       lines.add('SOUNDCLOUD_SMOKE SKIP: Python/HTTPS gate failed');
     }
     debugPrint(lines.last);
-    // Fixed, finite offline tests. Hard interruption and heap limit are not
-    // supported by public JavaScriptCore API, so this is not a release gate pass.
+    // Fixed offline worker timeout and recovery; no process-wide memory cap
+    // or hard public process termination guarantee.
     try {
       final watch = Stopwatch()..start();
       final raw = await _channel.invokeMethod<String>('jscSmoke');
       final data = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
       watch.stop();
       const checks = ['ok', 'builtin', 'eval', 'unicode', 'exception',
-        'recovery', 'isolated', 'limits', 'clone', 'no_host'];
-      final ok = data['version'] == '1.0.0' &&
+        'recovery', 'isolated', 'limits', 'clone', 'no_host', 'worker_deadline', 'csp'];
+      final ok = data['version'] == '1.0.0' && data['transport'] == 'webkit_worker' &&
           checks.every((key) => data[key] == true) &&
           data['hard_deadline'] == false && data['hard_heap_limit'] == false;
       lines.add('PYTHON_JSC ${watch.elapsedMilliseconds}ms ${jsonEncode(data)}');

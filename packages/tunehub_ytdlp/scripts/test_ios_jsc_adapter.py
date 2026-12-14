@@ -92,13 +92,23 @@ class IosAdapterTests(unittest.TestCase):
     def test_native_uses_public_api_and_no_legacy_link(self):
         root = Path(__file__).resolve().parents[3]
         native = (root / 'app/ios/Runner/TuneHubPython.m').read_text()
-        self.assertIn('JSGlobalContextCreateInGroup', native)
-        self.assertIn('JSGlobalContextRelease', native)
+        self.assertIn("loadSimulatedRequest:request response:response responseData:html", native)
+        self.assertIn("callAsyncJavaScript:thWorkerPage arguments:", native)
+        self.assertIn("new Worker(url)", native)
+        self.assertIn("worker.terminate()", native)
+        self.assertIn("connect-src 'none'", native)
+        self.assertIn("nonPersistentDataStore", native)
+        self.assertIn("webViewWebContentProcessDidTerminate:", native)
+        self.assertIn("dispatch_semaphore_wait(job.done, deadline)", native)
+        self.assertIn("atomic_store(&thWorkerQuarantined, true)", native)
+        self.assertIn("PyEval_SaveThread()", native)
+        self.assertNotIn("JSEvaluateScript", native)
+        self.assertNotIn("JSGlobalContextCreateInGroup", native)
         self.assertNotIn('JSContextGroupSetExecutionTimeLimit', native)
         self.assertNotIn('quickjs.h', native)
         for config in ('Debug', 'Release'):
             text = (root / f'app/ios/Flutter/{config}.xcconfig').read_text()
-            self.assertIn('-framework JavaScriptCore', text)
+            self.assertIn('-framework WebKit', text)
             self.assertNotIn('-lqjs', text)
         self.assertFalse(Path(__file__).with_name('prepare_ios_quickjs.sh').exists())
 

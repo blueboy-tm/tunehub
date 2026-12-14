@@ -49,7 +49,7 @@ def ios_engine_versions():
     versions = (__version__, yt_dlp_ejs.version, native.version())
     if versions != _engine_versions or python != _python_version:
         return {'ok': False, 'error': 'version_mismatch'}
-    if native.eval('String(6 * 7)', 2000) != '42':
+    if native.transport() != 'webkit_worker' or native.eval('String(6 * 7)', 10000) != '42':
         return {'ok': False, 'error': 'runtime_probe_failed'}
     yt_dlp, ejs, jsc_adapter = versions
     return {'ok': True, 'ytDlp': yt_dlp, 'ejs': ejs,

@@ -3,6 +3,7 @@
 #import <TargetConditionals.h>
 #import <WebKit/WebKit.h>
 #include <stdatomic.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <time.h>
 
@@ -204,7 +205,7 @@ static double thMonotonicSeconds(void) {
 // Content rules and the navigation delegate add independent network controls.
 static NSString * const thWorkerOrigin = @"https://tunehub.invalid/runtime";
 static NSString * const thWorkerCSP =
-    @"default-src 'none'; script-src 'unsafe-eval'; worker-src blob:; "
+    @"default-src 'none'; script-src 'unsafe-eval'; worker-src blob:; child-src blob:; "
      "connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; "
      "form-action 'none'; img-src 'none'; media-src 'none'; style-src 'none'";
 
@@ -212,7 +213,7 @@ static NSString * const thWorkerCSP =
 // not a capability proof against hostile JavaScript; CSP and content rules remain
 // active. Capture the sole response sender and encoder before running the input.
 static NSString * const thWorkerBootstrap =
-    @"'use strict';\n"
+    @"(function(){\n'use strict';\n"
      "const send = self.postMessage.bind(self);\n"
      "const evaluate = (0, eval);\n"
      "const encoder = new TextEncoder();\n"
@@ -234,7 +235,7 @@ static NSString * const thWorkerBootstrap =
      "    send({status:'ok',value});\n"
      "  } catch (_) { send({status:'error'}); }\n"
      "};\n"
-     "self.onmessage = dispatch;\n";
+     "self.onmessage = dispatch;\n})();\n";
 
 // The page runs only this fixed wrapper. EJS is a structured argument, never
 // interpolated into HTML or executed on the document's event loop.
@@ -328,7 +329,9 @@ static WKContentRuleList *thWorkerRules; // main thread only, fixed public rules
         }];
     NSData *html = [@"<!doctype html><html><head><meta charset=utf-8></head><body></body></html>"
         dataUsingEncoding:NSUTF8StringEncoding];
-    [self.view loadSimulatedRequest:request response:response responseData:html];
+    if (!response || ![self.view loadSimulatedRequest:request response:response responseData:html]) {
+        [self finish:@"error" output:nil];
+    }
 }
 
 - (void)start {
@@ -374,6 +377,10 @@ static WKContentRuleList *thWorkerRules; // main thread only, fixed public rules
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     if (self.completed || webView != self.view) return;
+    if (![webView.URL.absoluteString isEqualToString:thWorkerOrigin]) {
+        [self finish:@"error" output:nil];
+        return;
+    }
     double remainingMs = (self.deadline - thMonotonicSeconds()) * 1000.0;
     // Reserve time for worker termination and IPC; native wait is independent
     // of the page timer, which may be throttled or stop running.
