@@ -45,7 +45,7 @@ final desktopRuntimeWarmupProvider = FutureProvider<void>((ref) async {
   if (!Platform.isLinux && !Platform.isWindows && !Platform.isMacOS) return;
   final load = ref.watch(desktopRuntimeStoreProvider);
   await (await load()).prepare();
-});
+}, retry: (_, _) => null);
 
 final engineUpdateServiceProvider = Provider<EngineUpdateService>((ref) {
   final mobile = Platform.isAndroid || Platform.isIOS;

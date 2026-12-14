@@ -43,11 +43,14 @@ class DesktopRuntimeStore {
   Future<SignedDesktopRuntimeApproval> checkSignedUpdate(
     List<int> approval,
     List<int> signature,
-  ) => _exclusive(() async {
-    final verified = await _verifyApproval(approval, signature);
-    await _planInstall(verified.versions, verified, checking: true);
-    return verified;
-  });
+  ) async {
+    if (_preparing != null) await _waitForPreparation();
+    return _exclusive(() async {
+      final verified = await _verifyApproval(approval, signature);
+      await _planInstall(verified.versions, verified, checking: true);
+      return verified;
+    });
+  }
 
   Future<SignedDesktopRuntimeApproval> _verifyApproval(
     List<int> approval,
@@ -132,7 +135,7 @@ class DesktopRuntimeStore {
   }
 
   Future<T> use<T>(Future<T> Function(RuntimeSelection) run) async {
-    await _waitForPreparation();
+    if (_preparing != null) await _waitForPreparation();
     return _withSelection(run, execution: true);
   }
 
@@ -177,7 +180,7 @@ class DesktopRuntimeStore {
   }
 
   Future<RuntimeSelection> inspect() async {
-    await _waitForPreparation();
+    if (_preparing != null) await _waitForPreparation();
     return _withSelection((selection) async => selection, execution: false);
   }
 
@@ -599,7 +602,7 @@ class DesktopRuntimeStore {
     if (signed != null && signed.sequence <= (progress?.sequence ?? 0)) {
       throw const RuntimeException('runtime_release_obsolete');
     }
-    final current = await _current(records);
+    final current = await _current(records, reuseVerified: checking);
     if (compareRuntimeVersions(
               versions.ytDlp,
               current.runtime?.ytDlpVersion ?? catalog.desktop.ytDlp,

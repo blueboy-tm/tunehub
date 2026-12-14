@@ -91,8 +91,9 @@ metadata before each selection under the existing extraction lease. Startup
 warms a process-local verification snapshot. Full SHA-256 verification is
 required for the first managed selection in a session, after publication or
 rollback, and whenever the snapshot differs. Installation and rollback
-continue to use full verification. A concurrent extraction waits for startup
-verification and then acquires its own execution lease. No verification result
+continue to use full verification. A read-only release offer check may reuse
+the same snapshot; publication does not. A concurrent extraction waits for
+startup verification and then acquires its own execution lease. No verification result
 is persisted to disk, and startup makes no provider requests.
 
 This deliberately narrows the prior per-selection content-verification
@@ -103,8 +104,8 @@ metadata (including on filesystems with coarse timestamps). It detects
 ordinary modifications, not all adversarial same-session replacements.
 It does not eliminate the existing verification-to-execution race. Missing,
 detectably tampered, incompatible or revoked signed payloads fall back to a
-verified previous runtime or the bundled engine. An interrupted precommit copy or a published
-directory without a journal reference cannot become active. A malformed
+verified previous runtime or the bundled engine. An interrupted precommit
+copy or a published directory without a journal reference cannot become active. A malformed
 newest signed record allows fallback from verified prior state and freezes
 mutations because the latest committed high-water mark is uncertain.
 Ambiguous duplicate generations fail closed to bundled extraction.
