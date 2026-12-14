@@ -82,7 +82,7 @@ static BOOL initializePython(void) {
     PyObject *globals = PyDict_New();
     PyObject *checked = globals ? PyRun_String(
         "import ssl, certifi, os\n"
-        "if certifi.where() != os.environ['SSL_CERT_FILE']:\n"
+        "if not os.path.samefile(certifi.where(), os.environ['SSL_CERT_FILE']):\n"
         "    raise RuntimeError('CA path mismatch')\n"
         "ctx = ssl.create_default_context()\n"
         "if (ctx.cert_store_stats()['x509_ca'] <= 0 or "
