@@ -77,7 +77,6 @@ def _probe_engine(root, versions):
     import yt_dlp_ejs
     from yt_dlp.version import __version__
     from yt_dlp.globals import supported_js_runtimes
-    from yt_dlp.utils._jsruntime import JsRuntimeInfo
     from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
     from yt_dlp.extractor.youtube.jsc._builtin.vendor import HASHES, VERSION as vendor_version
     from yt_dlp_ejs.yt.solver import core, lib
@@ -115,9 +114,6 @@ def _probe_engine(root, versions):
             raise ValueError('runtime info')
     probe = scripts['lib'] + """
         function require(name) { return (lib?.lib ?? lib)[name]; }
-        if (typeof structuredClone !== 'function') {
-            function structuredClone(x) { return JSON.parse(JSON.stringify(x)); }
-        }
     """ + scripts['core'] + "\nconsole.log(JSON.stringify(typeof jsc.default === 'function'));"
     if json.loads(evaluate_output(native, probe)) is not True:
         raise ValueError('EJS V8 probe')

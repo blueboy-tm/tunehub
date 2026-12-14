@@ -37,8 +37,15 @@ to the APK floor.
 
 ## Download and activation
 
+The V8 app accepts the new signed channel `android-v8-standalone` with
+`python=3.14.10`, `javet=6.0.2` and `bridge_protocol=embedded-v8-v1`.
+Old signed packages are incompatible; the existing journal keeps its sequence
+floor and the loader recovers to the bundled engine if no compatible previous
+package exists. Never reset the journal to migrate. Legacy clients retain their
+old feed; no new native runtime is distributed by either update channel.
+
 The existing Settings controller checks the approved GitHub release tag
-`engine-android-standalone` in `blueboy-tm/tunehub`. The app uses only the
+`engine-android-v8-standalone` in `blueboy-tm/tunehub`. The app uses only the
 three fixed asset names from Phase 2.7.1. HTTPS redirects can target the two
 GitHub release asset hosts. Standard Android TLS validation remains in effect.
 The native update worker reports progress and cancellation independently of
@@ -54,9 +61,9 @@ of Flutter or Activity recreation. Before candidate imports, it re-verifies the
 signed ZIP against the stored files and commits a trial record using Android
 AtomicFile with a directory sync. CPython stays isolated. The trusted adapter
 registers a finder for only the two top-level packages rather than changing
-global import paths. It checks actual package origins, versions and the private
-QuickJS hook. The offline probe verifies upstream EJS hashes and evaluates the
-packaged EJS library and core in embedded QuickJS. The runtime is confirmed only
+global import paths. It checks actual package origins, versions and the scoped
+V8 EJS provider contract. The offline probe verifies upstream EJS hashes and evaluates the
+packaged EJS library and core in embedded V8. The runtime is confirmed only
 after that probe succeeds.
 
 If initialization fails after candidate imports begin, the process retires its

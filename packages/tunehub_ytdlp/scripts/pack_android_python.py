@@ -36,6 +36,8 @@ with zipfile.ZipFile(archive) as z:
     if bad is not None:
         raise SystemExit(f'Corrupt runtime entry: {bad}')
     names = set(z.namelist())
+    if any(n.endswith(('/tunehub_quickjs_smoke.py', '/QUICKJS-LICENSE.txt')) for n in names):
+        raise SystemExit('Legacy Android JS runtime fixture in ZIP')
     if any(name.split('/')[2] in excluded for name in names):
         raise SystemExit('Excluded stdlib directory survived packaging')
     if 'lib/python3.14/encodings/__init__.py' not in names:

@@ -1,6 +1,7 @@
 package dev.tunehub.app
 
 import android.util.Log
+import androidx.annotation.Keep
 import com.caoccao.javet.interop.V8Host
 import com.caoccao.javet.interop.V8Runtime
 import com.caoccao.javet.interop.options.V8RuntimeOptions
@@ -8,6 +9,7 @@ import com.caoccao.javet.values.V8Value
 import com.caoccao.javet.values.primitive.V8ValueString
 
 /** Internal synchronous adapter. No host objects, Node APIs, or Flutter JS entry point. */
+@Keep
 internal object EmbeddedV8 {
     private const val VERSION = "6.0.2"
     private const val MAX_INPUT = 8 * 1024 * 1024
@@ -35,6 +37,16 @@ internal object EmbeddedV8 {
                         return x;
                     }
                     if (seen.has(x)) return seen.get(x);
+                    if (x instanceof RegExp) {
+                        const out = new RegExp(x.source, x.flags);
+                        seen.set(x, out);
+                        return out;
+                    }
+                    if (x instanceof Date) {
+                        const out = new Date(x.getTime());
+                        seen.set(x, out);
+                        return out;
+                    }
                     const array = Array.isArray(x);
                     const proto = Object.getPrototypeOf(x);
                     if (!array && proto !== Object.prototype && proto !== null)
@@ -57,6 +69,7 @@ internal object EmbeddedV8 {
         }
     """.trimIndent()
 
+    @Keep
     @JvmStatic
     fun evaluate(source: ByteArray, timeoutMs: Int): ByteArray {
         require(source.size <= MAX_INPUT && timeoutMs in 1..30000)

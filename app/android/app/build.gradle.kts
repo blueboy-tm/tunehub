@@ -56,6 +56,7 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
@@ -90,6 +91,11 @@ val verifyTuneHubPython = tasks.register("verifyTuneHubPython") {
         }
         for (abi in tuneHubAbis) {
             val prefix = tuneHubPython.resolve(abi)
+            for (marker in listOf("bridge-protocol.txt", "bridge/bridge-protocol.txt")) {
+                check(prefix.resolve(marker).takeIf { it.isFile }?.readText()?.trim() == "embedded-v8-v1") {
+                    "Stale Android runtime for $abi; regenerate Python and rebuild the V8 bridge."
+                }
+            }
             for (relative in listOf(
                 "jniLibs/libpython3.14.so", "jniLibs/libcrypto_python.so",
                 "jniLibs/libssl_python.so", "jniLibs/libsqlite3_python.so",

@@ -55,6 +55,7 @@ def run():
             'nocheckcertificate': False,
             'js_runtimes': {},
             'remote_components': [],
+            'format': 'best/bestvideo+bestaudio/best*',
             'ffmpeg_location': os.path.join(sys.prefix, 'tunehub-no-ffmpeg'),
             'plugin_dirs': [],
         }

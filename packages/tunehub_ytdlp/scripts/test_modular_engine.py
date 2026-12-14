@@ -232,6 +232,13 @@ class ModularEngineTests(unittest.TestCase):
         with self.assertRaisesRegex(EnginePackageError, 'distribution channel'):
             verify(self.package, self.sig, key, self.lock)
 
+    def test_legacy_android_contract_is_rejected_even_when_signed(self):
+        _, key = self._approve(lambda manifest: manifest.update(
+            runtime={'python': '3.14.10', 'quickjs_ng': '0.18.0',
+                     'bridge_protocol': 'embedded-js-v1'}))
+        with self.assertRaisesRegex(EnginePackageError, 'incompatible fixed runtime or bridge'):
+            verify(self.package, self.sig, key, self.lock)
+
     def test_signed_archive_entries_are_validated_after_checksum(self):
         def replace_payload(manifest):
             archive = _zip(_files(), [('yt_dlp/extra.so', b'fixture', FILE_MODE)])

@@ -93,6 +93,7 @@ prepare() {
   python3 "$ROOT/packages/tunehub_ytdlp/scripts/pack_android_python.py" \
     "$prefix" "$output/assets/python/$abi"
   printf '%s\n' "$VERSION" > "$output/version.txt"
+  printf 'embedded-v8-v1\n' > "$output/bridge-protocol.txt"
   echo "Prepared $abi ($VERSION)"
 }
 

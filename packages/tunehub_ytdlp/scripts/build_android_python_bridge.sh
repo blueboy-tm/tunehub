@@ -18,6 +18,7 @@ build() {
   local cc="$TOOLS/${triplet}24-clang"
   local output="$STAGE/$abi/libtunehub_python.so"
   test -x "$cc"
+  test "$(cat "$prefix/bridge-protocol.txt")" = embedded-v8-v1
   test -f "$prefix/include/python3.14/Python.h"
   test -f "$prefix/jniLibs/libpython3.14.so"
   mkdir -p "$(dirname "$output")"
@@ -41,5 +42,6 @@ build arm64-v8a aarch64-linux-android
 for abi in x86_64 arm64-v8a; do
   mkdir -p "$PREPARED/$abi/bridge"
   mv "$STAGE/$abi/libtunehub_python.so" "$PREPARED/$abi/bridge/"
+  printf 'embedded-v8-v1\n' > "$PREPARED/$abi/bridge/bridge-protocol.txt"
   ls -lh "$PREPARED/$abi/bridge/libtunehub_python.so"
 done

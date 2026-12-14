@@ -516,6 +516,7 @@ class _InventoryDetails extends StatelessWidget {
     if (version.python case final python?) 'Python $python',
     if (version.deno case final deno?) 'Deno $deno',
     if (version.quickJs case final quickJs?) 'QuickJS-NG $quickJs',
+    if (inventory.javetVersion case final javet?) 'V8 (Javet $javet)',
     if (version.ejs case final ejs?) 'EJS $ejs',
   ].join(' · ');
 
