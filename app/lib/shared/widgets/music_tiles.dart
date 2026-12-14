@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
@@ -75,6 +77,7 @@ class ItemTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final selection = ref.watch(providerPolicyControllerProvider);
     final access = ref.watch(artworkAccessProvider);
+    final playable = selectPlaybackSource(item, selection) != null;
     final image = selectArtwork(
       item,
       selection.priority,
@@ -97,6 +100,8 @@ class ItemTile extends ConsumerWidget {
       ),
       subtitle: Text(
         [
+          if (item.kind == MusicKind.track && !playable)
+            tr(context, 'No playable source', 'منبع قابل پخش موجود نیست'),
           if (item.source['candidate'] == true)
             tr(context, 'Unverified candidate', 'نتیجهٔ تأییدنشده'),
           if (item.source['credit_role'] == 'featured')
@@ -109,7 +114,10 @@ class ItemTile extends ConsumerWidget {
         ].where((value) => value.isNotEmpty).join('\n'),
       ),
       trailing: ItemActions(item: item),
-      onTap: () => showDetail(context, item),
+      onTap: playable
+          ? () => ref.read(playbackControllerProvider.notifier).playTrack(item)
+          : () => showDetail(context, item),
+      onLongPress: item.kind == MusicKind.track ? () => showDetail(context, item) : null,
     );
   }
 }

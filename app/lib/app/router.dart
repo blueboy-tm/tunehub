@@ -7,27 +7,30 @@ import 'package:tunehub_app/features/media_extraction/presentation/engine_update
 import 'package:tunehub_app/features/cache/presentation/cache_screens.dart';
 import 'package:tunehub_app/features/history/presentation/recently_viewed_page.dart';
 import 'package:tunehub_app/features/diagnostics/presentation/diagnostics_page.dart';
+import 'package:tunehub_app/features/playback/presentation/now_playing_screen.dart';
 
 class TuneHubRouter implements AppNavigation {
   const TuneHubRouter();
 
   @override
-  void openPage(BuildContext context, AppPage page) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => switch (page) {
-        AppPage.settings => const SettingsScreen(),
-        AppPage.storage => const StorageScreen(),
-        AppPage.engineUpdates => const EngineUpdatesScreen(),
-        AppPage.recentlyViewed => const RecentlyViewed(),
-        AppPage.diagnostics => const DiagnosticsScreen(),
-      },
-    ));
-  }
+  Future<void> openPage(BuildContext context, AppPage page) =>
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => switch (page) {
+            AppPage.settings => const SettingsScreen(),
+            AppPage.storage => const StorageScreen(),
+            AppPage.engineUpdates => const EngineUpdatesScreen(),
+            AppPage.recentlyViewed => const RecentlyViewed(),
+            AppPage.diagnostics => const DiagnosticsScreen(),
+            AppPage.nowPlaying => const NowPlayingScreen(),
+          },
+        ),
+      );
 
   @override
   void openDetail(BuildContext context, DetailEntry entry) {
-    Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => DetailScreen(entry: entry),
-    ));
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => DetailScreen(entry: entry)));
   }
 }

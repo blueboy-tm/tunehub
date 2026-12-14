@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/discovery/application/detail_controller.dart';
@@ -29,6 +32,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       final view = ref.watch(detailControllerProvider(entry));
       final controller = ref.read(detailControllerProvider(entry).notifier);
       final item = view.item;
+      final policy = ref.watch(providerPolicyControllerProvider);
+      final playable = selectPlaybackSource(item, policy) != null;
       final isArtist = item.kind == MusicKind.artist;
       final sections = isArtist
           ? const <MusicKind, List<MusicItem>>{}
@@ -163,6 +168,17 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                           statuses: statuses,
                         ),
                         const SizedBox(height: 12),
+                        if (item.kind == MusicKind.track)
+                          Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: FilledButton.icon(
+                              onPressed: playable ? () => ref.read(playbackControllerProvider.notifier).playTrack(item) : null,
+                              icon: const Icon(Icons.play_arrow),
+                              label: Text(playable
+                                  ? tr(context, 'Play', 'پخش')
+                                  : tr(context, 'No playable source', 'منبع قابل پخش موجود نیست')),
+                            ),
+                          ),
                         _links(context, item.links, view),
                         if (view.kind == MusicKind.track &&
                             view.possibleSources.isNotEmpty)
@@ -433,6 +449,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                 ].join(' · '),
                 reasonLabel(source.reason),
               ].join('\n')),
+              onTap: canPlaySource(source.provider, source.url, view.enabled)
+                  ? () => ref
+                      .read(playbackControllerProvider.notifier)
+                      .playPossible(
+                        provider: source.provider,
+                        id: source.id,
+                        url: source.url,
+                        title: source.title,
+                        artists: source.artists,
+                        artwork: source.artwork,
+                      )
+                  : null,
               trailing: IconButton(
                 tooltip: tr(context, 'Open in browser', 'باز کردن در مرورگر'),
                 onPressed: () {

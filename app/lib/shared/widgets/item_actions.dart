@@ -22,6 +22,8 @@ class ItemActions extends ConsumerWidget {
     final selection = ref.watch(providerPolicyControllerProvider);
     final controller = ref.read(itemActionsControllerProvider);
     final labels = {
+      if (entry == null && item.kind == MusicKind.track)
+        'details': tr(context, 'View details', 'مشاهدهٔ جزئیات'),
       'refresh': tr(context, 'Refresh details', 'به‌روزرسانی جزئیات'),
       'missing': tr(context, 'Resolve missing sources', 'یافتن منابع ناشناخته'),
       'scratch': tr(
@@ -43,6 +45,10 @@ class ItemActions extends ConsumerWidget {
           PopupMenuItem(value: e.key, child: Text(e.value)),
       ],
       onSelected: (action) async {
+        if (action == 'details') {
+          showDetail(context, item);
+          return;
+        }
         final detail = entry ?? controller.entryFor(item);
         if (action == 'clear') {
           try {

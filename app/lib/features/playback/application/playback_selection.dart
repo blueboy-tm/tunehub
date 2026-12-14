@@ -1,0 +1,224 @@
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
+import '../../media_extraction/application/media_extractor.dart';
+import '../../media_extraction/domain/extracted_media.dart';
+import '../domain/playback_backend.dart';
+
+bool canPlaySource(String provider, String link, Set<String> enabled) {
+  final uri = Uri.tryParse(link);
+  return enabled.contains(provider) &&
+      uri != null &&
+      isSupportedSource(uri, provider);
+}
+
+/// Use existing primary links. A selected SoundCloud-only row can play its
+/// exact upload even when its artist credit has not been corroborated.
+PlaybackSource? selectPlaybackSource(MusicItem item, ProviderSelection policy) {
+  if (item.kind != MusicKind.track) return null;
+  if (item.source['candidate'] == true) {
+    final soundCloud = item.links['SC'];
+    if (item.links.length != 1 ||
+        soundCloud == null ||
+        !canPlaySource('SC', soundCloud, policy.enabled)) {
+      return null;
+    }
+    return PlaybackSource('SC', soundCloud);
+  }
+  for (final provider in policy.priority) {
+    final link = item.links[provider];
+    if (link != null && canPlaySource(provider, link, policy.enabled)) {
+      return PlaybackSource(provider, link);
+    }
+  }
+  return null;
+}
+
+/// An eligible rendition and, for a video-only source, its matching audio
+/// from the same extraction. Each stream is relayed independently.
+class PlaybackVariant {
+  final PlaybackQuality quality;
+  final MediaFormat format;
+  final MediaFormat? audio;
+
+  const PlaybackVariant(this.quality, this.format, {this.audio});
+
+  bool needsRefresh(DateTime now) =>
+      format.needsRefresh(now) || audio?.needsRefresh(now) == true;
+
+  bool matches(PlaybackVariant other) =>
+      quality.mode == other.quality.mode &&
+      quality.height == other.quality.height &&
+      quality.codec == other.quality.codec &&
+      (format.id.isNotEmpty && format.id == other.format.id ||
+          format.url == other.format.url) &&
+      format.protocol == other.format.protocol &&
+      (audio == null) == (other.audio == null);
+}
+
+MediaFormat? selectPlaybackFormat(ExtractedMedia media, DateTime now) =>
+    playbackVariants(media, now, video: false).firstOrNull?.format;
+
+List<PlaybackVariant> playbackVariants(
+  ExtractedMedia media,
+  DateTime now, {
+  required bool video,
+}) {
+  if (media.cookieFile != null || _drm(media.raw['has_drm'])) return const [];
+  final formats = media.formats.where((f) => _playable(f, now)).toList();
+  final audioOnly =
+      formats
+          .where((f) => f.kind == MediaFormatKind.audio && _hasAudio(f))
+          .toList()
+        ..sort(_compareAudio);
+  final fallbackAudio =
+      formats
+          .where((f) => f.kind == MediaFormatKind.combined && _hasAudio(f))
+          .toList()
+        ..sort(
+          (a, b) => (_bitrate(a, audio: false) ?? double.infinity).compareTo(
+            _bitrate(b, audio: false) ?? double.infinity,
+          ),
+        );
+
+  final audioFormats = audioOnly.isNotEmpty ? audioOnly : fallbackAudio.take(1);
+  final variants = [
+    for (final f in audioFormats)
+      PlaybackVariant(
+        PlaybackQuality(
+          mode: PlaybackMode.audio,
+          codec: _audioCodec(f),
+          bitrate: _bitrate(f, audio: true),
+        ),
+        f,
+      ),
+  ];
+  if (!video) return variants;
+
+  final directAudio = audioOnly.where((f) => !f.isHls).firstOrNull;
+  final videos = <PlaybackVariant>[];
+  for (final f in formats) {
+    final codec = _videoCodec(f);
+    final height = f.raw['height'];
+    if (codec == null || height is! int || height <= 0) continue;
+    final separate =
+        f.kind == MediaFormatKind.video && !f.isHls && directAudio != null;
+    if (!separate && !(f.kind == MediaFormatKind.combined && _hasAudio(f))) {
+      continue;
+    }
+    videos.add(
+      PlaybackVariant(
+        PlaybackQuality(
+          mode: PlaybackMode.video,
+          codec: codec,
+          bitrate: _bitrate(f, audio: false),
+          height: height,
+        ),
+        f,
+        audio: separate ? directAudio : null,
+      ),
+    );
+  }
+  videos.sort((a, b) {
+    final height = b.quality.height!.compareTo(a.quality.height!);
+    if (height != 0) return height;
+    final combined = (a.audio == null ? 0 : 1).compareTo(
+      b.audio == null ? 0 : 1,
+    );
+    if (combined != 0) return combined;
+    return (b.quality.bitrate ?? 0).compareTo(a.quality.bitrate ?? 0);
+  });
+  final heights = <int>{};
+  return [...variants, ...videos.where((v) => heights.add(v.quality.height!))];
+}
+
+bool _playable(MediaFormat format, DateTime now) =>
+    format.url.scheme == 'https' &&
+    format.url.port == 443 &&
+    !_drm(format.raw['has_drm']) &&
+    !format.needsRefresh(now) &&
+    const {
+      null,
+      'aac',
+      'flac',
+      'm4a',
+      'm4v',
+      'm3u8',
+      'mkv',
+      'mov',
+      'mp3',
+      'mp4',
+      'mpegts',
+      'ogg',
+      'opus',
+      'ts',
+      'wav',
+      'weba',
+      'webm',
+    }.contains(format.extension) &&
+    const {
+      'https',
+      'http',
+      'm3u8',
+      'm3u8_native',
+      null,
+    }.contains(format.protocol) &&
+    (format.isHls ||
+        format.raw['fragments'] == null ||
+        (format.raw['fragments'] is List &&
+            (format.raw['fragments'] as List).isEmpty));
+
+bool _drm(Object? value) => value != null && value != false;
+
+bool _hasAudio(MediaFormat f) =>
+    _audioCodec(f) != null || (f.isHls && f.raw['acodec'] == null);
+
+String? _audioCodec(MediaFormat f) => switch (f.raw['acodec']) {
+  'opus' => 'Opus',
+  'vorbis' => 'Vorbis',
+  'flac' => 'FLAC',
+  'alac' => 'ALAC',
+  final String codec when codec.startsWith('pcm_') => 'PCM',
+  'mp3' => 'MP3',
+  'ac3' || 'eac3' => 'Dolby Digital',
+  'aac' => 'AAC',
+  final String codec when codec.startsWith('mp4a.40.') => 'AAC',
+  _ => null,
+};
+
+String? _videoCodec(MediaFormat f) => switch (f.raw['vcodec']) {
+  'h264' => 'H.264',
+  'vp8' => 'VP8',
+  'vp9' => 'VP9',
+  'av1' => 'AV1',
+  final String codec
+      when codec.startsWith('avc1.') || codec.startsWith('avc3.') =>
+    'H.264',
+  final String codec when codec.startsWith('vp09.') => 'VP9',
+  final String codec when codec.startsWith('av01.') => 'AV1',
+  _ => null,
+};
+
+num? _bitrate(MediaFormat f, {required bool audio}) {
+  final rate = audio
+      ? f.raw['abr'] ?? (f.kind == MediaFormatKind.audio ? f.raw['tbr'] : null)
+      : f.raw['tbr'];
+  return rate is num && rate.isFinite && rate > 0 ? rate : null;
+}
+
+int _compareAudio(MediaFormat a, MediaFormat b) {
+  double score(MediaFormat format) {
+    final rate = _bitrate(format, audio: true)?.toDouble() ?? 0;
+    // Approximate codec efficiency for otherwise comparable lossy renditions.
+    return switch (_audioCodec(format)) {
+      'FLAC' || 'ALAC' || 'PCM' => 1000 + rate,
+      'Opus' => rate * 1.25,
+      'AAC' || 'Vorbis' => rate * 1.1,
+      _ => rate,
+    };
+  }
+
+  final quality = score(b).compareTo(score(a));
+  if (quality != 0) return quality;
+  final direct = (a.isHls ? 1 : 0).compareTo(b.isHls ? 1 : 0);
+  return direct != 0 ? direct : a.id.compareTo(b.id);
+}

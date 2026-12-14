@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
@@ -45,14 +46,34 @@ class _MusicAppState extends State<MusicApp> {
   );
 }
 
-class _AppView extends ConsumerWidget {
+class _AppView extends ConsumerStatefulWidget {
   const _AppView();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AppView> createState() => _AppViewState();
+}
+
+class _AppViewState extends ConsumerState<_AppView> {
+  final _navigator = GlobalKey<NavigatorState>();
+  bool _showingNowPlaying = false;
+
+  Future<void> _openNowPlaying() async {
+    final context = _navigator.currentContext;
+    if (context == null || _showingNowPlaying) return;
+    setState(() => _showingNowPlaying = true);
+    try {
+      await openAppPage(context, AppPage.nowPlaying);
+    } finally {
+      if (mounted) setState(() => _showingNowPlaying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final preferences = ref.watch(preferencesControllerProvider);
     ref.listen(engineUpdatesProvider, (_, _) {});
     return MaterialApp(
+      navigatorKey: _navigator,
       title: Brand.name,
       theme: Brand.theme(Brightness.light),
       darkTheme: Brand.theme(Brightness.dark),
@@ -60,6 +81,15 @@ class _AppView extends ConsumerWidget {
       locale: preferences.persian ? const Locale('fa') : const Locale('en'),
       supportedLocales: const [Locale('en'), Locale('fa')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => Overlay.wrap(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: child ?? const SizedBox.shrink()),
+            if (!_showingNowPlaying) MiniPlayer(onOpen: _openNowPlaying),
+          ],
+        ),
+      ),
       home: const HomeScreen(),
     );
   }

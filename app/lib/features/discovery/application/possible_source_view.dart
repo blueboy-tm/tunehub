@@ -5,6 +5,7 @@ class PossibleSourceView {
   final String provider, id, url, title, reason, videoType;
   final String? searchVideoType;
   final List<String> artists;
+  final List<Json> artwork;
   final int? durationMs;
 
   PossibleSourceView.fromCandidate(PossibleTrackSource candidate)
@@ -16,5 +17,6 @@ class PossibleSourceView {
       videoType = candidate.track.videoType,
       searchVideoType = candidate.searchVideoType,
       artists = List.unmodifiable(candidate.track.artists),
+      artwork = List.unmodifiable(observedArtwork(candidate.track)),
       durationMs = candidate.track.durationMs;
 }
