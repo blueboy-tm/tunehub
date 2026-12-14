@@ -1,43 +1,71 @@
-# iOS system JavaScriptCore migration (debug candidate)
+# iOS system JavaScriptCore via WebKit worker (debug candidate)
 
-This branch replaces the statically linked QuickJS runtime and its built-in
-Python module with the public Apple JavaScriptCore C API. Android stays on
-Javet/V8 and desktop on Deno. The native iOS minimum remains iOS 15.0.
-System JavaScriptCore is supplied by iOS; TuneHub pins its own adapter
-version (1.0.0, protocol embedded-jsc-v1), not a fabricated system-engine
-version. The signed application inventory probes the fixed adapter and
-compares its version with the bundled lock.
+The first JSC experiment used the public JavaScriptCore C API directly in the
+application process. Its Apple Silicon simulator extraction and offline smoke
+passed, but elapsed-time rejection did not stop a running evaluation. This
+revision replaces that transport with public WebKit APIs on iOS 15+.
+Android remains Javet/V8 and desktop remains Deno. The internal Python eval
+contract and adapter version (1.0.0, not the OS JSC version) remain unchanged
+in this unshipped experiment; the builtin reports transport=webkit_worker
+and inventory checks the actual transport and a finite evaluation.
 
-The serial Python worker retains isolated CPython, TLS validation, fixed source
-policy and the existing metadata-only format selector. The iOS adapter scopes
-a separate `jsc` EJS provider to a single request. No upstream source changes,
-remote EJS components, plugins, native runtime downloads, browser network APIs
-or arbitrary Flutter eval endpoint are introduced. The system framework is
-linked, not copied into the app. A fresh JS context group is used per eval;
-UTF-8 source and output are capped at 8 MiB and 4 MiB respectively. The AST
-clone shim handles plain data, arrays, shared references, RegExp and Date.
-It is not a full browser structuredClone implementation.
+## Boundaries
 
-## Critical release blocker
+The existing isolated CPython worker still owns yt-dlp/EJS, network requests,
+TLS validation and source policy. It never evaluates JavaScript in the app
+process. Each eval uses a fresh offscreen WKWebView with an ephemeral data
+store and a fresh blob DedicatedWorker. The fixed local page is loaded via
+loadSimulatedRequest:response:responseData: from a constant synthetic origin;
+the request is not sent to that URL. The page receives the script as a
+structured argument to callAsyncJavaScript, not interpolated HTML or an
+arbitrary Flutter eval endpoint. It posts the source to the worker and never
+evaluates it on the page thread. The worker uses system JSC and an AST clone
+fallback on older OS versions. It must return a string.
 
-Public JavaScriptCore C APIs do not provide the previous hard execution deadline,
-heap cap or stack cap. The upstream JSContextGroupSetExecutionTimeLimit is
-declared in a private header, not used here:
-https://github.com/WebKit/WebKit/blob/main/Source/JavaScriptCore/API/JSContextRefPrivate.h
+The simulated response sets CSP default-src 'none', connect-src 'none',
+script-src 'unsafe-eval' (needed only for local eval), worker-src blob: and
+other explicit denials. Compiled content rules block HTTP(S), WS(S), FTP and
+file loads, except the exact simulated main document. The navigation delegate
+allows only that initial document. There are no script message handlers,
+host objects or cookie imports. Worker ambient browser network, storage,
+nested-worker and messaging entry points are hidden before evaluation.
+This is defense in depth, NOT proof of a completely capability-free sandbox:
+WebKit APIs and CSP behavior vary across OS releases. Verify network denial
+with instrumented native tests on each supported OS, including prototype
+access and dynamic imports. No media/provider URL or raw script/result is
+logged or stored in a response file. The compiled static content rules may
+be cached by WebKit; they contain no user data.
 
-The elapsed-time check rejects late results only after execution returns.
-A nonterminating script may block the native worker indefinitely, and native
-OOM can terminate the app. The smoke reports hard_deadline=false and
-hard_heap_limit=false; do not run infinite-loop tests against this adapter.
-The embed script deliberately rejects Profile/Release builds, and the native
-eval also fails closed outside DEBUG. Do not remove these gates without a
-reviewed public-API resource isolation solution and device evidence.
-A WebKit content-process design is a possible future investigation, not an
-implemented or verified replacement for the old limits.
+UTF-8 input is limited to 8 MiB and output to 4 MiB, checked in the worker,
+page and native bridge. These are protocol bounds, not heap caps; a script
+could allocate before any check. The page timer calls Worker.terminate()
+and revokes its blob URL before returning a fixed timeout code. The native
+Python worker independently waits on a semaphore only until the original
+1..30000 ms budget, with a 500 ms margin reserved by the page. Native wait
+releases the GIL and never blocks the UI thread. A page-reported timeout
+allows a new worker on the next call. A host wait expiry quarantines JS
+evaluation for the rest of the app session and schedules view cleanup;
+no retry storm or direct in-process JSC fallback. Late callbacks cannot
+publish a result twice. Content-process termination is a sanitized error,
+and a later eval may create a new view. The existing serialized Python
+worker and no-cookie policy remain.
 
-## Preparation and validation
+## Release blocker remains
 
-On macOS with Xcode and Flutter, from the root:
+Worker.terminate is a public Web API, and WKNavigationDelegate provides a
+content-process termination notification. Neither gives the application a
+public deterministic kill API for the entire WebContent process, a hard
+heap/stack limit, or a device-wide memory guarantee. A fresh view is not
+proof of a new PID. A native deadline frees the waiting Python call; dropping
+a view is not proof that all WebKit work was killed. Python remains in the
+main app process. No private APIs are used. The Profile/Release build gate
+and non-debug eval denial remain intentionally in place until the new
+resource model is reviewed and validated; do not treat this source change
+as a production fix. OOM tests are not required on real devices.
+
+## Validation
+
+On macOS/Xcode/Flutter:
 
 ```sh
 bash packages/tunehub_ytdlp/scripts/prepare_ios_python.sh
@@ -48,20 +76,20 @@ flutter pub get
 flutter run --debug -d DEVICE --target=tool/ios_python_smoke.dart
 ```
 
-No QuickJS preparation is needed. For an existing worktree use a clean
-Flutter/Xcode build so obsolete generated libraries cannot be retained.
-The embed script removes the two obsolete staged TuneHub fixtures. The
-historical host QuickJS evaluation is not an iOS build dependency.
+The offline smoke tests eval, Unicode/NUL, limits, a fixed finite 8-second
+CPU stall with 5-second native budget, actual worker timeout and fresh-worker
+recovery, clone, isolation, hidden host APIs and a local data-URL CSP probe.
+Do not run an infinite loop or intentionally exhaust device memory. Confirm
+the UI stays responsive during the finite stall. Validate real EJS output,
+all three providers, cold/warm latency, combined app/WebContent memory,
+content process death recovery, no WebKit network activity, background and
+foreground transitions, and physical iPhone audio. Keep native and browser
+process measurements separate. The prior direct-JSC simulator numbers do
+not apply to this transport. Current WebKit code has not been compiled or
+run on Xcode in the editing environment; source-wiring CI is not device proof.
 
-Verify finite offline smoke, UTF-8/NUL, type/size limits, exception and
-fresh-context recovery, AST clone and absence of host APIs. Then compare
-real EJS output and latency on the same public media fixtures used for the
-prior baseline, and measure physical footprint and release blockers on both
-Apple Silicon simulator and a physical device. Debug experiments with live
-media can hang; restart the app if needed. Do not interpret Flutter's timeout
-as native interruption. iOS store/standalone policy continues to require
-signed app updates; no modular installer or independent JS runtime update
-is introduced.
-
-This branch has not been built with Xcode or tested on iOS. Prior QuickJS
-and Android V8 benchmarks are not evidence of JSC latency or compatibility.
+Apple public API references:
+- https://developer.apple.com/documentation/webkit/wkwebview/loadsimulatedrequest(_:response:responsedata:)
+- https://developer.apple.com/documentation/webkit/wkwebview/callasyncjavascript(_:arguments:in:in:completionhandler:)
+- https://developer.apple.com/documentation/webkit/wknavigationdelegate/webviewwebcontentprocessdidterminate(_:)
+- https://developer.mozilla.org/en-US/docs/Web/API/Worker/terminate

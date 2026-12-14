@@ -28,6 +28,7 @@ class ExtractionFailureTests(unittest.TestCase):
         modules['yt_dlp_ejs'].version = observed['ejs']
         modules['_tunehub_jsc'].version = lambda: observed['jscAdapter']
         modules['_tunehub_jsc'].eval = lambda source, timeout: '42'
+        modules['_tunehub_jsc'].transport = lambda: 'webkit_worker'
         with TemporaryDirectory() as directory:
             bundle = Path(directory)
             shutil.copyfile(spec.origin, bundle / 'adapter.py')
