@@ -8,6 +8,8 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'tunehub_app.dart';
+import '../features/playback/application/background_playback.dart';
+import '../core/diagnostics/debug_diagnostics.dart';
 
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,5 +34,17 @@ Future<void> bootstrap() async {
     },
   );
   await discovery.restore();
-  runApp(MusicApp(discovery: discovery));
+  BackgroundPlayback? background;
+  if (Platform.isAndroid || Platform.isIOS) {
+    try {
+      background = await BackgroundPlayback.initialize();
+    } catch (error, stack) {
+      // A system media-session failure must not prevent foreground playback.
+      debugDiagnosticError(
+        'playback.background_init', error, stack,
+        category: 'player_initialization_error',
+      );
+    }
+  }
+  runApp(MusicApp(discovery: discovery, backgroundPlayback: background));
 }

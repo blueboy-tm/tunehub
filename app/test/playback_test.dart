@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:tunehub_app/features/playback/application/background_playback.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/app/dependencies.dart';
@@ -149,6 +151,66 @@ class FakeBackend implements PlaybackBackend {
 }
 
 void main() {
+  test('system media controls share the current playback and release focus', () async {
+    var activated = 0;
+    var deactivated = 0;
+    final background = BackgroundPlayback(
+      activateSession: () async { activated++; return true; },
+      deactivateSession: () async { deactivated++; },
+    );
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      backgroundPlaybackProvider.overrideWithValue(background),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(track('Fixture', {'SC': sc}));
+    expect(activated, 1);
+    expect(background.mediaItem.value?.title, 'Fixture');
+    expect(background.mediaItem.value?.id, startsWith('tunehub-session-'));
+    expect(background.playbackState.value.playing, isTrue);
+    await background.pause();
+    await background.pause();
+    expect(backend.snapshot.playing, isFalse);
+    expect(deactivated, 1);
+    await background.seek(const Duration(seconds: 10));
+    expect(backend.snapshot.position, const Duration(seconds: 10));
+    await background.play();
+    await background.play();
+    expect(activated, 2);
+    expect(backend.opens, 1);
+    await background.stop();
+    expect(backend.disposed, isTrue);
+    expect(deactivated, 2);
+    expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+    expect(background.mediaItem.value, isNull);
+  });
+
+  test('denied audio focus never opens an audible backend', () async {
+    final background = BackgroundPlayback(
+      activateSession: () async => false,
+      deactivateSession: () async {},
+    );
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      backgroundPlaybackProvider.overrideWithValue(background),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(track('Fixture', {'SC': sc}));
+    await pumpEventQueue();
+    expect(backend.opens, 0);
+    expect(backend.disposed, isTrue);
+    expect(container.read(playbackControllerProvider).phase, PlaybackPhase.failed);
+    expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+  });
+
   test(
     'an obsolete backend cannot publish completion after switching tracks',
     () async {

@@ -4,13 +4,13 @@ import android.content.pm.ApplicationInfo
 import android.content.Intent
 import android.os.Process
 import android.util.Log
-import io.flutter.embedding.android.FlutterActivity
+import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 
 /** UI process: never loads Python/V8 or opens the modular-engine journal. */
-class MainActivity : FlutterActivity() {
+class MainActivity : AudioServiceActivity() {
     private var extractionChannel: MethodChannel? = null
     private var smokeChannel: MethodChannel? = null
     private var updateChannel: MethodChannel? = null

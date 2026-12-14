@@ -11,6 +11,7 @@ import '../../media_extraction/application/media_extractor.dart';
 import '../../media_extraction/domain/extracted_media.dart';
 import '../data/media_kit_playback.dart';
 import '../domain/playback_backend.dart';
+import 'background_playback.dart';
 import 'playback_diagnostics.dart';
 import 'playback_selection.dart';
 
@@ -43,6 +44,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   int _generation = 0;
   bool _disposed = false;
   PlaybackBackend? _backend;
+  BackgroundPlayback? _background;
   List<PlaybackVariant> _variants = const [];
   ExtractedMedia? _recentMedia;
   (String, String)? _recentSource;
@@ -60,6 +62,11 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   @override
   PlaybackView build() {
+    final background = _background = ref.read(backgroundPlaybackProvider);
+    if (background != null) {
+      background.bind(play: play, pause: pause, stop: stop, seek: seek);
+      listenSelf((_, next) => background.publish(next));
+    }
     ref.listen(providerPolicyControllerProvider, (_, next) {
       _forgetResolution();
       final request = state.request;
@@ -70,6 +77,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     ref.onDispose(() {
       _forgetResolution();
       _disposed = true;
+      background?.unbind();
       _generation++;
       _cancelQualitySwitch();
       unawaited(_enqueue(_release));
@@ -99,7 +107,11 @@ class PlaybackController extends Notifier<PlaybackView> {
     _errors = null;
     final backend = _backend;
     _backend = null;
-    await backend?.dispose();
+    try {
+      await backend?.dispose();
+    } finally {
+      await _background?.deactivate();
+    }
   }
 
   Future<void> playTrack(MusicItem item) async {
@@ -302,6 +314,11 @@ class PlaybackController extends Notifier<PlaybackView> {
           requestClock: startup,
           onSnapshot: logReady,
         );
+        stage = 'playback.audio_session';
+        if (await _background?.activate() == false) {
+          throw StateError('Audio focus unavailable');
+        }
+        if (!_current(generation)) return;
         stage = 'playback.backend_open';
         await backend.open(format, volume: state.volume);
         if (!_current(generation)) {
@@ -625,7 +642,17 @@ class PlaybackController extends Notifier<PlaybackView> {
         PlaybackPhase.opening,
       _ => PlaybackPhase.active,
     };
+    final completed = phase == PlaybackPhase.completed &&
+        state.phase != PlaybackPhase.completed;
     state = state.copyWith(phase: phase, snapshot: snapshot);
+    if (completed) {
+      final generation = _generation;
+      unawaited(_enqueue(() async {
+        if (_current(generation) && state.phase == PlaybackPhase.completed) {
+          await _background?.deactivate();
+        }
+      }));
+    }
   }
 
   void _fail(int generation, PlaybackRequest request, String code) {
@@ -676,11 +703,41 @@ class PlaybackController extends Notifier<PlaybackView> {
     return _control((backend) async {
       if (backend.snapshot.completed) return;
       if (backend.snapshot.playing) {
-        await backend.pause();
+        await _pauseBackend(backend);
       } else {
-        await backend.play();
+        await _playBackend(backend);
       }
     });
+  }
+
+  // System media commands are explicit/idempotent, never toggle blindly.
+  Future<void> play() => _control((backend) async {
+    if (state.phase == PlaybackPhase.active &&
+        !state.switchingQuality &&
+        !backend.snapshot.playing &&
+        !backend.snapshot.completed) {
+      await _playBackend(backend);
+    }
+  });
+
+  Future<void> pause() {
+    if (state.loading || state.switchingQuality) {
+      // Do not allow an interrupted staged open to become audible later.
+      return stop();
+    }
+    return _control((backend) async {
+      if (backend.snapshot.playing) await _pauseBackend(backend);
+    });
+  }
+
+  Future<void> _playBackend(PlaybackBackend backend) async {
+    if (await _background?.activate() == false) return;
+    await backend.play();
+  }
+
+  Future<void> _pauseBackend(PlaybackBackend backend) async {
+    await backend.pause();
+    await _background?.deactivate();
   }
 
   Future<void> seek(Duration position) => _control((backend) async {
