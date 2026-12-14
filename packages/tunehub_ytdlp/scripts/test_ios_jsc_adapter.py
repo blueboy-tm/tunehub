@@ -6,6 +6,7 @@ from types import ModuleType, SimpleNamespace
 import sys
 import os
 import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -80,14 +81,38 @@ class IosAdapterTests(unittest.TestCase):
         self.assertIn('fixed', observed[0][0])
         self.assertIn('Expected one EJS result', observed[0][0])
 
-    def test_non_debug_embed_fails_closed_before_touching_bundle(self):
+    def test_all_build_modes_reach_runtime_validation(self):
         script = Path(__file__).with_name('embed_ios_python.sh')
-        for configuration in ('Profile', 'Release', ''):
-            with self.subTest(configuration=configuration):
-                result = subprocess.run(['bash', str(script)], capture_output=True,
-                    env={**os.environ, 'CONFIGURATION': configuration}, text=True)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn('debug-only', result.stderr)
+        # Run against an empty staged project with the real runtime pin reader,
+        # so no generated framework, signing, or network operation is needed.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            project = root / 'app/ios'
+            project.mkdir(parents=True)
+            (root / 'packages').symlink_to(script.resolve().parents[2])
+            for configuration in ('Debug', 'Profile', 'Release'):
+                with self.subTest(configuration=configuration):
+                    result = subprocess.run(['bash', str(script.resolve())],
+                        capture_output=True, text=True, env={**os.environ,
+                            'CONFIGURATION': configuration,
+                            'PROJECT_DIR': str(project),
+                            'CODESIGNING_FOLDER_PATH': str(root / 'Runner.app')})
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('prepare_ios_python.sh', result.stderr)
+                    self.assertNotIn('debug-only', result.stderr)
+
+    def test_worker_available_outside_debug_but_smoke_channel_is_not(self):
+        root = Path(__file__).resolve().parents[3]
+        native = (root / 'app/ios/Runner/TuneHubPython.m').read_text()
+        worker = native[native.index('// The only page'):native.index('static PyObject *thPythonJSCTransport')]
+        self.assertNotIn('#if DEBUG', worker)
+        self.assertNotIn('#if !DEBUG', worker)
+        self.assertIn('THWebWorkerJob', worker)
+        swift = (root / 'app/ios/Runner/AppDelegate.swift').read_text()
+        debug = swift.index('#if DEBUG')
+        self.assertGreater(swift.index('dev.tunehub/python_smoke'), debug)
+        self.assertLess(swift.index('dev.tunehub/media_extraction'), debug)
+        self.assertLess(swift.index('dev.tunehub/python_smoke'), swift.index('#endif', debug))
 
     def test_native_uses_public_api_and_no_legacy_link(self):
         root = Path(__file__).resolve().parents[3]

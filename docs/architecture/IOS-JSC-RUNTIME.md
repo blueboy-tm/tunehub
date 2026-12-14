@@ -1,4 +1,4 @@
-# iOS system JavaScriptCore via WebKit worker (debug candidate)
+# iOS system JavaScriptCore via WebKit worker (device evaluation candidate)
 
 The first JSC experiment used the public JavaScriptCore C API directly in the
 application process. Its Apple Silicon simulator extraction and offline smoke
@@ -58,10 +58,13 @@ public deterministic kill API for the entire WebContent process, a hard
 heap/stack limit, or a device-wide memory guarantee. A fresh view is not
 proof of a new PID. A native deadline frees the waiting Python call; dropping
 a view is not proof that all WebKit work was killed. Python remains in the
-main app process. No private APIs are used. The Profile/Release build gate
-and non-debug eval denial remain intentionally in place until the new
-resource model is reviewed and validated; do not treat this source change
-as a production fix. OOM tests are not required on real devices.
+main app process. No private APIs are used. The project owner authorized
+removing the Profile/Release build and eval gates for signed device testing.
+All three build modes use the same bounded WebKit transport; the smoke
+method channel remains Debug-only. This is not approval for App Store
+publication. EJS native-eval failure observed on a physical iPhone and
+remaining resource-model validation must be addressed before public release.
+OOM tests are not required on real devices.
 
 ## TLS trust on physical devices
 
@@ -89,6 +92,15 @@ cd app
 flutter pub get
 flutter run --debug -d DEVICE --target=tool/ios_python_smoke.dart
 ```
+
+For real playback and performance evaluation after the Debug smoke:
+
+```sh
+flutter run --profile -d DEVICE
+flutter run --release -d DEVICE
+```
+
+Use the main application, not the Debug-only smoke target, in these modes.
 
 The offline smoke tests eval, Unicode/NUL, limits, a fixed finite 8-second
 CPU stall with 5-second native budget, actual worker timeout and fresh-worker

@@ -220,7 +220,6 @@ static double thMonotonicSeconds(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-#if DEBUG
 // The only page is a simulated, locally supplied document. No actual request
 // is sent to this origin. CSP is inherited by its blob dedicated worker.
 // Content rules and the navigation delegate add independent network controls.
@@ -457,15 +456,9 @@ static WKContentRuleList *thWorkerRules; // main thread only, fixed public rules
     [self finish:@"error" output:nil];
 }
 @end
-#endif
 
 static PyObject *thPythonJSCEval(PyObject *self, PyObject *args) {
     (void)self;
-#if !DEBUG
-    (void)args;
-    PyErr_SetString(PyExc_RuntimeError, "WebKit JavaScript experiment is debug-only");
-    return NULL;
-#else
     PyObject *source = NULL;
     int timeoutMs = 5000;
     if (!PyArg_ParseTuple(args, "U|i:eval", &source, &timeoutMs)) return NULL;
@@ -535,7 +528,6 @@ static PyObject *thPythonJSCEval(PyObject *self, PyObject *args) {
               (thMonotonicSeconds() - started) * 1000.0);
         return result;
     }
-#endif
 }
 
 static PyObject *thPythonJSCTransport(PyObject *self, PyObject *unused) {
@@ -552,7 +544,7 @@ static PyObject *thPythonJSCVersion(PyObject *self, PyObject *unused) {
 }
 
 static PyMethodDef thJSCMethods[] = {
-    {"eval", thPythonJSCEval, METH_VARARGS, "Debug-only WebKit worker JS, string result."},
+    {"eval", thPythonJSCEval, METH_VARARGS, "WebKit worker JS, string result."},
     {"transport", thPythonJSCTransport, METH_NOARGS, "Return the adapter transport."},
     {"version", thPythonJSCVersion, METH_NOARGS, "Return TuneHub JSC adapter version."},
     {NULL, NULL, 0, NULL}

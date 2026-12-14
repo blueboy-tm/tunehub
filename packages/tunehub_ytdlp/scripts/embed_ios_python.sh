@@ -1,11 +1,8 @@
 #!/bin/bash
 # Invoked by Runner before Embed Frameworks and final app signing.
 set -e
-# JSC public API does not yet provide hard execution/heap bounds.
-if [ "${CONFIGURATION:-}" != Debug ]; then
-  echo "error: iOS JSC migration is debug-only until resource isolation is resolved." >&2
-  exit 1
-fi
+# Allow signed device evaluation in all Flutter build modes. This does not
+# certify the WebKit resource model for public distribution.
 cd "$PROJECT_DIR"
 RUNTIME="$PROJECT_DIR/../../packages/tunehub_ytdlp"
 PIN="$RUNTIME/scripts/read_runtime_pin.py"
