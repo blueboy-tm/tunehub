@@ -24,6 +24,24 @@ their own release endpoint for signed modular engine offers. See the
 [Google Play executable code policy](https://support.google.com/googleplay/android-developer/answer/16559646)
 and [Apple App Review guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements).
 
+## Automatic bundled pins after approved publication
+
+The Publish approved engine workflow validates the reviewed lock against
+upstream signed checksums and unchanged compatibility pins. Only after both
+signed feeds publish successfully does a separate sync-bundled-pins job apply
+that lock, run offline regressions and open and immediately merge a lock-only
+PR to the default branch. The original approval covers this update. No
+signing secrets are passed to the PR job.
+
+Repository Actions settings must allow GitHub Actions to create pull requests.
+Required checks/reviews or rulesets may block the normal merge: the job fails
+visibly and never bypasses protection. The workflow token may not trigger
+independent PR CI; regression runs explicitly before PR creation. A changed
+default branch stops automatic merge unless the exact pins are already present.
+Publication is not rolled back if the later PR fails; resolve the PR or rerun
+the failed sync job. This takes effect once the workflow reaches the default
+branch. iOS still requires a new signed application build.
+
 ## Updating bundled yt-dlp pins (build host)
 
 Install Python 3 and GnuPG (on macOS, `brew install gnupg`). From the repository root:
@@ -95,8 +113,7 @@ is asserted.
 ## Signed mobile updates
 
 The iOS JavaScriptCore candidate uses the OS framework and a pinned adapter
-protocol, not a downloadable runtime. Its release build is gated until resource
-isolation is resolved. See [IOS-JSC-RUNTIME.md](IOS-JSC-RUNTIME.md).
+protocol, not a downloadable runtime. Release device evaluation is enabled; public distribution validation remains pending. See [IOS-JSC-RUNTIME.md](IOS-JSC-RUNTIME.md).
 
 Store Android builds and iOS update the engine through the app distributor.
 Android standalone builds with an APK-pinned trust key can also install the
