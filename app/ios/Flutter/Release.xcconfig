@@ -1,3 +1,4 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release.xcconfig"
 #include "Generated.xcconfig"
 // Python stdlib extensions are architecture-specific. This milestone targets
 // Apple Silicon simulators; physical device builds are unaffected.
