@@ -35,6 +35,14 @@ static BOOL initializePython(void) {
     // Register the internal system JavaScriptCore adapter before CPython initialization.
     if (PyImport_AppendInittab("_tunehub_jsc", PyInit__tunehub_jsc) != 0) return NO;
     NSString *home = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"python"];
+    // iOS does not expose an OpenSSL-compatible system CA directory to CPython.
+    // Use the pinned certifi PEM embedded before final app signing, not a
+    // developer machine path or an unverified download at runtime.
+    NSString *stdlib = [home stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"lib/python%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION]];
+    NSString *ca = [stdlib stringByAppendingPathComponent:@"site-packages/certifi/cacert.pem"];
+    if (![NSFileManager.defaultManager isReadableFileAtPath:ca] ||
+        setenv("SSL_CERT_FILE", ca.fileSystemRepresentation, 1) != 0) return NO;
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
     pre.utf8_mode = 1;
@@ -53,8 +61,6 @@ static BOOL initializePython(void) {
     }
     // The framework loader can resolve bundled extension markers directly.
     // Supply every import root explicitly and skip site customization.
-    NSString *stdlib = [home stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"lib/python%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION]];
     config.module_search_paths_set = 1;
     for (NSString *path in @[stdlib,
                              [stdlib stringByAppendingPathComponent:@"lib-dynload"],
@@ -71,10 +77,25 @@ static BOOL initializePython(void) {
     if (!PyStatus_Exception(status)) status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);
     if (PyStatus_Exception(status)) return NO;
-    ready = YES;
+    // Fail closed if the signed bundle did not actually establish a trust store.
+    // Use the C API without PyRun_SimpleString's automatic traceback printing.
+    PyObject *globals = PyDict_New();
+    PyObject *checked = globals ? PyRun_String(
+        "import ssl, certifi, os\n"
+        "if certifi.where() != os.environ['SSL_CERT_FILE']:\n"
+        "    raise RuntimeError('CA path mismatch')\n"
+        "ctx = ssl.create_default_context()\n"
+        "if (ctx.cert_store_stats()['x509_ca'] <= 0 or "
+        "ctx.verify_mode != ssl.CERT_REQUIRED or not ctx.check_hostname):\n"
+        "    raise RuntimeError('CA trust unavailable')\n",
+        Py_file_input, globals, globals) : NULL;
+    ready = checked != NULL;
+    Py_XDECREF(checked);
+    Py_XDECREF(globals);
+    if (PyErr_Occurred()) PyErr_Clear();
     // Release the GIL between calls; the worker may use a different OS thread.
     PyEval_SaveThread();
-    return YES;
+    return ready;
 }
 
 static NSString *runPythonReport(const char *code) {
@@ -102,12 +123,12 @@ static NSString *runPythonReport(const char *code) {
 
 NSString *THPythonSmoke(void) {
     return runPythonReport(
-            "import sys, json, ssl, hashlib, zlib, sqlite3, threading, platform\n"
+            "import sys, json, ssl, hashlib, zlib, sqlite3, threading, platform, certifi\n"
             "_tunehub_calls = globals().get('_tunehub_calls', 0) + 1\n"
             "_tunehub_report = json.dumps({'ok': True, 'python': sys.version.split()[0], "
             "'platform': sys.platform, 'machine': platform.machine(), 'openssl': ssl.OPENSSL_VERSION, "
             "'sha256': hashlib.sha256(b'TuneHub').hexdigest(), 'sqlite': sqlite3.sqlite_version, "
-            "'zlib': zlib.ZLIB_RUNTIME_VERSION, 'calls': _tunehub_calls, "
+            "'zlib': zlib.ZLIB_RUNTIME_VERSION, 'calls': _tunehub_calls, 'certifi': certifi.__version__, "
             "'default_ca_count': ssl.create_default_context().cert_store_stats()['x509_ca']})\n");
 }
 

@@ -31,7 +31,8 @@ class _PythonSmokeState extends State<PythonSmoke> {
         final raw = await _channel.invokeMethod<String>('smoke');
         final data = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
         watch.stop();
-        passed = passed && data['ok'] == true && data['calls'] == i && data['platform'] == 'ios';
+        passed = passed && data['ok'] == true && data['calls'] == i && data['platform'] == 'ios' &&
+            (data['default_ca_count'] as int? ?? 0) > 0;
         final line = 'PYTHON #$i ${watch.elapsedMilliseconds}ms ${jsonEncode(data)}';
         debugPrint(line);
         lines.add(line);

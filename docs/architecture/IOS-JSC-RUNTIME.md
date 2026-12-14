@@ -63,6 +63,19 @@ and non-debug eval denial remain intentionally in place until the new
 resource model is reviewed and validated; do not treat this source change
 as a production fix. OOM tests are not required on real devices.
 
+## TLS trust on physical devices
+
+The iPhone device smoke reported an empty OpenSSL trust store and verification
+code 20. The app now ships the pinned certifi 2026.11.20 wheel (PyPI SHA-256
+in runtime.lock.json, MPL-2.0 notices retained). Build preparation downloads
+only the pinned artifact; embedding verifies it again before installing
+certifi. CPython sets SSL_CERT_FILE to the signed bundle PEM before startup
+and checks nonempty CA roots, hostname verification and CERT_REQUIRED before
+accepting requests. yt-dlp can use the same installed certifi package. This
+is Mozilla public-root trust, not the iOS system Keychain or user-installed
+roots. Refresh the pin in reviewed signed app updates. No TLS bypass or
+runtime download. Device HTTPS and provider playback must be retested.
+
 ## Validation
 
 On macOS/Xcode/Flutter:
@@ -71,6 +84,7 @@ On macOS/Xcode/Flutter:
 bash packages/tunehub_ytdlp/scripts/prepare_ios_python.sh
 bash packages/tunehub_ytdlp/scripts/prepare_ios_ytdlp.sh
 bash packages/tunehub_ytdlp/scripts/prepare_ios_ejs.sh
+bash packages/tunehub_ytdlp/scripts/prepare_ios_certifi.sh
 cd app
 flutter pub get
 flutter run --debug -d DEVICE --target=tool/ios_python_smoke.dart

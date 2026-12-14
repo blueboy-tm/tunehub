@@ -52,6 +52,15 @@ if ! grep -Fxq "__version__ = '$YTDLP_VERSION'" "$YTDLP/yt_dlp/version.py"; then
   exit 1
 fi
 SITE="$STDLIB/site-packages"
+# Install from the exact verified wheel, never a mutable host CA store.
+CERTIFI_VERSION="$(python3 -B "$PIN" mobile ios_certifi_version)"
+CERTIFI_SHA="$(python3 -B "$PIN" mobile ios_certifi_wheel_sha256)"
+CERTIFI_WHEEL="$PROJECT_DIR/../build/ios-runtime-evaluation/certifi-$CERTIFI_VERSION-py3-none-any.whl"
+if [ ! -f "$CERTIFI_WHEEL" ]; then
+  echo 'error: Run packages/tunehub_ytdlp/scripts/prepare_ios_certifi.sh first.' >&2
+  exit 1
+fi
+python3 -B "$RUNTIME/scripts/install_ios_certifi.py" "$CERTIFI_WHEEL" "$CERTIFI_SHA" "$CERTIFI_VERSION" "$SITE"
 mkdir -p "$SITE/yt_dlp" "$SITE/tunehub_ytdlp_licenses"
 rsync -a --delete --exclude '__pycache__' "$YTDLP/yt_dlp/" "$SITE/yt_dlp/"
 cp "$YTDLP/LICENSE" "$SITE/tunehub_ytdlp_licenses/"
