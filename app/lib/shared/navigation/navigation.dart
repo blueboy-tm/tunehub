@@ -4,7 +4,7 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/features/discovery/application/item_actions_controller.dart';
 
-enum AppPage { settings, storage, recentlyViewed, diagnostics }
+enum AppPage { settings, storage, engineUpdates, recentlyViewed, diagnostics }
 
 /// Routing contract. The composition root supplies page builders; shared
 /// widgets and feature pages do not import each other's presentation code.

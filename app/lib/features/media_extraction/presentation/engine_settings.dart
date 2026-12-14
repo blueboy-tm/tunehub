@@ -5,6 +5,7 @@ import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
 import '../application/engine_update_providers.dart';
 import 'android_engine_settings.dart';
+import 'engine_update_ui.dart';
 
 class EngineSettings extends ConsumerWidget {
   const EngineSettings({super.key});
@@ -22,6 +23,14 @@ class EngineSettings extends ConsumerWidget {
     final check = state?.check;
     final desktop = state?.desktop;
     final signedDesktop = ref.watch(desktopRuntimeDownloaderProvider) != null;
+    final desktopBusy = const {
+      DesktopEngineStep.checking,
+      DesktopEngineStep.downloading,
+      DesktopEngineStep.verifying,
+      DesktopEngineStep.installing,
+      DesktopEngineStep.retrying,
+      DesktopEngineStep.deferred,
+    }.contains(desktop?.step);
     final localizations = MaterialLocalizations.of(context);
     final checkedAt = check?.checkedAt.toLocal();
     final details = <String>[
@@ -116,11 +125,14 @@ class EngineSettings extends ConsumerWidget {
               state == null ||
                   state.checking ||
                   android?.operation != null ||
-                  desktop?.step == DesktopEngineStep.checking
+                  android?.requiresRestart == true ||
+                  android?.state == 'trial_activation' ||
+                  desktopBusy
               ? null
               : controller.checkNow,
           trailing:
               state?.checking == true ||
+                  android?.operation == 'checking' ||
                   desktop?.step == DesktopEngineStep.checking
               ? const SizedBox.square(
                   dimension: 20,
@@ -141,7 +153,7 @@ class EngineSettings extends ConsumerWidget {
               tr(context, 'Install approved runtime', 'نصب موتور تأییدشده'),
             ),
             subtitle: Text('yt-dlp ${approved.versions.ytDlp}'),
-            onTap: () => _install(context, controller, approved),
+            onTap: desktopBusy ? null : () => _install(context, controller, approved),
           ),
         if (inventory.value case final value?
             when value.strategy == UpdateStrategy.reviewedDesktopBundle &&
@@ -151,7 +163,16 @@ class EngineSettings extends ConsumerWidget {
             title: Text(
               tr(context, 'Roll back runtime', 'بازگردانی نسخهٔ موتور'),
             ),
-            onTap: () => _maintain(context, controller.rollback),
+            onTap: desktop?.step == DesktopEngineStep.installing
+                ? null
+                : () async {
+                    final confirmed = await confirmEngineRecovery(
+                      context, restart: false, restore: false,
+                    );
+                    if (confirmed && context.mounted) {
+                      await _maintain(context, controller.rollback);
+                    }
+                  },
           ),
         if (state != null)
           SwitchListTile(
@@ -379,8 +400,6 @@ class _DesktopUpdateDetails extends StatelessWidget {
       ),
       _ => null,
     };
-    final format = MaterialLocalizations.of(context).formatDecimal;
-    final bytesLabel = tr(context, 'bytes', 'بایت');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -394,14 +413,13 @@ class _DesktopUpdateDetails extends StatelessWidget {
                   'yt-dlp ${offer.versions.ytDlp}',
                   textDirection: TextDirection.ltr,
                 ),
-              if (size != null && step != DesktopEngineStep.installed)
-                Text(
-                  step == DesktopEngineStep.downloading
-                      ? '${format(status.bytes)} / ${format(size)} $bytesLabel'
-                      : '${format(size)} $bytesLabel',
-                ),
-              if (step == DesktopEngineStep.downloading && size != null)
-                LinearProgressIndicator(value: status.bytes / size),
+              if (step == DesktopEngineStep.downloading)
+                EngineTransferProgress(received: status.bytes, total: size, label: label)
+              else if (size != null && step != DesktopEngineStep.installed)
+                Text(engineBytes(context, size)),
+              if (step == DesktopEngineStep.verifying ||
+                  step == DesktopEngineStep.installing)
+                LinearProgressIndicator(semanticsLabel: label),
               if (error != null && step != DesktopEngineStep.retrying)
                 Text(error),
             ],

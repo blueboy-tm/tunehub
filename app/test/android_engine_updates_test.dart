@@ -77,6 +77,10 @@ void main() {
       expect(restart, findsOneWidget);
       expect(Directionality.of(tester.element(restart)), TextDirection.rtl);
       await tester.tap(find.text('بازگردانی موتور تأییدشدهٔ قبلی'));
+      await tester.pumpAndSettle();
+      expect(actions, isEmpty);
+      await tester.tap(find.byKey(const Key('confirm-engine-recovery')));
+      await tester.pumpAndSettle();
       expect(actions, [AndroidEngineAction.rollback]);
     },
   );
