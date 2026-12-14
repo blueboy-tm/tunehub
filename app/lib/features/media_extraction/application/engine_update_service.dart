@@ -86,7 +86,8 @@ class EngineUpdateService {
       final ios = platform == 'ios';
       final observed = ios ? await readIosEngine?.call() : null;
       final bundled = ios ? pins.mobile : pins.android;
-      final active = !ios || observed?.versions == bundled ? bundled : null;
+      final active = !ios || (observed?.versions == bundled &&
+          observed?.jscAdapterVersion == pins.iosJscAdapterVersion) ? bundled : null;
       return RuntimeInventory(
         platform: platform,
         architecture: architecture,
@@ -98,6 +99,7 @@ class EngineUpdateService {
         strategy: UpdateStrategy.signedApplication,
         applicationBuild: observed?.applicationBuild,
         javetVersion: ios ? null : pins.androidJavetVersion,
+        jscAdapterVersion: ios ? pins.iosJscAdapterVersion : null,
       );
     }
 

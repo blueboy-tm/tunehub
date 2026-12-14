@@ -1,5 +1,8 @@
 # iOS extraction backend (2.5.6 candidate)
 
+> Current iOS development uses the [JSC migration](IOS-JSC-RUNTIME.md).
+> Historical native validation below must be repeated for that adapter.
+
 The existing Riverpod backend provider chooses `IosYtDlpBackend` on native iOS.
 `MediaExtractor` retains source selection, provider policy, generation and raw
 format filtering. Other platform routing is unchanged. The production method

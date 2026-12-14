@@ -2,7 +2,6 @@
 // Python stdlib extensions are architecture-specific. This milestone targets
 // Apple Silicon simulators; physical device builds are unaffected.
 EXCLUDED_ARCHS[sdk=iphonesimulator*] = $(inherited) x86_64
-HEADER_SEARCH_PATHS = $(inherited) "$(BUILT_PRODUCTS_DIR)/Python.framework/Headers" "$(PROJECT_DIR)/.generated/quickjs/include"
+HEADER_SEARCH_PATHS = $(inherited) "$(BUILT_PRODUCTS_DIR)/Python.framework/Headers"
 CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = NO
-LIBRARY_SEARCH_PATHS = $(inherited) "$(PROJECT_DIR)/.generated/quickjs/$(PLATFORM_NAME)"
-OTHER_LDFLAGS = $(inherited) -lqjs
+OTHER_LDFLAGS = $(inherited) -framework WebKit

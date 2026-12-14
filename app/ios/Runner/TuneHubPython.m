@@ -1,8 +1,13 @@
 #import "TuneHubPython.h"
 #import <Python/Python.h>
 #import <TargetConditionals.h>
+#import <WebKit/WebKit.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <time.h>
 
-static PyObject *PyInit__tunehub_quickjs(void);
+static PyObject *PyInit__tunehub_jsc(void);
 #if DEBUG && TARGET_OS_SIMULATOR
 #include <mach/mach.h>
 #include <mach/task_info.h>
@@ -18,22 +23,26 @@ static id thProcessFootprintBytes(void) {
     return @(info.phys_footprint);
 }
 
-extern void THQJSHeapProbeReset(void);
-extern size_t THQJSHeapProbePeak(void);
-extern void THQJSHeapProbeRead(size_t *denials, size_t *used, size_t *requested);
 #endif
 
 // Called only on the Swift serial worker. Keep CPython alive for the process.
 static BOOL attempted = NO;
 static BOOL ready = NO;
-static BOOL thProductionExtraction = NO;
 
 static BOOL initializePython(void) {
     if (attempted) return ready;
     attempted = YES;
-    // Register the statically linked built-in before CPython initialization.
-    if (PyImport_AppendInittab("_tunehub_quickjs", PyInit__tunehub_quickjs) != 0) return NO;
+    // Register the internal system JavaScriptCore adapter before CPython initialization.
+    if (PyImport_AppendInittab("_tunehub_jsc", PyInit__tunehub_jsc) != 0) return NO;
     NSString *home = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"python"];
+    // iOS does not expose an OpenSSL-compatible system CA directory to CPython.
+    // Use the pinned certifi PEM embedded before final app signing, not a
+    // developer machine path or an unverified download at runtime.
+    NSString *stdlib = [home stringByAppendingPathComponent:
+        [NSString stringWithFormat:@"lib/python%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION]];
+    NSString *ca = [stdlib stringByAppendingPathComponent:@"site-packages/certifi/cacert.pem"];
+    if (![NSFileManager.defaultManager isReadableFileAtPath:ca] ||
+        setenv("SSL_CERT_FILE", ca.fileSystemRepresentation, 1) != 0) return NO;
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
     pre.utf8_mode = 1;
@@ -52,8 +61,6 @@ static BOOL initializePython(void) {
     }
     // The framework loader can resolve bundled extension markers directly.
     // Supply every import root explicitly and skip site customization.
-    NSString *stdlib = [home stringByAppendingPathComponent:
-        [NSString stringWithFormat:@"lib/python%d.%d", PY_MAJOR_VERSION, PY_MINOR_VERSION]];
     config.module_search_paths_set = 1;
     for (NSString *path in @[stdlib,
                              [stdlib stringByAppendingPathComponent:@"lib-dynload"],
@@ -70,10 +77,25 @@ static BOOL initializePython(void) {
     if (!PyStatus_Exception(status)) status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);
     if (PyStatus_Exception(status)) return NO;
-    ready = YES;
+    // Fail closed if the signed bundle did not actually establish a trust store.
+    // Use the C API without PyRun_SimpleString's automatic traceback printing.
+    PyObject *globals = PyDict_New();
+    PyObject *checked = globals ? PyRun_String(
+        "import ssl, certifi, os\n"
+        "if not os.path.samefile(certifi.where(), os.environ['SSL_CERT_FILE']):\n"
+        "    raise RuntimeError('CA path mismatch')\n"
+        "ctx = ssl.create_default_context()\n"
+        "if (ctx.cert_store_stats()['x509_ca'] <= 0 or "
+        "ctx.verify_mode != ssl.CERT_REQUIRED or not ctx.check_hostname):\n"
+        "    raise RuntimeError('CA trust unavailable')\n",
+        Py_file_input, globals, globals) : NULL;
+    ready = checked != NULL;
+    Py_XDECREF(checked);
+    Py_XDECREF(globals);
+    if (PyErr_Occurred()) PyErr_Clear();
     // Release the GIL between calls; the worker may use a different OS thread.
     PyEval_SaveThread();
-    return YES;
+    return ready;
 }
 
 static NSString *runPythonReport(const char *code) {
@@ -101,12 +123,12 @@ static NSString *runPythonReport(const char *code) {
 
 NSString *THPythonSmoke(void) {
     return runPythonReport(
-            "import sys, json, ssl, hashlib, zlib, sqlite3, threading, platform\n"
+            "import sys, json, ssl, hashlib, zlib, sqlite3, threading, platform, certifi\n"
             "_tunehub_calls = globals().get('_tunehub_calls', 0) + 1\n"
             "_tunehub_report = json.dumps({'ok': True, 'python': sys.version.split()[0], "
             "'platform': sys.platform, 'machine': platform.machine(), 'openssl': ssl.OPENSSL_VERSION, "
             "'sha256': hashlib.sha256(b'TuneHub').hexdigest(), 'sqlite': sqlite3.sqlite_version, "
-            "'zlib': zlib.ZLIB_RUNTIME_VERSION, 'calls': _tunehub_calls, "
+            "'zlib': zlib.ZLIB_RUNTIME_VERSION, 'calls': _tunehub_calls, 'certifi': certifi.__version__, "
             "'default_ca_count': ssl.create_default_context().cert_store_stats()['x509_ca']})\n");
 }
 
@@ -148,15 +170,49 @@ NSString *THPythonSoundCloudSmoke(void) {
         "    _tunehub_report = json.dumps({'ok': False, 'stage': 'bridge_import', 'error': type(exc).__name__})\n");
 }
 
-// Fixed native-engine evaluation. No qjs CLI, filesystem or OS modules.
-#include "quickjs.h"
-#include <string.h>
-#include <time.h>
-
-typedef struct {
-    double deadline;
-    BOOL interrupted;
-} THQuickJSLimit;
+// AST clone fallback for iOS versions without native structuredClone.
+// This candidate uses system JavaScriptCore in a WebKit worker, not a JSContext.
+static const char thCloneShim[] =
+    "if (typeof globalThis.structuredClone !== 'function') {\n"
+    "globalThis.structuredClone = function(value) {\n"
+    "const seen = new Map();\n"
+    "function clone(x) {\n"
+    "if (x === null || typeof x !== 'object') {\n"
+    "if (typeof x === 'function' || typeof x === 'symbol')\n"
+    "throw new TypeError('Unsupported clone value');\n"
+    "return x;\n"
+    "}\n"
+    "if (seen.has(x)) return seen.get(x);\n"
+    "if (x instanceof RegExp) {\n"
+    "const out = new RegExp(x.source, x.flags);\n"
+    "seen.set(x, out);\n"
+    "return out;\n"
+    "}\n"
+    "if (x instanceof Date) {\n"
+    "const out = new Date(x.getTime());\n"
+    "seen.set(x, out);\n"
+    "return out;\n"
+    "}\n"
+    "const array = Array.isArray(x);\n"
+    "const proto = Object.getPrototypeOf(x);\n"
+    "if (!array && proto !== Object.prototype && proto !== null)\n"
+    "throw new TypeError('Unsupported clone object');\n"
+    "const out = array ? new Array(x.length) : {};\n"
+    "seen.set(x, out);\n"
+    "for (const key of Object.keys(x)) {\n"
+    "const descriptor = Object.getOwnPropertyDescriptor(x, key);\n"
+    "if (!descriptor || !('value' in descriptor))\n"
+    "throw new TypeError('Unsupported clone accessor');\n"
+    "Object.defineProperty(out, key, {\n"
+    "value: clone(descriptor.value),\n"
+    "enumerable: true, configurable: true, writable: true\n"
+    "});\n"
+    "}\n"
+    "return out;\n"
+    "}\n"
+    "return clone(value);\n"
+    "};\n"
+    "}\n";
 
 static double thMonotonicSeconds(void) {
     struct timespec ts;
@@ -164,68 +220,244 @@ static double thMonotonicSeconds(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-static int thQuickJSInterrupt(JSContext *ctx, void *opaque) {
-    (void)ctx;
-    THQuickJSLimit *limit = opaque;
-    if (thMonotonicSeconds() < limit->deadline) return 0;
-    limit->interrupted = YES;
-    return 1;
+// The only page is a simulated, locally supplied document. No actual request
+// is sent to this origin. CSP is inherited by its blob dedicated worker.
+// Content rules and the navigation delegate add independent network controls.
+static NSString * const thWorkerOrigin = @"https://tunehub.invalid/runtime";
+static NSString * const thWorkerCSP =
+    @"default-src 'none'; script-src 'unsafe-eval'; worker-src blob:; child-src blob:; "
+     "connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; "
+     "form-action 'none'; img-src 'none'; media-src 'none'; style-src 'none'";
+
+// Hide ambient browser entry points before evaluation. This is defense in depth,
+// not a capability proof against hostile JavaScript; CSP and content rules remain
+// active. Capture the sole response sender and encoder before running the input.
+static NSString * const thWorkerBootstrap =
+    @"(function(){\n'use strict';\n"
+     "const send = self.postMessage.bind(self);\n"
+     "const evaluate = (0, eval);\n"
+     "const encoder = new TextEncoder();\n"
+     "const encode = encoder.encode.bind(encoder);\n"
+     "const dispatch = event => {\n"
+     "  self.onmessage = null;\n"
+     "  try {\n"
+     "    for (const key of ['fetch','XMLHttpRequest','WebSocket','WebSocketStream',"
+     "'WebTransport','EventSource','importScripts','Worker','SharedWorker',"
+     "'BroadcastChannel','MessageChannel','RTCPeerConnection','indexedDB',"
+     "'caches','postMessage','close','setTimeout','setInterval']) {\n"
+     "      Object.defineProperty(self, key, {value:undefined,writable:false,configurable:false});\n"
+     "    }\n"
+     "    const value = evaluate(event.data);\n"
+     "    if (typeof value !== 'string') { send({status:'type'}); return; }\n"
+     "    if (value.length > 4194304 || encode(value).byteLength > 4194304) {\n"
+     "      send({status:'limit'}); return;\n"
+     "    }\n"
+     "    send({status:'ok',value});\n"
+     "  } catch (_) { send({status:'error'}); }\n"
+     "};\n"
+     "self.onmessage = dispatch;\n})();\n";
+
+// The page runs only this fixed wrapper. EJS is a structured argument, never
+// interpolated into HTML or executed on the document's event loop.
+static NSString * const thWorkerPage =
+    @"return await new Promise(resolve => {\n"
+     "  let worker, url, timer, finished = false;\n"
+     "  const finish = (reply) => {\n"
+     "    if (finished) return;\n"
+     "    finished = true;\n"
+     "    clearTimeout(timer);\n"
+     "    if (worker) worker.terminate();\n"
+     "    if (url) URL.revokeObjectURL(url);\n"
+     "    resolve(reply);\n"
+     "  };\n"
+     "  try {\n"
+     "    url = URL.createObjectURL(new Blob([bootstrap], {type:'text/javascript'}));\n"
+     "    worker = new Worker(url);\n"
+     "    worker.onmessage = event => {\n"
+     "      const reply = event.data;\n"
+     "      if (!reply || !['ok','type','limit','error'].includes(reply.status)) {\n"
+     "        finish({status:'error'}); return;\n"
+     "      }\n"
+     "      if (reply.status !== 'ok') { finish({status:reply.status}); return; }\n"
+     "      if (typeof reply.value !== 'string') { finish({status:'type'}); return; }\n"
+     "      if (reply.value.length > 4194304 || new TextEncoder().encode(reply.value).byteLength > 4194304) {\n"
+     "        finish({status:'limit'}); return;\n"
+     "      }\n"
+     "      finish({status:'ok',value:reply.value});\n"
+     "    };\n"
+     "    worker.onerror = event => { event.preventDefault(); finish({status:'error'}); };\n"
+     "    worker.onmessageerror = () => finish({status:'error'});\n"
+     "    timer = setTimeout(() => finish({status:'timeout'}), budget);\n"
+     "    worker.postMessage(source);\n"
+     "  } catch (_) { finish({status:'error'}); }\n"
+     "});";
+
+// If the native wait expires without a reply, do not create more potentially
+// wedged WebKit work in this app session. A normal Worker.terminate response
+// can recover on the next call. This is not a public process-kill/heap API.
+static atomic_bool thWorkerQuarantined = ATOMIC_VAR_INIT(false);
+static WKContentRuleList *thWorkerRules; // main thread only, fixed public rules
+
+@interface THWebWorkerJob : NSObject <WKNavigationDelegate>
+@property(nonatomic, strong) WKWebView *view;
+@property(nonatomic, strong) dispatch_semaphore_t done;
+@property(nonatomic, copy) NSString *source;
+@property(nonatomic, copy) NSString *status;
+@property(nonatomic, copy) NSString *output;
+@property(nonatomic) double deadline;
+@property(nonatomic) BOOL completed;
+@property(nonatomic) BOOL initialNavigationAllowed;
+- (void)start;
+- (void)finish:(NSString *)status output:(NSString *)output;
+@end
+
+@implementation THWebWorkerJob
+- (void)finish:(NSString *)status output:(NSString *)output {
+    // Main queue only. Late navigation/evaluation callbacks cannot signal twice.
+    if (self.completed) return;
+    self.completed = YES;
+    self.status = status;
+    self.output = output;
+    self.source = nil;
+    self.view.navigationDelegate = nil;
+    [self.view stopLoading];
+    self.view = nil;
+    dispatch_semaphore_signal(self.done);
 }
 
-static BOOL thQuickJSCheck(JSContext *ctx, const char *code,
-                           const char *expected) {
-    JSValue value = JS_Eval(ctx, code, strlen(code), "smoke.js", JS_EVAL_TYPE_GLOBAL);
-    BOOL ok = NO;
-    if (JS_IsException(value)) {
-        JSValue exc = JS_GetException(ctx);
-        JS_FreeValue(ctx, exc);
-        ok = expected == NULL;
-    } else if (expected != NULL) {
-        const char *actual = JS_ToCString(ctx, value);
-        ok = actual && strcmp(actual, expected) == 0;
-        if (actual) JS_FreeCString(ctx, actual);
+- (void)openPage {
+    if (self.completed) return;
+    if (atomic_load(&thWorkerQuarantined) || thMonotonicSeconds() >= self.deadline) {
+        [self finish:@"host_timeout" output:nil];
+        return;
     }
-    JS_FreeValue(ctx, value);
-    return ok;
-}
-
-NSString *THQuickJSSmoke(void) {
-    JSRuntime *rt = JS_NewRuntime();
-    if (!rt) return @"{\"ok\":false,\"error\":\"runtime_init\"}";
-    JS_SetMemoryLimit(rt, 64 * 1024 * 1024);
-    JS_SetMaxStackSize(rt, 256 * 1024);
-    THQuickJSLimit limit = {thMonotonicSeconds() + 2.0, NO};
-    JS_SetInterruptHandler(rt, thQuickJSInterrupt, &limit);
-    JSContext *ctx = JS_NewContext(rt);
-    if (!ctx) {
-        JS_FreeRuntime(rt);
-        return @"{\"ok\":false,\"error\":\"context_init\"}";
+    WKWebViewConfiguration *config = [WKWebViewConfiguration new];
+    config.websiteDataStore = [WKWebsiteDataStore nonPersistentDataStore];
+    config.preferences.javaScriptCanOpenWindowsAutomatically = NO;
+    [config.userContentController addContentRuleList:thWorkerRules];
+    self.view = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
+    self.view.navigationDelegate = self;
+    if (@available(iOS 16.4, *)) self.view.inspectable = NO;
+    NSURL *origin = [NSURL URLWithString:thWorkerOrigin];
+    NSURLRequest *request = [NSURLRequest requestWithURL:origin];
+    NSHTTPURLResponse *response = [[NSHTTPURLResponse alloc] initWithURL:origin
+        statusCode:200 HTTPVersion:@"HTTP/1.1" headerFields:@{
+            @"Content-Type": @"text/html; charset=utf-8",
+            @"Content-Security-Policy": thWorkerCSP,
+            @"Cache-Control": @"no-store",
+            @"Referrer-Policy": @"no-referrer"
+        }];
+    NSData *html = [@"<!doctype html><html><head><meta charset=utf-8></head><body></body></html>"
+        dataUsingEncoding:NSUTF8StringEncoding];
+    if (!response || ![self.view loadSimulatedRequest:request response:response responseData:html]) {
+        [self finish:@"error" output:nil];
     }
-    BOOL eval = thQuickJSCheck(ctx,
-        "JSON.stringify([Array.from(new Uint8Array([3,1,2])).sort((a,b)=>a-b),"
-        "String(2n ** 10n), /a+/g.test('aaa')])", "[[1,2,3],\"1024\",true]");
-    BOOL exception = thQuickJSCheck(ctx, "throw new Error('fixed test')", NULL);
-    limit.deadline = thMonotonicSeconds() + 0.1;
-    limit.interrupted = NO;
-    BOOL timeout = thQuickJSCheck(ctx, "while (true) {}", NULL) && limit.interrupted;
-    limit.deadline = thMonotonicSeconds() + 2.0;
-    limit.interrupted = NO;
-    BOOL recovery = thQuickJSCheck(ctx, "String(6 * 7)", "42");
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
-    NSDictionary *report = @{@"ok": ((eval && exception && timeout && recovery) ? @YES : @NO),
-        @"version": [NSString stringWithUTF8String:JS_GetVersion()],
-        @"eval": @(eval), @"exception": @(exception),
-        @"interrupted": @(timeout), @"recovery": @(recovery)};
-    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:0 error:nil];
-    return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]
-        ?: @"{\"ok\":false,\"error\":\"json\"}";
 }
 
-// Internal Python API: synchronous JS evaluation with an explicit string result.
-// A fresh runtime per call isolates state and makes cleanup deterministic.
-// This is not exposed as an arbitrary-code Flutter method.
-static PyObject *thPythonQuickJSEval(PyObject *self, PyObject *args) {
+- (void)start {
+    if (atomic_load(&thWorkerQuarantined) || thMonotonicSeconds() >= self.deadline) {
+        [self finish:@"host_timeout" output:nil];
+        return;
+    }
+    if (thWorkerRules) {
+        [self openPage];
+        return;
+    }
+    // WebKit's content blocker grammar is deliberately simple. Permit only
+    // the fixed synthetic document; other network/file requests are blocked.
+    NSString *rules = @"["
+        "{\"trigger\":{\"url-filter\":\"^http\"},\"action\":{\"type\":\"block\"}},"
+        "{\"trigger\":{\"url-filter\":\"^ws\"},\"action\":{\"type\":\"block\"}},"
+        "{\"trigger\":{\"url-filter\":\"^ftp\"},\"action\":{\"type\":\"block\"}},"
+        "{\"trigger\":{\"url-filter\":\"^file\"},\"action\":{\"type\":\"block\"}},"
+        "{\"trigger\":{\"url-filter\":\"^https://tunehub[.]invalid/runtime$\","
+        "\"resource-type\":[\"document\"]},\"action\":{\"type\":\"ignore-previous-rules\"}}"
+        "]";
+    __weak THWebWorkerJob *weakJob = self;
+    [[WKContentRuleListStore defaultStore] compileContentRuleListForIdentifier:@"tunehub-offline-worker-v1"
+        encodedContentRuleList:rules completionHandler:^(WKContentRuleList *list, NSError *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            THWebWorkerJob *job = weakJob;
+            if (!job || job.completed) return;
+            if (error || !list) { [job finish:@"error" output:nil]; return; }
+            thWorkerRules = list;
+            [job openPage];
+        });
+    }];
+}
+
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    BOOL allowed = !self.completed && !self.initialNavigationAllowed &&
+        action.targetFrame.isMainFrame &&
+        [action.request.URL.absoluteString isEqualToString:thWorkerOrigin];
+    if (allowed) self.initialNavigationAllowed = YES;
+    decisionHandler(allowed ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    if (self.completed || webView != self.view) return;
+    if (![webView.URL.absoluteString isEqualToString:thWorkerOrigin]) {
+        [self finish:@"error" output:nil];
+        return;
+    }
+    double remainingMs = (self.deadline - thMonotonicSeconds()) * 1000.0;
+    // Reserve time for worker termination and IPC; native wait is independent
+    // of the page timer, which may be throttled or stop running.
+    if (remainingMs <= 500) {
+        [self finish:@"host_timeout" output:nil];
+        return;
+    }
+    NSString *clone = [NSString stringWithUTF8String:thCloneShim];
+    NSString *bootstrap = [thWorkerBootstrap stringByAppendingString:clone];
+    __weak THWebWorkerJob *weakJob = self;
+    [webView callAsyncJavaScript:thWorkerPage arguments:@{
+        @"source": self.source, @"bootstrap": bootstrap,
+        @"budget": @((int)(remainingMs - 500))
+    } inFrame:nil inContentWorld:WKContentWorld.pageWorld
+        completionHandler:^(id value, NSError *error) {
+        THWebWorkerJob *job = weakJob;
+        if (!job || job.completed) return;
+        if (error || ![value isKindOfClass:NSDictionary.class]) {
+            [job finish:@"error" output:nil];
+            return;
+        }
+        NSDictionary *reply = value;
+        NSString *status = reply[@"status"];
+        if (![status isKindOfClass:NSString.class] ||
+            ![@[@"ok", @"type", @"limit", @"error", @"timeout"] containsObject:status]) {
+            [job finish:@"error" output:nil];
+            return;
+        }
+        NSString *output = nil;
+        if ([status isEqualToString:@"ok"]) {
+            output = reply[@"value"];
+            if (![output isKindOfClass:NSString.class]) {
+                [job finish:@"type" output:nil];
+                return;
+            }
+            if (output.length > 4 * 1024 * 1024 ||
+                [output lengthOfBytesUsingEncoding:NSUTF8StringEncoding] > 4 * 1024 * 1024) {
+                [job finish:@"limit" output:nil];
+                return;
+            }
+        }
+        [job finish:status output:output];
+    }];
+}
+
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    [self finish:@"terminated" output:nil];
+}
+- (void)webView:(WKWebView *)webView didFailNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    [self finish:@"error" output:nil];
+}
+- (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
+    [self finish:@"error" output:nil];
+}
+@end
+
+static PyObject *thPythonJSCEval(PyObject *self, PyObject *args) {
     (void)self;
     PyObject *source = NULL;
     int timeoutMs = 5000;
@@ -241,168 +473,95 @@ static PyObject *thPythonQuickJSEval(PyObject *self, PyObject *args) {
         PyErr_SetString(PyExc_ValueError, "JavaScript input too large");
         return NULL;
     }
-
-#if DEBUG && TARGET_OS_SIMULATOR
-    THQJSHeapProbeReset();
-#endif
-    JSRuntime *rt = JS_NewRuntime();
-    if (!rt) return PyErr_NoMemory();
-    JS_SetMemoryLimit(rt, 256 * 1024 * 1024);
-    JS_SetMaxStackSize(rt, 256 * 1024);
-    THQuickJSLimit limit = {thMonotonicSeconds() + timeoutMs / 1000.0, NO};
-    JS_SetInterruptHandler(rt, thQuickJSInterrupt, &limit);
-    JSContext *ctx = JS_NewContext(rt);
-    if (!ctx) {
-        JS_FreeRuntime(rt);
-        return PyErr_NoMemory();
+    if ([NSThread isMainThread] || atomic_load(&thWorkerQuarantined)) {
+        PyErr_SetString(PyExc_RuntimeError, "JavaScript worker unavailable");
+        return NULL;
     }
-
-#if DEBUG && TARGET_OS_SIMULATOR
-    // Local-only diagnostic for the large EJS smoke input. Do not log JS text.
-    NSString *diagnosticPath = !thProductionExtraction && sourceLen >= 1024 * 1024
-        ? [NSTemporaryDirectory() stringByAppendingPathComponent:@"tunehub-quickjs-error.json"] : nil;
-    if (diagnosticPath) [[NSFileManager defaultManager] removeItemAtPath:diagnosticPath error:NULL];
-#endif
-    PyObject *result = NULL;
-    JSValue value = JS_Eval(ctx, code, (size_t)sourceLen, "tunehub.js", JS_EVAL_TYPE_GLOBAL);
-#if DEBUG && TARGET_OS_SIMULATOR
-    size_t heapDenials = 0, heapUsedAtDenial = 0, heapRequestedTotal = 0;
-    THQJSHeapProbeRead(&heapDenials, &heapUsedAtDenial, &heapRequestedTotal);
-#endif
-    if (JS_IsException(value)) {
-        JSValue exc = JS_GetException(ctx);
-        // Only fixed categories cross the Python boundary, never raw JS text.
-        const char *reason = "js_evaluation_failed";
-#if DEBUG && TARGET_OS_SIMULATOR
-        JSMemoryUsage usage = {0};
-        NSString *exceptionKind = @"other";
-        NSString *exceptionText = @"not converted";
-        if (diagnosticPath) {
-            JS_ComputeMemoryUsage(rt, &usage);
-            exceptionKind = JS_IsError(exc) ? @"error" : JS_IsString(exc) ? @"string"
-                : JS_IsNull(exc) ? @"null" : JS_IsUndefined(exc) ? @"undefined"
-                : JS_IsObject(exc) ? @"object" : @"primitive";
+    const double started = thMonotonicSeconds();
+    @autoreleasepool {
+        NSString *text = [[NSString alloc] initWithBytes:code
+            length:(NSUInteger)sourceLen encoding:NSUTF8StringEncoding];
+        if (!text) {
+            PyErr_SetString(PyExc_ValueError, "Invalid JavaScript UTF-8");
+            return NULL;
         }
-#endif
-        if (!limit.interrupted) {
-            const char *message = JS_ToCString(ctx, exc);
-#if DEBUG && TARGET_OS_SIMULATOR
-            if (diagnosticPath) {
-                if (message) {
-                    size_t length = strlen(message);
-                    exceptionText = [[NSString alloc] initWithBytes:message
-                        length:MIN(length, (size_t)512) encoding:NSUTF8StringEncoding]
-                        ?: @"non-UTF8 or truncated UTF-8";
-                } else {
-                    exceptionText = @"JS_ToCString returned NULL";
-                }
-            }
-#endif
-            if (message) {
-                if (strstr(message, "stack overflow") || strstr(message, "recursion")) reason = "js_stack_overflow";
-                else if (strstr(message, "out of memory")) reason = "js_out_of_memory";
-                else if (strstr(message, "Expected one EJS result")) reason = "js_console_contract";
-                else if (strstr(message, "ReferenceError")) reason = "js_reference_error";
-                else if (strstr(message, "SyntaxError")) reason = "js_syntax_error";
-                else if (strstr(message, "TypeError")) reason = "js_type_error";
-                else if (strstr(message, "RangeError")) reason = "js_range_error";
-                JS_FreeCString(ctx, message);
+        THWebWorkerJob *job = [THWebWorkerJob new];
+        job.source = text;
+        job.done = dispatch_semaphore_create(0);
+        job.deadline = started + (double)timeoutMs / 1000.0;
+        // Capture the wait deadline before enqueueing any UI work.
+        int64_t remainingNs = (int64_t)MAX(0.0, (job.deadline - thMonotonicSeconds()) * 1e9);
+        dispatch_time_t deadline = dispatch_time(DISPATCH_TIME_NOW, remainingNs);
+        dispatch_async(dispatch_get_main_queue(), ^{ [job start]; });
+        // No Python objects or GIL-dependent work in any WebKit callback.
+        PyThreadState *thread = PyEval_SaveThread();
+        long expired = dispatch_semaphore_wait(job.done, deadline);
+        if (expired) {
+            atomic_store(&thWorkerQuarantined, true);
+            dispatch_async(dispatch_get_main_queue(), ^{ [job finish:@"host_timeout" output:nil]; });
+        }
+        PyEval_RestoreThread(thread);
+        PyObject *result = NULL;
+        if (expired) {
+            PyErr_SetString(PyExc_TimeoutError, "JavaScript host deadline exceeded");
+        } else if ([job.status isEqualToString:@"timeout"]) {
+            PyErr_SetString(PyExc_TimeoutError, "JavaScript worker deadline exceeded");
+        } else if ([job.status isEqualToString:@"host_timeout"] ||
+                   thMonotonicSeconds() >= job.deadline) {
+            PyErr_SetString(PyExc_TimeoutError, "JavaScript host deadline exceeded");
+        } else if ([job.status isEqualToString:@"type"]) {
+            PyErr_SetString(PyExc_TypeError, "JavaScript must return a string");
+        } else if ([job.status isEqualToString:@"limit"]) {
+            PyErr_SetString(PyExc_ValueError, "JavaScript output too large");
+        } else if ([job.status isEqualToString:@"ok"]) {
+            NSData *bytes = [job.output dataUsingEncoding:NSUTF8StringEncoding];
+            if (!bytes || bytes.length > 4 * 1024 * 1024) {
+                PyErr_SetString(PyExc_ValueError, "Invalid JavaScript output");
             } else {
-                JSValue secondary = JS_GetException(ctx);
-                JS_FreeValue(ctx, secondary);
+                result = PyUnicode_DecodeUTF8(bytes.length ? bytes.bytes : "",
+                    (Py_ssize_t)bytes.length, "strict");
             }
-        }
-#if DEBUG && TARGET_OS_SIMULATOR
-        if (diagnosticPath) {
-            NSDictionary *details = @{
-                @"exception_kind": exceptionKind, @"exception_message": exceptionText,
-                @"source_bytes": @(sourceLen), @"malloc_bytes": @(usage.malloc_size),
-                @"malloc_limit_bytes": @(usage.malloc_limit), @"memory_used_bytes": @(usage.memory_used_size),
-                @"heap_limit_denials": @(heapDenials),
-                @"heap_used_at_first_denial": @(heapUsedAtDenial),
-                @"heap_requested_total_at_first_denial": @(heapRequestedTotal),
-                @"stack_limit_bytes": @(256 * 1024), @"interrupted": @(limit.interrupted),
-                @"category": [NSString stringWithUTF8String:reason]
-            };
-            NSData *data = [NSJSONSerialization dataWithJSONObject:details options:NSJSONWritingPrettyPrinted error:NULL];
-            [data writeToFile:diagnosticPath atomically:YES];
-        }
-#endif
-        JS_FreeValue(ctx, exc);
-        PyErr_SetString(limit.interrupted ? PyExc_TimeoutError : PyExc_RuntimeError,
-                        limit.interrupted ? "JavaScript deadline exceeded" : reason);
-    } else if (!JS_IsString(value)) {
-        PyErr_SetString(PyExc_TypeError, "JavaScript must return a string");
-    } else {
-        size_t outputLen = 0;
-        const char *output = JS_ToCStringLen(ctx, &outputLen, value);
-        if (!output) {
-            JSValue exc = JS_GetException(ctx);
-            JS_FreeValue(ctx, exc);
-            PyErr_SetString(PyExc_RuntimeError, "JavaScript string conversion failed");
         } else {
-            if (outputLen > 4 * 1024 * 1024) {
-                PyErr_SetString(PyExc_ValueError, "JavaScript output too large");
-            } else {
-                result = PyUnicode_DecodeUTF8(output, (Py_ssize_t)outputLen, "strict");
-            }
-            JS_FreeCString(ctx, output);
+            PyErr_SetString(PyExc_RuntimeError, "js_evaluation_failed");
         }
+        NSLog(@"TUNEHUB_JSC_WORKER ok=%d elapsed_ms=%.3f", result != NULL,
+              (thMonotonicSeconds() - started) * 1000.0);
+        return result;
     }
-    JS_FreeValue(ctx, value);
-#if DEBUG && TARGET_OS_SIMULATOR
-    if (diagnosticPath) {
-        JSMemoryUsage endUsage = {0};
-        JS_ComputeMemoryUsage(rt, &endUsage);
-        THQJSHeapProbeRead(&heapDenials, &heapUsedAtDenial, &heapRequestedTotal);
-        NSDictionary *heapReport = @{
-            @"ok": (result ? @YES : @NO),
-            @"source_bytes": @(sourceLen),
-            @"peak_heap_bytes": @(THQJSHeapProbePeak()),
-            @"heap_limit_bytes": @(endUsage.malloc_limit),
-            @"heap_before_context_free_bytes": @(endUsage.malloc_size),
-            @"heap_limit_denials": @(heapDenials),
-            @"interrupted": @(limit.interrupted)
-        };
-        NSData *heapJSON = [NSJSONSerialization dataWithJSONObject:heapReport options:0 error:NULL];
-        if (heapJSON) {
-            NSString *heapPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"tunehub-quickjs-heap.json"];
-            [heapJSON writeToFile:heapPath atomically:YES];
-            NSLog(@"TUNEHUB_QJS_HEAP %@", [[NSString alloc] initWithData:heapJSON encoding:NSUTF8StringEncoding]);
-        }
-    }
-#endif
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
-    return result;
 }
 
-static PyObject *thPythonQuickJSVersion(PyObject *self, PyObject *unused) {
+static PyObject *thPythonJSCTransport(PyObject *self, PyObject *unused) {
     (void)self;
     (void)unused;
-    return PyUnicode_FromString(JS_GetVersion());
+    return PyUnicode_FromString("webkit_worker");
 }
 
-static PyMethodDef thQuickJSMethods[] = {
-    {"eval", thPythonQuickJSEval, METH_VARARGS, "Evaluate synchronous JS returning a string; optional timeout in ms."},
-    {"version", thPythonQuickJSVersion, METH_NOARGS, "Return the linked QuickJS version."},
+static PyObject *thPythonJSCVersion(PyObject *self, PyObject *unused) {
+    (void)self;
+    (void)unused;
+    // Adapter protocol, not a fabricated WebKit or JavaScriptCore build number.
+    return PyUnicode_FromString("1.0.0");
+}
+
+static PyMethodDef thJSCMethods[] = {
+    {"eval", thPythonJSCEval, METH_VARARGS, "WebKit worker JS, string result."},
+    {"transport", thPythonJSCTransport, METH_NOARGS, "Return the adapter transport."},
+    {"version", thPythonJSCVersion, METH_NOARGS, "Return TuneHub JSC adapter version."},
     {NULL, NULL, 0, NULL}
 };
-
-static struct PyModuleDef thQuickJSModule = {
-    PyModuleDef_HEAD_INIT, "_tunehub_quickjs", NULL, -1, thQuickJSMethods
+static struct PyModuleDef thJSCModule = {
+    PyModuleDef_HEAD_INIT, "_tunehub_jsc", NULL, -1, thJSCMethods
 };
-
-static PyObject *PyInit__tunehub_quickjs(void) {
-    return PyModule_Create(&thQuickJSModule);
+static PyObject *PyInit__tunehub_jsc(void) {
+    return PyModule_Create(&thJSCModule);
 }
 
-NSString *THPythonQuickJSSmoke(void) {
+NSString *THPythonJSCSmoke(void) {
     return runPythonReport(
         "import json\n"
         "try:\n"
-        "    import tunehub_quickjs_smoke\n"
-        "    _tunehub_report = json.dumps(tunehub_quickjs_smoke.run())\n"
+        "    import tunehub_jsc_smoke\n"
+        "    _tunehub_report = json.dumps(tunehub_jsc_smoke.run())\n"
         "except Exception as exc:\n"
         "    _tunehub_report = json.dumps({'ok': False, 'error': type(exc).__name__})\n");
 }
@@ -440,7 +599,6 @@ NSString *THPythonEJSSmoke(void) {
 NSString *THPythonExtract(NSString *url) {
     if (!initializePython()) return @"{\"ok\":false,\"error\":\"python_init_failed\"}";
     PyGILState_STATE gil = PyGILState_Ensure();
-    thProductionExtraction = YES;
     NSString *result = @"{\"ok\":false,\"error\":\"engine_failed\"}";
     NSData *input = [url dataUsingEncoding:NSUTF8StringEncoding];
     PyObject *module = PyImport_ImportModule("tunehub_embedded_extract");
@@ -463,7 +621,6 @@ NSString *THPythonExtract(NSString *url) {
     Py_XDECREF(function);
     Py_XDECREF(module);
     if (PyErr_Occurred()) PyErr_Clear();
-    thProductionExtraction = NO;
     PyGILState_Release(gil);
     return result;
 }

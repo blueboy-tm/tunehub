@@ -35,7 +35,7 @@ Map<String, Object> _catalog(
   'ejs_version': '0.8.0',
   'mobile': {
     'python_version': '3.14.0',
-    'quickjs_version': '0.18.0',
+    'ios_jsc_adapter_version': '1.0.0',
     'android_javet_version': '6.0.2',
   },
   'targets': {target: {}},
@@ -269,7 +269,7 @@ void main() {
           target: target,
           readLatest: () async => '2026.02.01',
           readIosEngine: target.startsWith('ios')
-              ? () async => (versions: pins.mobile, applicationBuild: '1.0 (2)')
+              ? () async => (versions: pins.mobile, applicationBuild: '1.0 (2)', jscAdapterVersion: pins.iosJscAdapterVersion)
               : null,
         );
         final inventory = await service.inventory();
@@ -312,7 +312,7 @@ void main() {
         'ytDlp': pins.mobile.ytDlp,
         'ejs': pins.mobile.ejs,
         'python': pins.mobile.python,
-        'quickJs': pins.mobile.quickJs,
+        'jscAdapter': pins.iosJscAdapterVersion,
         'applicationBuild': '1.0 (42)',
       };
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -330,7 +330,7 @@ void main() {
       expect(verified.applicationBuild, '1.0 (42)');
       expect(await service.approvedUpdate(verified), isNull);
 
-      for (final field in ['ytDlp', 'ejs', 'python', 'quickJs']) {
+      for (final field in ['ytDlp', 'ejs', 'python', 'jscAdapter']) {
         final valid = report[field];
         for (final invalid in ['9.9.9', null, 2]) {
           report[field] = invalid;
@@ -368,6 +368,7 @@ void main() {
       readIosEngine: () async => (
         versions: pins.mobile,
         applicationBuild: '1.0 (42)',
+        jscAdapterVersion: pins.iosJscAdapterVersion,
       ),
     );
     await tester.pumpWidget(

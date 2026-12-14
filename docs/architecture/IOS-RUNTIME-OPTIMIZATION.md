@@ -1,5 +1,8 @@
 # iOS runtime optimization (2.5.7 candidate)
 
+> Historical measurements from the previous native engine. The JSC migration
+> requires new memory, footprint and latency measurements.
+
 First pass: prune CPython's regression suite (`test`), IDLE, turtle demos and
 `ensurepip` from the staged app's stdlib only. The pinned XCFramework/cache,
 all other stdlib modules, native extension frameworks, CA certificates,

@@ -30,3 +30,6 @@ rm -rf "$DEST/Python.xcframework"
 mv "$STAGE/Python.xcframework" "$DEST/Python.xcframework"
 cp "$STAGE/VERSIONS" "$DEST/python-VERSIONS"
 cat "$DEST/python-VERSIONS"
+
+# Prepare the pinned trust bundle as part of the normal iOS Python setup.
+/bin/bash "$(dirname "$0")/prepare_ios_certifi.sh"

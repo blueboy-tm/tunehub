@@ -150,7 +150,7 @@ void main() {
         'deno_version': '2.0.0',
         'ejs_version': '0.9.0',
         'desktop_updates': [],
-        'mobile': {'python_version': '3.14.10', 'quickjs_version': '0.18.0'},
+        'mobile': {'python_version': '3.14.10', 'ios_jsc_adapter_version': '1.0.0'},
         'targets': {target: {}},
       }),
     );
@@ -606,7 +606,7 @@ void main() {
                 'ejs_version': fixture.runtime.ejsVersion,
               },
           ],
-          'mobile': {'python_version': '3.14.10', 'quickjs_version': '0.18.0'},
+          'mobile': {'python_version': '3.14.10', 'ios_jsc_adapter_version': '1.0.0'},
           'targets': {target: {}},
         }),
       );

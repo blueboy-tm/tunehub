@@ -4,6 +4,7 @@ import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 typedef IosEngineStatus = ({
   RuntimeVersions? versions,
   String? applicationBuild,
+  String? jscAdapterVersion,
 });
 
 class IosEngineInventory {
@@ -17,28 +18,29 @@ class IosEngineInventory {
       final ytDlp = report?['ytDlp'];
       final ejs = report?['ejs'];
       final python = report?['python'];
-      final quickJs = report?['quickJs'];
+      final jscAdapter = report?['jscAdapter'];
       final build = report?['applicationBuild'];
       return (
         applicationBuild: build is String ? build : null,
+        jscAdapterVersion: jscAdapter is String ? jscAdapter : null,
         versions:
             ytDlp is String &&
                 ejs is String &&
                 python is String &&
-                quickJs is String
+                jscAdapter is String
             ? (
                 ytDlp: ytDlp,
                 ejs: ejs,
                 python: python,
-                quickJs: quickJs,
+                quickJs: null,
                 deno: null,
               )
             : null,
       );
     } on PlatformException {
-      return (versions: null, applicationBuild: null);
+      return (versions: null, applicationBuild: null, jscAdapterVersion: null);
     } on MissingPluginException {
-      return (versions: null, applicationBuild: null);
+      return (versions: null, applicationBuild: null, jscAdapterVersion: null);
     }
   }
 }

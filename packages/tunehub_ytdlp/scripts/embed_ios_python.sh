@@ -1,6 +1,8 @@
 #!/bin/bash
 # Invoked by Runner before Embed Frameworks and final app signing.
 set -e
+# Allow signed device evaluation in all Flutter build modes. This does not
+# certify the WebKit resource model for public distribution.
 cd "$PROJECT_DIR"
 RUNTIME="$PROJECT_DIR/../../packages/tunehub_ytdlp"
 PIN="$RUNTIME/scripts/read_runtime_pin.py"
@@ -8,7 +10,6 @@ YTDLP_VERSION="$(python3 -B "$PIN" yt_dlp_version)"
 EJS_VERSION="$(python3 -B "$PIN" ejs_version)"
 PYTHON_VERSION="$(python3 -B "$PIN" mobile python_version)"
 STDLIB="$CODESIGNING_FOLDER_PATH/python/lib/python${PYTHON_VERSION%.*}"
-QUICKJS_VERSION="$(python3 -B "$PIN" mobile quickjs_version)"
 EJS_METADATA="yt_dlp_ejs-$EJS_VERSION.dist-info"
 XC=.generated/Python.xcframework
 if [ ! -f "$XC/build/utils.sh" ]; then
@@ -26,15 +27,6 @@ if [ "$ARCHS" != arm64 ] && [ "$ARCHS" != x86_64 ]; then
 fi
 if [ "$(awk '/^Python version:/ { print $3 }' .generated/python-VERSIONS)" != "$PYTHON_VERSION" ]; then
   echo 'error: Prepared iOS Python does not match runtime.lock.json. Run prepare_ios_python.sh again.' >&2
-  exit 1
-fi
-if [ "$(awk '
-  $2 == "QJS_VERSION_MAJOR" { major = $3 }
-  $2 == "QJS_VERSION_MINOR" { minor = $3 }
-  $2 == "QJS_VERSION_PATCH" { patch = $3 }
-  END { print major "." minor "." patch }
-' .generated/quickjs/include/quickjs.h)" != "$QUICKJS_VERSION" ]; then
-  echo 'error: Prepared iOS QuickJS does not match runtime.lock.json. Run prepare_ios_quickjs.sh again.' >&2
   exit 1
 fi
 # Upstream helper signs each extension. An unsigned device build has no
@@ -57,6 +49,15 @@ if ! grep -Fxq "__version__ = '$YTDLP_VERSION'" "$YTDLP/yt_dlp/version.py"; then
   exit 1
 fi
 SITE="$STDLIB/site-packages"
+# Install from the exact verified wheel, never a mutable host CA store.
+CERTIFI_VERSION="$(python3 -B "$PIN" mobile ios_certifi_version)"
+CERTIFI_SHA="$(python3 -B "$PIN" mobile ios_certifi_wheel_sha256)"
+CERTIFI_WHEEL="$PROJECT_DIR/../build/ios-runtime-evaluation/certifi-$CERTIFI_VERSION-py3-none-any.whl"
+if [ ! -f "$CERTIFI_WHEEL" ]; then
+  echo 'error: Run packages/tunehub_ytdlp/scripts/prepare_ios_certifi.sh first.' >&2
+  exit 1
+fi
+python3 -B "$RUNTIME/scripts/install_ios_certifi.py" "$CERTIFI_WHEEL" "$CERTIFI_SHA" "$CERTIFI_VERSION" "$SITE"
 mkdir -p "$SITE/yt_dlp" "$SITE/tunehub_ytdlp_licenses"
 rsync -a --delete --exclude '__pycache__' "$YTDLP/yt_dlp/" "$SITE/yt_dlp/"
 cp "$YTDLP/LICENSE" "$SITE/tunehub_ytdlp_licenses/"
@@ -64,9 +65,9 @@ if [ -f "$YTDLP/THIRD_PARTY_LICENSES.txt" ]; then
   cp "$YTDLP/THIRD_PARTY_LICENSES.txt" "$SITE/tunehub_ytdlp_licenses/"
 fi
 cp "$PROJECT_DIR/../../packages/tunehub_ytdlp/ios/soundcloud_smoke.py" "$SITE/tunehub_soundcloud_smoke.py"
-# Static QuickJS is linked into Runner; preserve its upstream license in the app.
-cp "$PROJECT_DIR/../../packages/tunehub_ytdlp/ios/QUICKJS-LICENSE.txt" "$SITE/tunehub_ytdlp_licenses/"
-cp "$PROJECT_DIR/../../packages/tunehub_ytdlp/ios/quickjs_smoke.py" "$SITE/tunehub_quickjs_smoke.py"
+# Remove only obsolete generated files from an incremental app build.
+rm -f "$SITE/tunehub_quickjs_smoke.py" "$SITE/tunehub_ytdlp_licenses/QUICKJS-LICENSE.txt"
+cp "$RUNTIME/ios/jsc_smoke.py" "$SITE/tunehub_jsc_smoke.py"
 # Pure-Python EJS wheel (including dist-info and license metadata).
 EJS=.generated/ejs
 if ! grep -Fxq "Version: $EJS_VERSION" "$EJS/$EJS_METADATA/METADATA"; then
