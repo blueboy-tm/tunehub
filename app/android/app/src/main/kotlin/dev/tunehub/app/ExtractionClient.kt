@@ -21,6 +21,21 @@ internal object ExtractionClient {
     private var connection: ServiceConnection? = null
     private var remote: Messenger? = null
     private var sequence = 0L
+    private var remoteBinder: IBinder? = null
+    private var deathRecipient: IBinder.DeathRecipient? = null
+    private var reload: Reload? = null
+
+    private enum class ReloadPhase { DRAIN, RETIRE, ACTIVATE }
+    private class Reload(
+        val snapshot: Map<*, *>,
+        val complete: (Any?, String?) -> Unit,
+        val fixture: Boolean,
+    ) {
+        var phase = ReloadPhase.DRAIN
+        var timeout: Runnable? = null
+        var controlId: Long? = null
+        var recovering = false
+    }
 
     private class Pending(
         val id: Long,
@@ -39,16 +54,28 @@ internal object ExtractionClient {
 
     private val pending = linkedMapOf<Long, Pending>()
 
+    private fun duringReload(status: Reload): Map<*, *> =
+        status.snapshot + mapOf("operation" to "reloading", "restartRequired" to true)
+
     fun prepare(context: Context) {
         check(Looper.myLooper() == Looper.getMainLooper())
         this.context = context.applicationContext
-        ensureBound()
+        if (reload == null) ensureBound()
     }
 
     fun request(context: Context, domain: String, method: String, url: String? = null,
                 complete: (Any?, String?) -> Unit) {
         check(Looper.myLooper() == Looper.getMainLooper())
         this.context = context.applicationContext
+        val switching = reload
+        if (switching != null && domain != "extract") {
+            if (domain == "update" && method in setOf("status", "cancel")) {
+                complete(duringReload(switching), null)
+            } else {
+                complete(null, "update_busy")
+            }
+            return
+        }
         if (pending.size >= ExtractionIpc.MAX_REQUESTS) {
             complete(null, "busy")
             return
@@ -67,6 +94,10 @@ internal object ExtractionClient {
         }
         val timeout = Runnable {
             if (pending.containsKey(call.id)) {
+                if (!call.sent) {
+                    finish(call.id, null, "timeout")
+                    return@Runnable
+                }
                 // A stuck native call must not leave a reusable interpreter.
                 // Unbinding the sole connection retires the service process.
                 if (call.native) disconnect(call.id)
@@ -75,7 +106,9 @@ internal object ExtractionClient {
         }
         call.timeout = timeout
         main.postDelayed(timeout, timeoutMs)
-        if (remote != null) dispatch(call) else ensureBound()
+        if (reload == null) {
+            if (remote != null) dispatch(call) else ensureBound()
+        }
     }
 
     private fun ensureBound() {
@@ -85,29 +118,48 @@ internal object ExtractionClient {
             override fun onServiceConnected(name: ComponentName, service: IBinder) {
                 if (connection !== this) return
                 remote = Messenger(service)
+                remoteBinder = service
+                val recipient = IBinder.DeathRecipient {
+                    main.post {
+                        if (remoteBinder === service) connectionLost()
+                    }
+                }
+                deathRecipient = recipient
+                try {
+                    service.linkToDeath(recipient, 0)
+                } catch (_: Exception) {
+                    connectionLost()
+                    return
+                }
+                val switching = reload
+                if (switching != null) {
+                    if (switching.phase == ReloadPhase.ACTIVATE) activationStatus(switching)
+                    else pumpReload(switching)
+                    return
+                }
                 for (call in pending.values.toList()) {
                     if (pending.containsKey(call.id)) dispatch(call)
                 }
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
-                if (connection === this) disconnect()
+                if (connection === this) connectionLost()
             }
 
             override fun onBindingDied(name: ComponentName) {
-                if (connection === this) disconnect()
+                if (connection === this) connectionLost()
             }
 
             override fun onNullBinding(name: ComponentName) {
-                if (connection === this) disconnect()
+                if (connection === this) connectionLost()
             }
         }
         connection = binding
         try {
             if (!app.bindService(Intent(app, ExtractionService::class.java), binding,
-                    Context.BIND_AUTO_CREATE)) disconnect()
+                    Context.BIND_AUTO_CREATE)) connectionLost()
         } catch (_: Exception) {
-            disconnect()
+            connectionLost()
         }
     }
 
@@ -137,7 +189,7 @@ internal object ExtractionClient {
             // process must close its writer or EOF cannot report worker death.
             target.send(message)
         } catch (_: Exception) {
-            disconnect()
+            connectionLost()
             return
         } finally {
             runCatching { write.close() }
@@ -154,7 +206,14 @@ internal object ExtractionClient {
                 main.post {
                     // Drop the failed binding before delivering the error. If the
                     // call already expired, its old reader must not affect a new binding.
-                    if (pending.containsKey(call.id)) disconnect()
+                    if (pending.containsKey(call.id)) {
+                        // Retirement ACK/EOF can race Binder death. Only death
+                        // (or a dead Binder check) authorizes binding a new PID.
+                        if (call.domain == "control" && call.method == "retire" &&
+                            reload?.phase == ReloadPhase.RETIRE) {
+                            if (remoteBinder?.isBinderAlive == false) connectionLost()
+                        } else connectionLost()
+                    }
                 }
             } finally {
                 runCatching { read.close() }
@@ -162,24 +221,174 @@ internal object ExtractionClient {
         }
     }
 
-    private fun finish(id: Long, value: Any?, error: String?) {
-        val call = pending.remove(id) ?: return
+    private fun remove(id: Long): Pending? {
+        val call = pending.remove(id) ?: return null
         call.timeout?.let { main.removeCallbacks(it) }
         runCatching { call.pipe?.close() }
+        return call
+    }
+
+    private fun finish(id: Long, value: Any?, error: String?) {
+        val call = remove(id) ?: return
+        val snapshot = value as? Map<*, *>
+        val triggersReload =
+            (call.domain == "update" && call.method in setOf("install", "rollback", "restore", "reload")) ||
+                (call.domain == "fixture" && call.method in setOf("stageReload", "rollbackReload", "restoreReload"))
+        if (reload == null && triggersReload && error == null && snapshot != null &&
+            snapshot["enabled"] == true && snapshot["restartRequired"] == true) {
+            beginReload(snapshot, call)
+            return
+        }
         call.complete(value, error)
+        reload?.let(::pumpReload)
+    }
+
+    private fun beginReload(snapshot: Map<*, *>, call: Pending) {
+        val switching = Reload(snapshot, call.complete, call.domain == "fixture")
+        reload = switching
+        // The total budget covers drain, service death, verification and one
+        // bounded recovery. Never leave a permanently suspended request queue.
+        val expiry = Runnable {
+            if (reload === switching) failReload(switching, "timeout")
+        }
+        switching.timeout = expiry
+        main.postDelayed(expiry, ExtractionIpc.RELOAD_CLIENT_MS)
+        pumpReload(switching)
+    }
+
+    private fun pumpReload(switching: Reload) {
+        if (reload !== switching || switching.phase != ReloadPhase.DRAIN) return
+        // Drain previously dispatched requests. New extracts stay unsent and
+        // retain their original caller deadline; status polling cannot starve us.
+        if (pending.values.any { it.sent }) return
+        if (remote == null) {
+            switching.phase = ReloadPhase.ACTIVATE
+            ensureBound()
+            return
+        }
+        switching.phase = ReloadPhase.RETIRE
+        control(switching, "retire") { value, error ->
+            if (reload !== switching) return@control
+            if (error == "update_busy") {
+                switching.phase = ReloadPhase.DRAIN
+                main.postDelayed({ pumpReload(switching) }, 100L)
+            } else if (error != null) {
+                failReload(switching, error)
+            } else if (value == "retiring") {
+                // The old service will kill itself; keep the admission gate
+                // closed until its Binder is dead.
+                if (remoteBinder?.isBinderAlive == false) connectionLost()
+            } else if (value is Map<*, *> && value["restartRequired"] != true) {
+                finishReload(switching, value)
+            } else {
+                failReload(switching, "update_failed")
+            }
+        }
+    }
+
+    private fun control(switching: Reload, method: String, complete: (Any?, String?) -> Unit) {
+        val call = Pending(++sequence, "control", method, null, complete)
+        switching.controlId = call.id
+        pending[call.id] = call
+        dispatch(call)
+    }
+
+    private fun activationStatus(switching: Reload) {
+        control(switching, "activationStatus") { value, error ->
+            if (reload !== switching) return@control
+            val snapshot = value as? Map<*, *>
+            if (error != null || snapshot == null) {
+                failReload(switching, error ?: "update_failed")
+            } else if (snapshot["state"] == "rollback_required" &&
+                snapshot["restartRequired"] == true && !switching.recovering) {
+                // Failed candidate import retired the interpreter. Its journal
+                // has already recorded the fallback; start it once, not a loop.
+                switching.recovering = true
+                switching.phase = ReloadPhase.DRAIN
+                pumpReload(switching)
+            } else {
+                finishReload(switching, snapshot)
+            }
+        }
+    }
+
+    private fun finishReload(switching: Reload, value: Map<*, *>) {
+        if (reload !== switching) return
+        switching.timeout?.let { main.removeCallbacks(it) }
+        reload = null
+        // Fixture-only counters are not part of the Flutter production status.
+        switching.complete(value, null)
+        resumeQueued()
+    }
+
+    private fun resumeQueued() {
+        if (reload != null) return
+        if (remote == null) ensureBound()
+        else for (call in pending.values.toList()) {
+            if (pending.containsKey(call.id) && !call.sent) dispatch(call)
+        }
+    }
+
+    private fun failReload(switching: Reload, error: String) {
+        if (reload !== switching) return
+        switching.timeout?.let { main.removeCallbacks(it) }
+        switching.controlId?.let { remove(it) }
+        reload = null
+        // A timed-out retirement may be in progress. Do not reuse that Binder
+        // or force a second service into the same store while it can be alive.
+        // Drop the binding; the service's last-unbind retirement handles exit.
+        disconnect()
+        switching.complete(null, error)
+    }
+
+    private fun clearBinding() {
+        val old = connection
+        val binder = remoteBinder
+        val recipient = deathRecipient
+        connection = null
+        remote = null
+        remoteBinder = null
+        deathRecipient = null
+        if (binder != null && recipient != null) runCatching { binder.unlinkToDeath(recipient, 0) }
+        if (old != null) runCatching { context?.unbindService(old) }
+    }
+
+    private fun connectionLost() {
+        val switching = reload
+        if (switching == null) {
+            disconnect()
+            return
+        }
+        // A ServiceConnection callback can arrive before DeathRecipient.
+        // In retirement never bind a new owner while the old Binder lives.
+        if (switching.phase == ReloadPhase.RETIRE && remoteBinder?.isBinderAlive == true) return
+        switching.controlId?.let { remove(it) }
+        clearBinding()
+        if (switching.phase == ReloadPhase.ACTIVATE) {
+            if (switching.recovering) {
+                failReload(switching, "engine_initialization_failed")
+                return
+            }
+            switching.recovering = true
+        }
+        // Preserve only calls that were never dispatched; never replay a
+        // sent extraction or an update mutation following a disconnect.
+        val lost = pending.values.filter { it.sent }.mapNotNull { remove(it.id) }
+        switching.phase = ReloadPhase.ACTIVATE
+        for (call in lost) call.complete(null, "engine_failed")
+        ensureBound()
     }
 
     private fun disconnect(timedOut: Long? = null) {
-        val old = connection
-        connection = null
-        remote = null
-        if (old != null) runCatching { context?.unbindService(old) }
-        val calls = pending.values.toList()
-        pending.clear()
-        for (call in calls) {
-            call.timeout?.let { main.removeCallbacks(it) }
-            runCatching { call.pipe?.close() }
+        val switching = reload
+        if (switching != null) {
+            if (switching.phase == ReloadPhase.RETIRE && remoteBinder?.isBinderAlive == true) {
+                failReload(switching, "timeout")
+            } else connectionLost()
+            return
         }
+        clearBinding()
+        val calls = pending.keys.toList().mapNotNull { remove(it) }
         for (call in calls) {
             call.complete(null, if (call.id == timedOut) "timeout" else "engine_failed")
         }

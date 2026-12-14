@@ -32,6 +32,9 @@ class ExtractionService : Service() {
     private val opened = CountDownLatch(1)
     private val admitted = AtomicInteger()
     private val nativeBusy = AtomicBoolean()
+    private val startupFinished = AtomicBoolean()
+    // Only the main service handler admits work or begins retirement.
+    private var retiring = false
     private val endpoint = Messenger(Handler(Looper.getMainLooper()) { message ->
         receive(message)
         true
@@ -60,6 +63,7 @@ class ExtractionService : Service() {
                     // Extraction returns a fixed error if native loading fails.
                 }
             } finally {
+                startupFinished.set(true)
                 deadline.finish()
             }
         }
@@ -106,10 +110,19 @@ class ExtractionService : Service() {
             pipe.close()
             return
         }
+        if (retiring) {
+            reject(pipe, "update_busy")
+            return
+        }
+        if (domain == "control" && method == "retire") {
+            retire(pipe)
+            return
+        }
         val accepted = when (domain) {
             "extract" -> method == "extract" && url != null && url.isNotEmpty() &&
                 url.toByteArray(Charsets.UTF_8).size <= 16384
             "update" -> method in ExtractionIpc.updates
+            "control" -> method == "activationStatus"
             "smoke" -> debug && method in ExtractionIpc.smoke
             "fixture" -> BuildConfig.ENGINE_CHANNEL == "test" && method in ExtractionIpc.fixtures
             else -> false
@@ -118,7 +131,7 @@ class ExtractionService : Service() {
             reject(pipe, if (domain == "extract") "unsupported_source" else "engine_failed")
             return
         }
-        val native = domain == "extract" ||
+        val native = domain == "extract" || domain == "control" ||
             (domain == "smoke" && method !in setOf("processInfo", "largeReplySmoke")) ||
             (domain == "fixture" && method in setOf("probe", "deadline"))
         if (admitted.incrementAndGet() > ExtractionIpc.MAX_REQUESTS) {
@@ -152,6 +165,7 @@ class ExtractionService : Service() {
                     val reply = when (domain) {
                         "extract" -> ExtractionIpc.Reply(ExtractionIpc.STRING, TuneHubPython.extract(this, url!!))
                         "update" -> update(method, ticket)
+                        "control" -> activationStatus()
                         "smoke" -> smoke(method)
                         "fixture" -> fixture(method)
                         else -> error("invalid IPC domain")
@@ -176,6 +190,48 @@ class ExtractionService : Service() {
         }
     }
 
+    /**
+     * Retirement is allowed only after the durable mutation has returned and
+     * all admitted work (including timed-out client calls) has drained.
+     * Reject new commands until this PID actually exits. Never kill the UI.
+     */
+    private fun retire(pipe: ParcelFileDescriptor) {
+        if (!startupFinished.get() || admitted.get() != 0) {
+            reject(pipe, "update_busy")
+            return
+        }
+        retiring = true
+        statusWorker.execute {
+            var exit = false
+            try {
+                val snapshot = ModularEngineUpdates.status(this)
+                if (snapshot["enabled"] != true) throw EngineUpdateError("distribution_disabled")
+                if (snapshot["operation"] != null) throw EngineUpdateError("update_busy")
+                if (snapshot["restartRequired"] == true) {
+                    exit = true
+                    // The client waits for Binder death, not just this ACK.
+                    ExtractionIpc.send(pipe, ExtractionIpc.STRING, "retiring")
+                } else {
+                    val reply = mapReply(snapshot)
+                    ExtractionIpc.send(pipe, reply.kind, reply.text)
+                }
+            } catch (error: Exception) {
+                runCatching {
+                    ExtractionIpc.send(pipe, ExtractionIpc.ERROR,
+                        (error as? EngineUpdateError)?.code ?: "update_failed")
+                }
+            } finally {
+                runCatching { pipe.close() }
+                if (exit) Process.killProcess(Process.myPid())
+                else Handler(Looper.getMainLooper()).post { retiring = false }
+            }
+        }
+    }
+
+    // Serialized behind cold-start verification and the native activation probe.
+    private fun activationStatus(): ExtractionIpc.Reply =
+        mapReply(ModularEngineUpdates.status(this) + mapOf("workerPid" to Process.myPid()))
+
     private fun reject(pipe: ParcelFileDescriptor, code: String) {
         // Only a tiny fixed frame is written here; no input or error details.
         runCatching { ExtractionIpc.send(pipe, ExtractionIpc.ERROR, code) }
@@ -186,6 +242,7 @@ class ExtractionService : Service() {
         when (method) {
             "check" -> ModularEngineUpdates.check(this, ticket)
             "install" -> ModularEngineUpdates.install(this, ticket)
+            "reload" -> ModularEnginePackage.requireEnabled()
             "cancel" -> ModularEngineUpdates.cancel()
             "rollback", "restore" -> ModularEngineStore.get(this).queueRollback(method == "restore")
         }
@@ -211,10 +268,11 @@ class ExtractionService : Service() {
     private fun fixture(method: String): ExtractionIpc.Reply {
         check(BuildConfig.ENGINE_CHANNEL == "test")
         when (method) {
-            "stage", "interrupt" -> ModularEngineUpdates.installTestFixture(this, method == "interrupt")
+            "stage", "stageReload", "interrupt" -> ModularEngineUpdates.installTestFixture(this, method == "interrupt")
             "abandon" -> File(ModularEngineStore.get(this).stage(),
                 ModularEnginePackage.ARCHIVE).writeText("interrupted fixture")
-            "rollback", "restore" -> ModularEngineStore.get(this).queueRollback(method == "restore")
+            "rollback", "restore", "rollbackReload", "restoreReload" ->
+                ModularEngineStore.get(this).queueRollback(method == "restore" || method == "restoreReload")
             "probe" -> Log.i("TuneHubEngineFixture", TuneHubPython.engineDiagnostic(this))
             "deadline" -> {
                 // Fixed test-only stall. Exercise the real production watchdog,

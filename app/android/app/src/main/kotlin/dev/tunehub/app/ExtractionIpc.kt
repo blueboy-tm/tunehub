@@ -19,14 +19,16 @@ internal object ExtractionIpc {
     const val NATIVE_CLIENT_MS = 57_000L
     const val UPDATE_CLIENT_MS = 130_000L
     const val STATUS_CLIENT_MS = 15_000L
+    const val RELOAD_CLIENT_MS = 120_000L
+    const val RELOAD_DRAIN_MS = 60_000L
     const val STRING = 1
     const val MAP = 2
     const val ERROR = 3
 
-    val updates = setOf("status", "check", "install", "cancel", "rollback", "restore")
+    val updates = setOf("status", "check", "install", "cancel", "rollback", "restore", "reload")
     val smoke = setOf("smoke", "httpsSmoke", "soundcloudSmoke", "v8Smoke", "ejsSmoke",
         "processInfo", "largeReplySmoke")
-    val fixtures = setOf("stage", "interrupt", "abandon", "probe", "rollback", "restore", "status", "terminate", "deadline")
+    val fixtures = setOf("stage", "interrupt", "abandon", "probe", "rollback", "restore", "status", "terminate", "deadline", "stageReload", "rollbackReload", "restoreReload")
     val codePattern = Regex("[a-z][a-z0-9_]{0,63}")
 
     fun requireOwner(context: Context) {
