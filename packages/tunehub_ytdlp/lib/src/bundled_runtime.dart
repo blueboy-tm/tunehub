@@ -123,6 +123,27 @@ class BundledRuntime {
         );
   }
 
+  // Keep verification on every load. Linux bundles contain two large binaries;
+  // use the system SHA-256 implementation for those when available.
+  static Future<String?> _systemDigest(File file) async {
+    try {
+      final result = await Process.run(
+        '/usr/bin/sha256sum',
+        ['--zero', '--', file.path],
+        includeParentEnvironment: false,
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      );
+      if (result.exitCode == 0) {
+        // Read only the digest; the rest of the record is a filesystem path.
+        return ascii.decode((result.stdout as List<int>).take(64).toList());
+      }
+    } on ProcessException {
+      // Minimal installations can use the portable verifier.
+    }
+    return null;
+  }
+
   /// Release: resolve relative to the actual app executable, never CWD or PATH.
   /// Explicit directory is for trusted developer tools and tests only.
   static Future<BundledRuntime> load({
@@ -268,20 +289,20 @@ class BundledRuntime {
             (stat.mode & 0x49) == 0) {
           throw const RuntimeException('runtime_not_executable');
         }
-        final digest = await sha256
-            .bind(
-              file
-                  .openRead(
-                    0,
-                    expectedManifestDigest == null ? null : stat.size + 1,
-                  )
-                  .map((bytes) {
-                    checkCancelled?.call();
-                    return bytes;
-                  }),
-            )
-            .first;
-        if (digest.toString() != hashes[name]) {
+        final bytes = file
+            .openRead(0, expectedManifestDigest == null ? null : stat.size + 1)
+            .map((chunk) {
+              checkCancelled?.call();
+              return chunk;
+            });
+        final useSystemDigest =
+            Platform.isLinux &&
+            stat.size >= 8 * 1024 * 1024 &&
+            expectedManifestDigest == null &&
+            checkCancelled == null;
+        final native = useSystemDigest ? await _systemDigest(file) : null;
+        final digest = native ?? (await sha256.bind(bytes).first).toString();
+        if (digest != hashes[name]) {
           throw const RuntimeException('runtime_integrity_failed');
         }
       }

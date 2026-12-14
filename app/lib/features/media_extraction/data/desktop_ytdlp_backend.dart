@@ -37,6 +37,9 @@ class DesktopYtDlpBackend implements ExtractionBackend {
     '--ignore-config', '--no-plugin-dirs', '--no-remote-components',
     '--no-update', '--no-playlist', '--playlist-end', '1',
     '--skip-download', '--dump-single-json', '--no-progress',
+    // The player ranks the complete formats list. Avoid probing for a local
+    // FFmpeg merger just to choose yt-dlp's top-level summary format.
+    '--format', 'best/bestvideo+bestaudio/best*',
     '--encoding', 'utf-8',
     '--socket-timeout', '15', '--retries', '1', '--extractor-retries', '1',
     '--no-cache-dir',

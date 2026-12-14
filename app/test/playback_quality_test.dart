@@ -170,6 +170,37 @@ class _QualityUiController extends PlaybackController {
 }
 
 void main() {
+  test(
+    'reuses a fresh resolution on replay and invalidates on policy change',
+    () async {
+      var resolutions = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(_Policy.new),
+          playbackResolverProvider.overrideWithValue((_) async {
+            resolutions++;
+            return ExtractedMedia.fromJson({
+              'formats': [_format('140', rate: 128), _format('251', rate: 160)],
+            }, extractedAt: DateTime.now().toUtc());
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(() => _Player()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(_track());
+      await controller.stop();
+      await controller.playTrack(_track());
+      expect(resolutions, 1);
+      expect(container.read(playbackControllerProvider).qualities.length, 2);
+      container.invalidate(providerPolicyControllerProvider);
+      await container.pump();
+      await controller.playTrack(_track());
+      expect(resolutions, 2);
+      await controller.stop();
+    },
+  );
+
   testWidgets('Now Playing exposes audio metadata and video resolutions', (
     tester,
   ) async {

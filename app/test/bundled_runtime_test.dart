@@ -89,6 +89,15 @@ void main() {
       });
     }, skip: !Platform.isWindows);
 
+    test('large Linux executable fails verification after tampering', () async {
+      await fixture();
+      final file = await File('${root.path}/$denoName').open(mode: FileMode.write);
+      await file.truncate(8 * 1024 * 1024);
+      await file.close();
+      await expectLater(BundledRuntime.load(directory: root),
+        throwsA(isA<RuntimeException>().having((e) => e.code, 'code', 'runtime_integrity_failed')));
+    }, skip: !Platform.isLinux);
+
     test('tampered executable fails integrity check', () async {
       await fixture();
       await File('${root.path}/$denoName').writeAsString('changed');

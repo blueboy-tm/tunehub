@@ -44,6 +44,16 @@ class PlaybackController extends Notifier<PlaybackView> {
   bool _disposed = false;
   PlaybackBackend? _backend;
   List<PlaybackVariant> _variants = const [];
+  ExtractedMedia? _recentMedia;
+  (String, String)? _recentSource;
+  Timer? _expiry;
+
+  void _forgetResolution() {
+    _expiry?.cancel();
+    _recentMedia = null;
+    _recentSource = null;
+  }
+
   Completer<void>? _qualityCancel;
   StreamSubscription<PlaybackSnapshot>? _updates;
   StreamSubscription<PlaybackFailure>? _errors;
@@ -51,12 +61,14 @@ class PlaybackController extends Notifier<PlaybackView> {
   @override
   PlaybackView build() {
     ref.listen(providerPolicyControllerProvider, (_, next) {
+      _forgetResolution();
       final request = state.request;
       if (request != null && !next.enabled.contains(request.source.provider)) {
         unawaited(stop());
       }
     });
     ref.onDispose(() {
+      _forgetResolution();
       _disposed = true;
       _generation++;
       _cancelQualitySwitch();
@@ -166,14 +178,23 @@ class PlaybackController extends Notifier<PlaybackView> {
         final DateTime now;
         if (alternate == null) {
           stage = 'extraction';
+          final source = (request.source.provider, request.source.url);
+          final recent = _recentMedia;
+          final time = DateTime.now().toUtc();
+          final reuse =
+              recent != null &&
+              source == _recentSource &&
+              time.difference(recent.extractedAt) <
+                  const Duration(minutes: 1) &&
+              !recent.formats.any((format) => format.needsRefresh(time));
           debugDiagnostic(
             stage,
             () =>
-                'started provider=${playbackProviderLabel(request.source.provider)}',
+                '${reuse ? "reused" : "started"} provider=${playbackProviderLabel(request.source.provider)}',
           );
-          final media = await ref.read(playbackResolverProvider)(
-            request.source,
-          );
+          final media = reuse
+              ? recent
+              : await ref.read(playbackResolverProvider)(request.source);
           if (!_current(generation)) return;
           stage = 'playback.source_policy';
           if (!_enabled(request)) {
@@ -183,6 +204,12 @@ class PlaybackController extends Notifier<PlaybackView> {
           now = DateTime.now().toUtc();
           _variants = _eligibleVariants(media, request, now);
           variant = _variants.firstOrNull;
+          if (!reuse && variant != null && media.cookieFile == null) {
+            _forgetResolution();
+            _recentSource = source;
+            _recentMedia = media;
+            _expiry = Timer(const Duration(minutes: 1), _forgetResolution);
+          }
           if (variant != null && !variant.format.isHls && _isYouTube(request)) {
             fallback = _variants
                 .where(
@@ -192,7 +219,7 @@ class PlaybackController extends Notifier<PlaybackView> {
                 )
                 .firstOrNull;
           }
-          if (kDebugMode) {
+          if (kDebugMode && !reuse) {
             debugDiagnostic(
               'extraction',
               () =>
@@ -535,6 +562,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (!_current(generation)) return;
     _cancelQualitySwitch();
     _variants = const [];
+    _forgetResolution();
     final failed = ++_generation;
     state = PlaybackView(
       phase: PlaybackPhase.failed,
