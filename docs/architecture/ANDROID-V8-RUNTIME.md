@@ -1,15 +1,15 @@
-# Android embedded V8 runtime (migration candidate)
+# Android embedded V8 runtime
 
 Android replaces its native QuickJS implementation with Javet 6.0.2 (standalone
 V8, not Node). The APK pins the runtime; only yt-dlp/EJS interpreted packages
-are eligible for the existing signed standalone updater. iOS migration is tracked
+are eligible for the existing signed standalone updater. The current iOS runtime is documented
 separately in [IOS-JSC-RUNTIME.md](IOS-JSC-RUNTIME.md); desktop keeps Deno. Unmodified upstream yt-dlp still ships
 provider definitions for other engines, but Android enables only its scoped
 `v8` provider (or none for SoundCloud).
 
 ## Build and test
 
-Minimum Android API is 29 for this candidate (previously 24); both arm64-v8a
+Minimum Android API is 29 (previously 24); both arm64-v8a
 and x86_64 are targeted. From the repository root:
 
 ```sh
@@ -39,8 +39,8 @@ A fresh V8 runtime is closed per call. The adapter does not bind Java objects,
 Node, filesystem or network APIs. The Javet guard applies the existing 1–30000
 ms deadline; input is limited to 8 MiB and output to 4 MiB. The V8 heap flag
 requests 256 MiB, not a hard process-wide memory or stack cap. Native fatal OOM and stuck operations are now contained by a private
-same-UID extraction service candidate; see [ANDROID-EXTRACTION-PROCESS.md](ANDROID-EXTRACTION-PROCESS.md).
-Native device validation is still required. A separate process is not a
+same-UID extraction service; see [ANDROID-EXTRACTION-PROCESS.md](ANDROID-EXTRACTION-PROCESS.md).
+Physical arm64 testing was reported for PR #6, including live EJS/playback and separate-process termination/recovery. Repeat native validation on supported targets; x86_64 and 16 KiB device execution remain release gates. A separate process is not a
 security sandbox or a hard process-wide memory cap. Do not infer equivalent
 sandboxing from the previous QuickJS limit. The structured clone
 shim is deliberately limited to the EJS AST data contract; it is not a general
@@ -59,7 +59,7 @@ signature, archive verification, rollback, and sequence floor are preserved.
 The legacy feed is not overwritten. Neither the PR nor its offline CI
 authorizes signing or release.
 
-## Prior lab evidence (not this candidate)
+## Prior lab evidence (historical experiment, not current build)
 
 Four sequential A/B runs produced identical output on the same device.
 Mean QuickJS evaluation was 9.371 s; mean V8 init + eval 1.791 s.

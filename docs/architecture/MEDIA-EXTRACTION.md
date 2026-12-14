@@ -1,4 +1,11 @@
-# Media extraction — phase 2.3.1 (Linux and Windows runtime)
+# Media extraction — desktop preparation and runtime reference
+
+> The platform-specific preparation commands and historical measurements below
+> originated in phase 2.3–2.4. They are not the current milestone status.
+> Goal 5 includes the player and signed updater: [playback](PLAYBACK-V1.md),
+> [engine updates](ENGINE-UPDATES.md). Use the committed runtime lock and
+> scripts for exact pins; Windows native verification remains open. Mobile
+> uses [Android V8](ANDROID-V8-RUNTIME.md) and [iOS WebKit](IOS-JSC-RUNTIME.md).
 
 Phase 2 is incremental on the phase 1 patch (all six phase 1 tests passed on
 owner's host; live SoundCloud and YouTube Music extraction succeeded using
@@ -218,7 +225,7 @@ flutter build macos --release --target=lib/main.dart
 The phase adds only build-time provisioning and extraction integration; no
 player, updater, provider changes, remote components, FFmpeg or FFprobe.
 
-## Flutter usage (future consumer)
+## Flutter extraction API (used by the current player)
 
 ```dart
 final extractor = ref.read(mediaExtractorProvider);
@@ -238,15 +245,14 @@ standalone callers must avoid concurrent writes to the same cookie file.
 
 Never persist or log `raw`, signed URLs or credentials. Derived HTTP headers
 are allowlisted and format-specific; do not forward them across unrelated
-origins. Cookie files remain explicit, private and provider-scoped. Player
-integration must honor cookie scope, redirects, HLS child requests and proxy
-routing. Expiration is a hint, not proof of availability. Avoid DRM formats.
+origins. Cookie files remain explicit, private and provider-scoped. Player integration uses the [secure relay](PLAYBACK-V1.md) and must preserve cookie scope, redirects and HLS child request checks. Expiration is a hint, not proof of availability. Avoid DRM formats.
 
 ## Runtime updates, integrity and distribution
 
-To refresh the build-time bundle, review upstream release notes and update the
-versions, asset names and SHA-256 digests in
-`packages/tunehub_ytdlp/lib/runtime.lock.json`. Rebuild and rerun extraction
+To refresh the build-time bundle, use the reviewed signed-checksum pin updater
+or approved publication workflow described in [Engine updates](ENGINE-UPDATES.md).
+The committed `packages/tunehub_ytdlp/lib/runtime.lock.json` is authoritative;
+do not manually replace digests without upstream verification. Rebuild and rerun extraction
 and integration tests. Build hashes pin the downloaded bytes. Generated
 manifests record each installed file's digest. See [Engine updates](ENGINE-UPDATES.md)
 for runtime inventory, release checks, desktop rollback and signed mobile updates.

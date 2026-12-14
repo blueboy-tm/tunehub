@@ -1,4 +1,6 @@
-# Android extraction process isolation (V8 migration candidate)
+# Android extraction process isolation
+
+Integrated in Goal 5 via PR #6 and PR #11. Physical arm64 tests reported distinct PIDs, watchdog/IPC recovery and signed reload during existing playback. This does not establish x86_64 or 16 KiB device execution. Keep the following native checks for future changes and release candidates.
 
 ## Ownership and lifecycle
 
@@ -71,7 +73,7 @@ latency with the final APK.
 
 ## Required verification
 
-From a fresh worktree of the Android V8 PR head (no QuickJS preparation):
+From a fresh worktree of the revision being tested (no QuickJS preparation):
 
 ```sh
 bash packages/tunehub_ytdlp/scripts/prepare_android_python.sh
@@ -105,7 +107,7 @@ original 57-second native client deadline. Do not advertise guaranteed seamless
 next-track switching while activation is underway. Current audio playback is
 independent of this worker.
 
-Before merge, run the native smoke on arm64 and x86_64; verify signed update
+For full release validation, run the native smoke on arm64 and x86_64; verify signed update
 activation/rollback, crash recovery, concurrent cancellation/status,
 Activity recreation, service watchdog expiry, large/invalid replies,
 three-provider playback and 16 KiB device execution. Keep the PR draft until

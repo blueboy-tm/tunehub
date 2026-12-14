@@ -46,4 +46,4 @@ test/playback_quality_test.dart. Then install Release on each device.
 - Android 14+ foreground service permissions and Android 15+ audio-focus
   restrictions require device verification; battery policies can still stop apps.
 
-No native build or dependency resolution is claimed by this source-only change.
+The dependency lockfile and Apple plugin configuration are committed (6b59a88, 6f2ea80). The owner's Flutter suite passed 238 tests with 2 skipped before the final build configuration commit. Post-artwork physical lock-screen/notification checks and a clean native build with the new plugins remain verification items. [Goal 6.8](../goals/06/6.8-quality-video.md) explicitly requires audible background playback in Video mode; do not claim the current baseline already guarantees it.
