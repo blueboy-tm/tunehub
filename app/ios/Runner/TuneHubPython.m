@@ -1,8 +1,11 @@
 #import "TuneHubPython.h"
 #import <Python/Python.h>
 #import <TargetConditionals.h>
+#import <JavaScriptCore/JavaScriptCore.h>
+#include <stdlib.h>
+#include <time.h>
 
-static PyObject *PyInit__tunehub_quickjs(void);
+static PyObject *PyInit__tunehub_jsc(void);
 #if DEBUG && TARGET_OS_SIMULATOR
 #include <mach/mach.h>
 #include <mach/task_info.h>
@@ -18,21 +21,17 @@ static id thProcessFootprintBytes(void) {
     return @(info.phys_footprint);
 }
 
-extern void THQJSHeapProbeReset(void);
-extern size_t THQJSHeapProbePeak(void);
-extern void THQJSHeapProbeRead(size_t *denials, size_t *used, size_t *requested);
 #endif
 
 // Called only on the Swift serial worker. Keep CPython alive for the process.
 static BOOL attempted = NO;
 static BOOL ready = NO;
-static BOOL thProductionExtraction = NO;
 
 static BOOL initializePython(void) {
     if (attempted) return ready;
     attempted = YES;
-    // Register the statically linked built-in before CPython initialization.
-    if (PyImport_AppendInittab("_tunehub_quickjs", PyInit__tunehub_quickjs) != 0) return NO;
+    // Register the internal system JavaScriptCore adapter before CPython initialization.
+    if (PyImport_AppendInittab("_tunehub_jsc", PyInit__tunehub_jsc) != 0) return NO;
     NSString *home = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"python"];
     PyPreConfig pre;
     PyPreConfig_InitIsolatedConfig(&pre);
@@ -148,15 +147,49 @@ NSString *THPythonSoundCloudSmoke(void) {
         "    _tunehub_report = json.dumps({'ok': False, 'stage': 'bridge_import', 'error': type(exc).__name__})\n");
 }
 
-// Fixed native-engine evaluation. No qjs CLI, filesystem or OS modules.
-#include "quickjs.h"
-#include <string.h>
-#include <time.h>
-
-typedef struct {
-    double deadline;
-    BOOL interrupted;
-} THQuickJSLimit;
+// Apple public C API only. Fresh context group per request, no host callbacks.
+// This candidate is debug-only: public JSC lacks a hard execution/heap limit.
+static const char thCloneShim[] =
+    "if (typeof globalThis.structuredClone !== 'function') {\n"
+    "globalThis.structuredClone = function(value) {\n"
+    "const seen = new Map();\n"
+    "function clone(x) {\n"
+    "if (x === null || typeof x !== 'object') {\n"
+    "if (typeof x === 'function' || typeof x === 'symbol')\n"
+    "throw new TypeError('Unsupported clone value');\n"
+    "return x;\n"
+    "}\n"
+    "if (seen.has(x)) return seen.get(x);\n"
+    "if (x instanceof RegExp) {\n"
+    "const out = new RegExp(x.source, x.flags);\n"
+    "seen.set(x, out);\n"
+    "return out;\n"
+    "}\n"
+    "if (x instanceof Date) {\n"
+    "const out = new Date(x.getTime());\n"
+    "seen.set(x, out);\n"
+    "return out;\n"
+    "}\n"
+    "const array = Array.isArray(x);\n"
+    "const proto = Object.getPrototypeOf(x);\n"
+    "if (!array && proto !== Object.prototype && proto !== null)\n"
+    "throw new TypeError('Unsupported clone object');\n"
+    "const out = array ? new Array(x.length) : {};\n"
+    "seen.set(x, out);\n"
+    "for (const key of Object.keys(x)) {\n"
+    "const descriptor = Object.getOwnPropertyDescriptor(x, key);\n"
+    "if (!descriptor || !('value' in descriptor))\n"
+    "throw new TypeError('Unsupported clone accessor');\n"
+    "Object.defineProperty(out, key, {\n"
+    "value: clone(descriptor.value),\n"
+    "enumerable: true, configurable: true, writable: true\n"
+    "});\n"
+    "}\n"
+    "return out;\n"
+    "}\n"
+    "return clone(value);\n"
+    "};\n"
+    "}\n";
 
 static double thMonotonicSeconds(void) {
     struct timespec ts;
@@ -164,69 +197,13 @@ static double thMonotonicSeconds(void) {
     return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
 }
 
-static int thQuickJSInterrupt(JSContext *ctx, void *opaque) {
-    (void)ctx;
-    THQuickJSLimit *limit = opaque;
-    if (thMonotonicSeconds() < limit->deadline) return 0;
-    limit->interrupted = YES;
-    return 1;
-}
-
-static BOOL thQuickJSCheck(JSContext *ctx, const char *code,
-                           const char *expected) {
-    JSValue value = JS_Eval(ctx, code, strlen(code), "smoke.js", JS_EVAL_TYPE_GLOBAL);
-    BOOL ok = NO;
-    if (JS_IsException(value)) {
-        JSValue exc = JS_GetException(ctx);
-        JS_FreeValue(ctx, exc);
-        ok = expected == NULL;
-    } else if (expected != NULL) {
-        const char *actual = JS_ToCString(ctx, value);
-        ok = actual && strcmp(actual, expected) == 0;
-        if (actual) JS_FreeCString(ctx, actual);
-    }
-    JS_FreeValue(ctx, value);
-    return ok;
-}
-
-NSString *THQuickJSSmoke(void) {
-    JSRuntime *rt = JS_NewRuntime();
-    if (!rt) return @"{\"ok\":false,\"error\":\"runtime_init\"}";
-    JS_SetMemoryLimit(rt, 64 * 1024 * 1024);
-    JS_SetMaxStackSize(rt, 256 * 1024);
-    THQuickJSLimit limit = {thMonotonicSeconds() + 2.0, NO};
-    JS_SetInterruptHandler(rt, thQuickJSInterrupt, &limit);
-    JSContext *ctx = JS_NewContext(rt);
-    if (!ctx) {
-        JS_FreeRuntime(rt);
-        return @"{\"ok\":false,\"error\":\"context_init\"}";
-    }
-    BOOL eval = thQuickJSCheck(ctx,
-        "JSON.stringify([Array.from(new Uint8Array([3,1,2])).sort((a,b)=>a-b),"
-        "String(2n ** 10n), /a+/g.test('aaa')])", "[[1,2,3],\"1024\",true]");
-    BOOL exception = thQuickJSCheck(ctx, "throw new Error('fixed test')", NULL);
-    limit.deadline = thMonotonicSeconds() + 0.1;
-    limit.interrupted = NO;
-    BOOL timeout = thQuickJSCheck(ctx, "while (true) {}", NULL) && limit.interrupted;
-    limit.deadline = thMonotonicSeconds() + 2.0;
-    limit.interrupted = NO;
-    BOOL recovery = thQuickJSCheck(ctx, "String(6 * 7)", "42");
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
-    NSDictionary *report = @{@"ok": ((eval && exception && timeout && recovery) ? @YES : @NO),
-        @"version": [NSString stringWithUTF8String:JS_GetVersion()],
-        @"eval": @(eval), @"exception": @(exception),
-        @"interrupted": @(timeout), @"recovery": @(recovery)};
-    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:0 error:nil];
-    return [[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding]
-        ?: @"{\"ok\":false,\"error\":\"json\"}";
-}
-
-// Internal Python API: synchronous JS evaluation with an explicit string result.
-// A fresh runtime per call isolates state and makes cleanup deterministic.
-// This is not exposed as an arbitrary-code Flutter method.
-static PyObject *thPythonQuickJSEval(PyObject *self, PyObject *args) {
+static PyObject *thPythonJSCEval(PyObject *self, PyObject *args) {
     (void)self;
+#if !DEBUG
+    (void)args;
+    PyErr_SetString(PyExc_RuntimeError, "JavaScriptCore experiment is debug-only");
+    return NULL;
+#else
     PyObject *source = NULL;
     int timeoutMs = 5000;
     if (!PyArg_ParseTuple(args, "U|i:eval", &source, &timeoutMs)) return NULL;
@@ -241,168 +218,106 @@ static PyObject *thPythonQuickJSEval(PyObject *self, PyObject *args) {
         PyErr_SetString(PyExc_ValueError, "JavaScript input too large");
         return NULL;
     }
-
-#if DEBUG && TARGET_OS_SIMULATOR
-    THQJSHeapProbeReset();
-#endif
-    JSRuntime *rt = JS_NewRuntime();
-    if (!rt) return PyErr_NoMemory();
-    JS_SetMemoryLimit(rt, 256 * 1024 * 1024);
-    JS_SetMaxStackSize(rt, 256 * 1024);
-    THQuickJSLimit limit = {thMonotonicSeconds() + timeoutMs / 1000.0, NO};
-    JS_SetInterruptHandler(rt, thQuickJSInterrupt, &limit);
-    JSContext *ctx = JS_NewContext(rt);
-    if (!ctx) {
-        JS_FreeRuntime(rt);
-        return PyErr_NoMemory();
-    }
-
-#if DEBUG && TARGET_OS_SIMULATOR
-    // Local-only diagnostic for the large EJS smoke input. Do not log JS text.
-    NSString *diagnosticPath = !thProductionExtraction && sourceLen >= 1024 * 1024
-        ? [NSTemporaryDirectory() stringByAppendingPathComponent:@"tunehub-quickjs-error.json"] : nil;
-    if (diagnosticPath) [[NSFileManager defaultManager] removeItemAtPath:diagnosticPath error:NULL];
-#endif
-    PyObject *result = NULL;
-    JSValue value = JS_Eval(ctx, code, (size_t)sourceLen, "tunehub.js", JS_EVAL_TYPE_GLOBAL);
-#if DEBUG && TARGET_OS_SIMULATOR
-    size_t heapDenials = 0, heapUsedAtDenial = 0, heapRequestedTotal = 0;
-    THQJSHeapProbeRead(&heapDenials, &heapUsedAtDenial, &heapRequestedTotal);
-#endif
-    if (JS_IsException(value)) {
-        JSValue exc = JS_GetException(ctx);
-        // Only fixed categories cross the Python boundary, never raw JS text.
-        const char *reason = "js_evaluation_failed";
-#if DEBUG && TARGET_OS_SIMULATOR
-        JSMemoryUsage usage = {0};
-        NSString *exceptionKind = @"other";
-        NSString *exceptionText = @"not converted";
-        if (diagnosticPath) {
-            JS_ComputeMemoryUsage(rt, &usage);
-            exceptionKind = JS_IsError(exc) ? @"error" : JS_IsString(exc) ? @"string"
-                : JS_IsNull(exc) ? @"null" : JS_IsUndefined(exc) ? @"undefined"
-                : JS_IsObject(exc) ? @"object" : @"primitive";
+    const double started = thMonotonicSeconds();
+    @autoreleasepool {
+        NSString *text = [[NSString alloc] initWithBytes:code
+            length:(NSUInteger)sourceLen encoding:NSUTF8StringEncoding];
+        if (!text) {
+            PyErr_SetString(PyExc_ValueError, "Invalid JavaScript UTF-8");
+            return NULL;
         }
-#endif
-        if (!limit.interrupted) {
-            const char *message = JS_ToCString(ctx, exc);
-#if DEBUG && TARGET_OS_SIMULATOR
-            if (diagnosticPath) {
-                if (message) {
-                    size_t length = strlen(message);
-                    exceptionText = [[NSString alloc] initWithBytes:message
-                        length:MIN(length, (size_t)512) encoding:NSUTF8StringEncoding]
-                        ?: @"non-UTF8 or truncated UTF-8";
-                } else {
-                    exceptionText = @"JS_ToCString returned NULL";
-                }
-            }
-#endif
-            if (message) {
-                if (strstr(message, "stack overflow") || strstr(message, "recursion")) reason = "js_stack_overflow";
-                else if (strstr(message, "out of memory")) reason = "js_out_of_memory";
-                else if (strstr(message, "Expected one EJS result")) reason = "js_console_contract";
-                else if (strstr(message, "ReferenceError")) reason = "js_reference_error";
-                else if (strstr(message, "SyntaxError")) reason = "js_syntax_error";
-                else if (strstr(message, "TypeError")) reason = "js_type_error";
-                else if (strstr(message, "RangeError")) reason = "js_range_error";
-                JS_FreeCString(ctx, message);
-            } else {
-                JSValue secondary = JS_GetException(ctx);
-                JS_FreeValue(ctx, secondary);
-            }
-        }
-#if DEBUG && TARGET_OS_SIMULATOR
-        if (diagnosticPath) {
-            NSDictionary *details = @{
-                @"exception_kind": exceptionKind, @"exception_message": exceptionText,
-                @"source_bytes": @(sourceLen), @"malloc_bytes": @(usage.malloc_size),
-                @"malloc_limit_bytes": @(usage.malloc_limit), @"memory_used_bytes": @(usage.memory_used_size),
-                @"heap_limit_denials": @(heapDenials),
-                @"heap_used_at_first_denial": @(heapUsedAtDenial),
-                @"heap_requested_total_at_first_denial": @(heapRequestedTotal),
-                @"stack_limit_bytes": @(256 * 1024), @"interrupted": @(limit.interrupted),
-                @"category": [NSString stringWithUTF8String:reason]
-            };
-            NSData *data = [NSJSONSerialization dataWithJSONObject:details options:NSJSONWritingPrettyPrinted error:NULL];
-            [data writeToFile:diagnosticPath atomically:YES];
-        }
-#endif
-        JS_FreeValue(ctx, exc);
-        PyErr_SetString(limit.interrupted ? PyExc_TimeoutError : PyExc_RuntimeError,
-                        limit.interrupted ? "JavaScript deadline exceeded" : reason);
-    } else if (!JS_IsString(value)) {
-        PyErr_SetString(PyExc_TypeError, "JavaScript must return a string");
-    } else {
-        size_t outputLen = 0;
-        const char *output = JS_ToCStringLen(ctx, &outputLen, value);
-        if (!output) {
-            JSValue exc = JS_GetException(ctx);
-            JS_FreeValue(ctx, exc);
-            PyErr_SetString(PyExc_RuntimeError, "JavaScript string conversion failed");
+        NSUInteger units = text.length;
+        JSChar *chars = malloc(MAX(units, (NSUInteger)1) * sizeof(JSChar));
+        if (!chars) return PyErr_NoMemory();
+        [text getCharacters:chars range:NSMakeRange(0, units)];
+        JSStringRef script = JSStringCreateWithCharacters(chars, units);
+        free(chars);
+        if (!script) return PyErr_NoMemory();
+        JSContextGroupRef group = JSContextGroupCreate();
+        JSGlobalContextRef ctx = group ? JSGlobalContextCreateInGroup(group, NULL) : NULL;
+        JSStringRef shim = JSStringCreateWithUTF8CString(thCloneShim);
+        JSValueRef exception = NULL;
+        PyObject *result = NULL;
+        if (!ctx || !shim) {
+            PyErr_NoMemory();
         } else {
-            if (outputLen > 4 * 1024 * 1024) {
-                PyErr_SetString(PyExc_ValueError, "JavaScript output too large");
+            JSEvaluateScript(ctx, shim, NULL, NULL, 1, &exception);
+            JSValueRef value = exception ? NULL :
+                JSEvaluateScript(ctx, script, NULL, NULL, 1, &exception);
+            // This is an elapsed-time rejection, NOT interruption of executing JS.
+            if ((thMonotonicSeconds() - started) * 1000.0 > timeoutMs) {
+                PyErr_SetString(PyExc_TimeoutError, "JavaScript elapsed budget exceeded");
+            } else if (exception || !value) {
+                PyErr_SetString(PyExc_RuntimeError, "js_evaluation_failed");
+            } else if (!JSValueIsString(ctx, value)) {
+                PyErr_SetString(PyExc_TypeError, "JavaScript must return a string");
             } else {
-                result = PyUnicode_DecodeUTF8(output, (Py_ssize_t)outputLen, "strict");
+                JSStringRef output = JSValueToStringCopy(ctx, value, &exception);
+                if (!output || exception) {
+                    PyErr_SetString(PyExc_RuntimeError, "JavaScript string conversion failed");
+                } else if (JSStringGetLength(output) > 4 * 1024 * 1024) {
+                    PyErr_SetString(PyExc_ValueError, "JavaScript output too large");
+                } else {
+                    size_t capacity = JSStringGetMaximumUTF8CStringSize(output);
+                    char *bytes = malloc(capacity);
+                    if (!bytes) {
+                        PyErr_NoMemory();
+                    } else {
+                        size_t written = JSStringGetUTF8CString(output, bytes, capacity);
+                        if (!written) {
+                            PyErr_SetString(PyExc_RuntimeError, "JavaScript string conversion failed");
+                        } else if (written - 1 > 4 * 1024 * 1024) {
+                            PyErr_SetString(PyExc_ValueError, "JavaScript output too large");
+                        } else {
+                            result = PyUnicode_DecodeUTF8(bytes, (Py_ssize_t)(written - 1), "strict");
+                        }
+                        free(bytes);
+                    }
+                }
+                if (output) JSStringRelease(output);
             }
-            JS_FreeCString(ctx, output);
         }
-    }
-    JS_FreeValue(ctx, value);
-#if DEBUG && TARGET_OS_SIMULATOR
-    if (diagnosticPath) {
-        JSMemoryUsage endUsage = {0};
-        JS_ComputeMemoryUsage(rt, &endUsage);
-        THQJSHeapProbeRead(&heapDenials, &heapUsedAtDenial, &heapRequestedTotal);
-        NSDictionary *heapReport = @{
-            @"ok": (result ? @YES : @NO),
-            @"source_bytes": @(sourceLen),
-            @"peak_heap_bytes": @(THQJSHeapProbePeak()),
-            @"heap_limit_bytes": @(endUsage.malloc_limit),
-            @"heap_before_context_free_bytes": @(endUsage.malloc_size),
-            @"heap_limit_denials": @(heapDenials),
-            @"interrupted": @(limit.interrupted)
-        };
-        NSData *heapJSON = [NSJSONSerialization dataWithJSONObject:heapReport options:0 error:NULL];
-        if (heapJSON) {
-            NSString *heapPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"tunehub-quickjs-heap.json"];
-            [heapJSON writeToFile:heapPath atomically:YES];
-            NSLog(@"TUNEHUB_QJS_HEAP %@", [[NSString alloc] initWithData:heapJSON encoding:NSUTF8StringEncoding]);
+        if (shim) JSStringRelease(shim);
+        JSStringRelease(script);
+        if (ctx) JSGlobalContextRelease(ctx);
+        if (group) JSContextGroupRelease(group);
+        if (result && (thMonotonicSeconds() - started) * 1000.0 > timeoutMs) {
+            Py_DECREF(result);
+            PyErr_SetString(PyExc_TimeoutError, "JavaScript elapsed budget exceeded");
+            result = NULL;
         }
+        NSLog(@"TUNEHUB_JSC_EVAL ok=%d elapsed_ms=%.3f", result != NULL,
+              (thMonotonicSeconds() - started) * 1000.0);
+        return result;
     }
 #endif
-    JS_FreeContext(ctx);
-    JS_FreeRuntime(rt);
-    return result;
 }
 
-static PyObject *thPythonQuickJSVersion(PyObject *self, PyObject *unused) {
+static PyObject *thPythonJSCVersion(PyObject *self, PyObject *unused) {
     (void)self;
     (void)unused;
-    return PyUnicode_FromString(JS_GetVersion());
+    // Adapter protocol, not a fabricated WebKit or JavaScriptCore build number.
+    return PyUnicode_FromString("1.0.0");
 }
 
-static PyMethodDef thQuickJSMethods[] = {
-    {"eval", thPythonQuickJSEval, METH_VARARGS, "Evaluate synchronous JS returning a string; optional timeout in ms."},
-    {"version", thPythonQuickJSVersion, METH_NOARGS, "Return the linked QuickJS version."},
+static PyMethodDef thJSCMethods[] = {
+    {"eval", thPythonJSCEval, METH_VARARGS, "Debug-only synchronous JS, string result."},
+    {"version", thPythonJSCVersion, METH_NOARGS, "Return TuneHub JSC adapter version."},
     {NULL, NULL, 0, NULL}
 };
-
-static struct PyModuleDef thQuickJSModule = {
-    PyModuleDef_HEAD_INIT, "_tunehub_quickjs", NULL, -1, thQuickJSMethods
+static struct PyModuleDef thJSCModule = {
+    PyModuleDef_HEAD_INIT, "_tunehub_jsc", NULL, -1, thJSCMethods
 };
-
-static PyObject *PyInit__tunehub_quickjs(void) {
-    return PyModule_Create(&thQuickJSModule);
+static PyObject *PyInit__tunehub_jsc(void) {
+    return PyModule_Create(&thJSCModule);
 }
 
-NSString *THPythonQuickJSSmoke(void) {
+NSString *THPythonJSCSmoke(void) {
     return runPythonReport(
         "import json\n"
         "try:\n"
-        "    import tunehub_quickjs_smoke\n"
-        "    _tunehub_report = json.dumps(tunehub_quickjs_smoke.run())\n"
+        "    import tunehub_jsc_smoke\n"
+        "    _tunehub_report = json.dumps(tunehub_jsc_smoke.run())\n"
         "except Exception as exc:\n"
         "    _tunehub_report = json.dumps({'ok': False, 'error': type(exc).__name__})\n");
 }
@@ -440,7 +355,6 @@ NSString *THPythonEJSSmoke(void) {
 NSString *THPythonExtract(NSString *url) {
     if (!initializePython()) return @"{\"ok\":false,\"error\":\"python_init_failed\"}";
     PyGILState_STATE gil = PyGILState_Ensure();
-    thProductionExtraction = YES;
     NSString *result = @"{\"ok\":false,\"error\":\"engine_failed\"}";
     NSData *input = [url dataUsingEncoding:NSUTF8StringEncoding];
     PyObject *module = PyImport_ImportModule("tunehub_embedded_extract");
@@ -463,7 +377,6 @@ NSString *THPythonExtract(NSString *url) {
     Py_XDECREF(function);
     Py_XDECREF(module);
     if (PyErr_Occurred()) PyErr_Clear();
-    thProductionExtraction = NO;
     PyGILState_Release(gil);
     return result;
 }

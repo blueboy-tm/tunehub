@@ -71,6 +71,10 @@ is asserted.
 
 ## Signed mobile updates
 
+The iOS JavaScriptCore candidate uses the OS framework and a pinned adapter
+protocol, not a downloadable runtime. Its release build is gated until resource
+isolation is resolved. See [IOS-JSC-RUNTIME.md](IOS-JSC-RUNTIME.md).
+
 Store Android builds and iOS update the engine through the app distributor.
 Android standalone builds with an APK-pinned trust key can also install the
 [signed modular engine](ANDROID-MODULAR-ENGINE.md). Both platforms keep their

@@ -1,5 +1,8 @@
 # Phase 2.5.2 — embedded CPython candidate
 
+> For the current native JS smoke and build instructions see
+> [iOS JavaScriptCore runtime](IOS-JSC-RUNTIME.md).
+
 Pinned BeeWare Python Apple Support 3.14-b14: see `prepare_ios_python.sh` for the
 release URL and SHA-256. Prepare on the build host before opening/building Runner;
 the XCFramework must exist when Xcode plans its build. The prepared directory

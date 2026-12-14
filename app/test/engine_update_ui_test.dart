@@ -11,7 +11,7 @@ const baseline = (
   ytDlp: '2026.12.06',
   python: '3.14.10',
   deno: null,
-  quickJs: '0.18.0',
+  quickJs: null,
   ejs: '0.9.0',
 );
 

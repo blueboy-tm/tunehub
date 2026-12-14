@@ -1,5 +1,10 @@
 # Phase 2.7.3A — iOS modular engine update architecture
 
+> Historical design study for the previous QuickJS-based iOS build. Do not
+> implement the native runtime assumptions in this document for JSC. See
+> [IOS-JSC-RUNTIME.md](IOS-JSC-RUNTIME.md). Independent runtime downloads on
+> iOS remain disabled; signed application updates only.
+
 **Status** · Architecture and feasibility plan, 2026-12-13. Reviewed
 `feature/media-extraction` at `bea0759`. Git reported no staged, unstaged,
 or untracked changes at intake. Repository observations and Apple policy below

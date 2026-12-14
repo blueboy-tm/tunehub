@@ -1,5 +1,6 @@
 """Pinned metadata-only adapter for the iOS native worker; no CLI or runtime downloads."""
 import json
+from contextlib import contextmanager
 import os
 import sys
 from urllib.parse import urlsplit
@@ -9,14 +10,13 @@ if sys.platform == 'ios':
               encoding='utf-8') as lock:
         _pins = json.load(lock)
     _engine_versions = (_pins['yt_dlp_version'], _pins['ejs_version'],
-                        _pins['mobile']['quickjs_version'])
+                        _pins['mobile']['ios_jsc_adapter_version'])
     _python_version = _pins['mobile']['python_version']
 else:
     VERSION = '2026.12.06'
     EJS_VERSION = '0.9.0'
-    QUICKJS_VERSION = '0.18.0'
-    _engine_versions = (VERSION, EJS_VERSION, QUICKJS_VERSION)
-_engine_root = None
+    JSC_ADAPTER_VERSION = '1.0.0'
+    _engine_versions = (VERSION, EJS_VERSION, JSC_ADAPTER_VERSION)
 MAX_OUTPUT = 16 * 1024 * 1024
 SC_HOSTS = {'soundcloud.com', 'www.soundcloud.com', 'm.soundcloud.com', 'on.soundcloud.com'}
 YT_HOSTS = {'music.youtube.com', 'youtube.com', 'www.youtube.com', 'm.youtube.com', 'youtu.be'}
@@ -41,7 +41,7 @@ def evaluate_output(native, source):
 
 def ios_engine_versions():
     """Read the running components without contacting a media provider."""
-    import _tunehub_quickjs as native
+    import _tunehub_jsc as native
     import yt_dlp_ejs
     from yt_dlp.version import __version__
 
@@ -49,97 +49,48 @@ def ios_engine_versions():
     versions = (__version__, yt_dlp_ejs.version, native.version())
     if versions != _engine_versions or python != _python_version:
         return {'ok': False, 'error': 'version_mismatch'}
-    yt_dlp, ejs, quickjs = versions
+    if native.eval('String(6 * 7)', 2000) != '42':
+        return {'ok': False, 'error': 'runtime_probe_failed'}
+    yt_dlp, ejs, jsc_adapter = versions
     return {'ok': True, 'ytDlp': yt_dlp, 'ejs': ejs,
-            'quickJs': quickjs, 'python': python}
+            'jscAdapter': jsc_adapter, 'python': python}
 
 
-def _probe_engine(root, versions):
-    import hashlib
-    import inspect
-    import _tunehub_quickjs as native
-    import yt_dlp
-    import yt_dlp_ejs
-    from yt_dlp.version import __version__
+@contextmanager
+def runtime_hooks(native, runner):
+    """Register a real JavaScriptCore provider for one serial request, not a fake CLI runtime."""
     from yt_dlp.globals import supported_js_runtimes
-    from yt_dlp.utils._jsruntime import JsRuntimeInfo
-    from yt_dlp.extractor.youtube.jsc._builtin.quickjs import QuickJSJCP
-    from yt_dlp.extractor.youtube.jsc._builtin.vendor import HASHES, VERSION as vendor_version
-    from yt_dlp_ejs.yt.solver import core, lib
+    from yt_dlp.utils._jsruntime import JsRuntime, JsRuntimeInfo
+    from yt_dlp.extractor.youtube.jsc._builtin.ejs import EJSBaseJCP
+    from yt_dlp.extractor.youtube.jsc._registry import _jsc_providers
+    from yt_dlp.extractor.youtube.jsc.provider import register_provider
+    from yt_dlp.extractor.youtube.pot._provider import BuiltinIEContentProvider
 
-    if (__version__, yt_dlp_ejs.version, native.version()) != versions:
-        raise ValueError('engine versions')
-    if root is None:
-        root = os.path.dirname(os.path.realpath(__file__))
-    for name, module in list(sys.modules.items()):
-        package = name.split('.')[0]
-        if package not in ('yt_dlp', 'yt_dlp_ejs'):
-            continue
-        expected = os.path.join(root, package)
-        origin = getattr(module, '__file__', None)
-        if not origin or not os.path.realpath(origin).startswith(expected + os.sep):
-            raise ValueError('engine origin')
-        paths = getattr(module, '__path__', ())
-        if any(not (os.path.realpath(path) == expected or
-                    os.path.realpath(path).startswith(expected + os.sep)) for path in paths):
-            raise ValueError('engine package path')
-    if vendor_version.split('.')[:2] != versions[1].split('.')[:2]:
-        raise ValueError('EJS series')
-    scripts = {'core': core(), 'lib': lib()}
-    for kind, code in scripts.items():
-        if hashlib.sha3_512(code.encode()).hexdigest() != HASHES[f'yt.solver.{kind}.min.js']:
-            raise ValueError('EJS hash')
-    if 'quickjs' not in supported_js_runtimes.value:
-        raise ValueError('runtime registry')
-    inspect.signature(QuickJSJCP._run_js_runtime).bind(object(), '')
-    JsRuntimeInfo('quickjs-ng', '<embedded>', native.version(), (0, 18, 0))
-    probe = scripts['lib'] + """
-        function require(name) { return (lib?.lib ?? lib)[name]; }
-        if (typeof structuredClone !== 'function') {
-            function structuredClone(x) { return JSON.parse(JSON.stringify(x)); }
-        }
-    """ + scripts['core'] + "\nconsole.log(JSON.stringify(typeof jsc.default === 'function'));"
-    if json.loads(evaluate_output(native, probe)) is not True:
-        raise ValueError('EJS QuickJS probe')
-    return __version__, yt_dlp_ejs.version
+    class EmbeddedJSCRuntime(JsRuntime):
+        def _info(self):
+            version = native.version()
+            return JsRuntimeInfo('jsc', '<system-jsc>', version,
+                                 tuple(map(int, version.split('.'))))
 
+    class TuneHubJSCJCP(EJSBaseJCP, BuiltinIEContentProvider):
+        PROVIDER_NAME = 'jsc'
+        JS_RUNTIME_NAME = 'jsc'
 
-def activate_verified_android_engine(root, yt_dlp_version, ejs_version):
-    """Called once by Android JNI after signature and tree verification."""
-    from importlib.machinery import PathFinder
+        def _run_js_runtime(self, stdin, /):
+            return runner(self, stdin)
 
-    global _engine_root, _engine_versions
-    if sys.platform != 'android' or _engine_root is not None or os.path.realpath(root) != root:
-        return False
-    packages = {'yt_dlp', 'yt_dlp_ejs'}
-    if any(name.split('.')[0] in packages for name in sys.modules):
-        return False
-    if sys.version_info[:3] != (3, 14, 10):
-        return False
-
-    class EngineFinder:
-        def find_spec(self, fullname, path=None, target=None):
-            if fullname not in packages:
-                return None
-            spec = PathFinder.find_spec(fullname, [root])
-            if spec is None or spec.origin != os.path.join(root, fullname, '__init__.py'):
-                raise ImportError('verified engine package missing')
-            return spec
-
-    # The root is never placed on sys.path. Only these two top-level
-    # packages resolve there. A failed trial retires this interpreter.
-    sys.meta_path.insert(0, EngineFinder())
-    versions = (yt_dlp_version, ejs_version, QUICKJS_VERSION)
-    _probe_engine(root, versions)
-    _engine_root = root
-    _engine_versions = versions
-    return True
-
-
-def android_engine_diagnostic():
-    yt_dlp, ejs = _probe_engine(_engine_root, _engine_versions)
-    origin = 'modular' if _engine_root is not None else 'bundled'
-    return {'ytDlp': yt_dlp, 'ejs': ejs, 'ytDlpOrigin': origin, 'ejsOrigin': origin, 'quickjsEjs': True}
+    registry = supported_js_runtimes.value
+    providers = _jsc_providers.value
+    key = TuneHubJSCJCP.PROVIDER_KEY
+    if 'jsc' in registry or key in providers:
+        raise ValueError('embedded provider collision')
+    registry['jsc'] = EmbeddedJSCRuntime
+    try:
+        register_provider(TuneHubJSCJCP)
+        yield
+    finally:
+        providers.pop(key, None)
+        registry.pop('jsc', None)
 
 
 def _source(url):
@@ -313,24 +264,15 @@ def extract_json(url, diagnostics=False):
     stage = 'import'
     js_stats = {'js_calls': 0, 'js_errors': 0, 'js_exception': None}
     try:
-        import _tunehub_quickjs as native
+        import _tunehub_jsc as native
         import yt_dlp
         import yt_dlp_ejs
         from yt_dlp.version import __version__
-        from yt_dlp.globals import supported_js_runtimes
-        from yt_dlp.utils._jsruntime import JsRuntime, JsRuntimeInfo
-        from yt_dlp.extractor.youtube.jsc._builtin.quickjs import QuickJSJCP
         from yt_dlp.extractor.youtube.jsc.provider import JsChallengeProviderError
         if ((__version__, yt_dlp_ejs.version, native.version()) != _engine_versions
                 or (sys.platform == 'ios'
                     and '.'.join(map(str, sys.version_info[:3])) != _python_version)):
             return _error('version_mismatch')
-
-        class EmbeddedQuickJS(JsRuntime):
-            def _info(self):
-                version = native.version()
-                return JsRuntimeInfo('quickjs-ng', '<embedded>', version,
-                                     tuple(map(int, version.split('.'))))
 
         def run_js(_provider, source):
             js_stats['js_calls'] += 1
@@ -346,22 +288,17 @@ def extract_json(url, diagnostics=False):
                 js_stats['js_errors'] += 1
                 js_stats['js_exception'] = type(exc).__name__
                 logger.warnings.add('javascript_runtime_warning')
-                raise JsChallengeProviderError(f'Embedded QuickJS: {type(exc).__name__}') from None
+                raise JsChallengeProviderError(f'Embedded JSC: {type(exc).__name__}') from None
 
-        # Preserve upstream EJS checks. Both private hooks are restored even on error.
-        # Native worker serializes all use of these globals.
+        # The native worker serializes all use of upstream registries.
         stage = 'runtime_hooks'
-        previous_runtime = supported_js_runtimes.value['quickjs']
-        previous_runner = QuickJSJCP._run_js_runtime
-        try:
-            supported_js_runtimes.value['quickjs'] = EmbeddedQuickJS
-            QuickJSJCP._run_js_runtime = run_js
+        with runtime_hooks(native, run_js):
             stage = 'ydl_init'
             with yt_dlp.YoutubeDL({
                 'logger': logger, 'quiet': True, 'skip_download': True, 'simulate': True,
                 'noplaylist': True, 'playlistend': 1, 'cachedir': False,
                 'socket_timeout': 15, 'retries': 1, 'extractor_retries': 1,
-                'nocheckcertificate': False, 'js_runtimes': {'quickjs': {}} if provider == 'YT' else {},
+                'nocheckcertificate': False, 'js_runtimes': {'jsc': {}} if provider == 'YT' else {},
                 'remote_components': [], 'plugin_dirs': [],
                 'format': 'best/bestvideo+bestaudio/best*',
                 'ffmpeg_location': os.path.join(sys.prefix, 'tunehub-no-ffmpeg'),
@@ -369,9 +306,6 @@ def extract_json(url, diagnostics=False):
                 stage = 'extract'
                 info = ydl.extract_info(url, download=False)
                 stage = 'ydl_close'
-        finally:
-            QuickJSJCP._run_js_runtime = previous_runner
-            supported_js_runtimes.value['quickjs'] = previous_runtime
         stage = 'validate'
         if not isinstance(info, dict):
             if diagnostics:

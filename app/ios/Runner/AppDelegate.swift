@@ -70,7 +70,7 @@ import UIKit
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TuneHubPythonSmoke") else { return }
     let channel = FlutterMethodChannel(name: "dev.tunehub/python_smoke", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { [pythonQueue] call, result in
-      guard ["smoke", "httpsSmoke", "soundcloudSmoke", "quickjsSmoke", "pythonQuickjsSmoke", "ejsSmoke"].contains(call.method) else {
+      guard ["smoke", "httpsSmoke", "soundcloudSmoke", "jscSmoke", "ejsSmoke"].contains(call.method) else {
         result(FlutterMethodNotImplemented)
         return
       }
@@ -79,8 +79,7 @@ import UIKit
         let report: String
         switch method {
         case "ejsSmoke": report = THPythonEJSSmoke()
-        case "pythonQuickjsSmoke": report = THPythonQuickJSSmoke()
-        case "quickjsSmoke": report = THQuickJSSmoke()
+        case "jscSmoke": report = THPythonJSCSmoke()
         case "soundcloudSmoke": report = THPythonSoundCloudSmoke()
         case "httpsSmoke": report = THPythonHTTPSSmoke()
         default: report = THPythonSmoke()
@@ -102,7 +101,7 @@ import UIKit
     let data = Data(THPythonEngineInventory().utf8)
     guard let observed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
           observed["ok"] as? Bool == true else { return report }
-    for key in ["ytDlp", "ejs", "python", "quickJs"] {
+    for key in ["ytDlp", "ejs", "python", "jscAdapter"] {
       report[key] = observed[key] as? String
     }
     engineInventory = report

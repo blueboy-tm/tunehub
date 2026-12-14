@@ -13,17 +13,17 @@ uses its existing standalone executable bundles, including the Python shipped
 inside upstream yt-dlp and a separate Deno binary.
 
 Android now uses `android/embedded_extract.py` with a scoped `v8` runtime
-and EJS provider registration. iOS retains its own QuickJS transport. Both
+and EJS provider registration. iOS development now uses a separate system JavaScriptCore adapter. Both
 require pinned yt-dlp 2026.12.06 and EJS 0.9.0 at baseline; Android additionally
 pins Javet 6.0.2. Upstream EJS version and script hash checks remain active.
-Both platforms retain their complete bundled engine.
+Both platforms retain their complete bundled engine packages. The JSC candidate is debug-only; the production iOS release remains unchanged until resource safety is resolved.
 
 ## Package and measurements
 
 The numbers below are historical pre-V8 baselines, not the size of the new APK.
 
 The separate package contains yt-dlp, EJS, Python package metadata and
-upstream licenses. CPython, V8/Javet on Android (QuickJS-NG on iOS), OpenSSL, SQLite, native bridges and
+upstream licenses. CPython, V8/Javet on Android (system JavaScriptCore on iOS), OpenSSL, SQLite, native bridges and
 TuneHub's Python adapter stay with the app. The mobile source hashes are shared
 with existing Android and iOS preparation scripts through `runtime.lock.json`.
 

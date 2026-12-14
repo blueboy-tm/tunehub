@@ -295,7 +295,7 @@ subjectAltName = DNS:localhost,IP:127.0.0.1
           'yt_dlp_version': '2026.01.01',
           'deno_version': '2.0.0',
           'ejs_version': '0.9.0',
-          'mobile': {'python_version': '3.14.10', 'quickjs_version': '0.18.0'},
+          'mobile': {'python_version': '3.14.10', 'ios_jsc_adapter_version': '1.0.0'},
           'desktop_updates': [],
           'targets': {target: {}},
         }),

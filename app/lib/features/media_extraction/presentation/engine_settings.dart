@@ -515,7 +515,8 @@ class _InventoryDetails extends StatelessWidget {
     'yt-dlp ${version.ytDlp}',
     if (version.python case final python?) 'Python $python',
     if (version.deno case final deno?) 'Deno $deno',
-    if (version.quickJs case final quickJs?) 'QuickJS-NG $quickJs',
+    if (inventory.jscAdapterVersion case final adapter?)
+      'JavaScriptCore (system, adapter $adapter)',
     if (inventory.javetVersion case final javet?) 'V8 (Javet $javet)',
     if (version.ejs case final ejs?) 'EJS $ejs',
   ].join(' · ');

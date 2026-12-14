@@ -2,8 +2,8 @@
 
 Android replaces its native QuickJS implementation with Javet 6.0.2 (standalone
 V8, not Node). The APK pins the runtime; only yt-dlp/EJS interpreted packages
-are eligible for the existing signed standalone updater. iOS retains its
-QuickJS bridge and desktop keeps Deno. Unmodified upstream yt-dlp still ships
+are eligible for the existing signed standalone updater. iOS migration is tracked separately in [IOS-JSC-RUNTIME.md](IOS-JSC-RUNTIME.md);
+desktop keeps Deno. Unmodified upstream yt-dlp still ships
 provider definitions for other engines, but Android enables only its scoped
 `v8` provider (or none for SoundCloud).
 

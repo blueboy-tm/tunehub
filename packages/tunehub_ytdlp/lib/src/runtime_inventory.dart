@@ -33,6 +33,7 @@ class RuntimeInventory {
     required this.strategy,
     this.applicationBuild,
     this.javetVersion,
+    this.jscAdapterVersion,
   });
 
   final String platform;
@@ -43,6 +44,7 @@ class RuntimeInventory {
   final UpdateStrategy strategy;
   final String? applicationBuild;
   final String? javetVersion;
+  final String? jscAdapterVersion;
 }
 
 final _version = RegExp(r'^\d{1,4}\.\d{1,3}\.\d{1,3}(?:\.\d{1,3})?$');
@@ -75,11 +77,13 @@ class ApprovedRuntime {
 /// Read from the application bundle. Remote release data must never extend
 /// this allowlist of exact, integration-tested component combinations.
 class RuntimeCatalog {
-  RuntimeCatalog._(this.desktop, this.mobile, this.androidJavetVersion, this.approved);
+  RuntimeCatalog._(this.desktop, this.mobile, this.androidJavetVersion,
+      this.iosJscAdapterVersion, this.approved);
 
   final RuntimeVersions desktop;
   final RuntimeVersions mobile;
   final String? androidJavetVersion;
+  final String iosJscAdapterVersion;
 
   RuntimeVersions get android => (
     ytDlp: mobile.ytDlp,
@@ -145,11 +149,12 @@ class RuntimeCatalog {
       return RuntimeCatalog._(desktop, (
         ytDlp: desktop.ytDlp,
         python: version(mobile['python_version']),
-        quickJs: version(mobile['quickjs_version']),
+        quickJs: null,
         deno: null,
         ejs: desktop.ejs,
       ), mobile['android_javet_version'] == null
-          ? null : version(mobile['android_javet_version']), Map.unmodifiable(trusted));
+          ? null : version(mobile['android_javet_version']),
+          version(mobile['ios_jsc_adapter_version']), Map.unmodifiable(trusted));
     } on FormatException {
       throw const RuntimeException('runtime_catalog_invalid');
     }

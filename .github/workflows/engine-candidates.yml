@@ -12,6 +12,8 @@ on:
       - '.github/workflows/engine-publish.yml'
       - 'packages/tunehub_ytdlp/**'
       - 'app/android/**'
+      - 'app/ios/**'
+      - 'app/tool/ios*'
       - 'app/tool/android*'
   schedule:
     - cron: '37 3 * * *'
@@ -34,7 +36,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Offline engine and Android V8 compatibility regression tests
+      - name: Offline engine and mobile JS compatibility regression tests
         run: python3 -m unittest discover -s packages/tunehub_ytdlp/scripts -p 'test_*.py'
   candidate:
     needs: regression
