@@ -13,7 +13,6 @@ import java.security.cert.X509Certificate
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 
 /** Process-lifetime serial Python worker. All I/O and JNI run off the UI thread. */
@@ -22,8 +21,6 @@ internal object TuneHubPython {
     private var home: File? = null
     private var cleanedHomes = false
     private var retired = false
-    // Shared across Activity/FlutterEngine recreation. Never queue a second extraction.
-    val extractionBusy = AtomicBoolean(false)
 
     private external fun nativeExtract(home: String, url: String, diagnostics: Boolean): String
     private external fun nativeActivateEngine(home: String, root: String, yt: String, ejs: String): Boolean
@@ -69,17 +66,9 @@ internal object TuneHubPython {
     fun ejsSmoke(context: Context): String =
         nativeEjsSmoke(runtimeHome(context).absolutePath)
 
-    private external fun nativePythonQuickjsSmoke(home: String): String
+    private external fun nativeV8Smoke(home: String): String
 
-    fun pythonQuickjsSmoke(context: Context): String =
-        nativePythonQuickjsSmoke(runtimeHome(context).absolutePath)
-
-    private external fun nativeQuickjsSmoke(): String
-
-    fun quickjsSmoke(): String {
-        System.loadLibrary("tunehub_python")
-        return nativeQuickjsSmoke()
-    }
+    fun v8Smoke(context: Context): String = nativeV8Smoke(runtimeHome(context).absolutePath)
 
     private external fun nativeSmoke(home: String): String
 
@@ -106,6 +95,7 @@ internal object TuneHubPython {
     }
 
     private fun runtimeHome(context: Context): File {
+        ExtractionIpc.requireOwner(context)
         // Called only by worker; keep interpreter and assets for process lifetime.
         if (retired) throw EngineUpdateError("engine_initialization_failed")
         home?.let { return it }

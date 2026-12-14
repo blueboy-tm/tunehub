@@ -23,7 +23,7 @@ rate limited. Only sanitized error codes and metrics are printed.
 whole process (including native code). The reported values are MiB. The peak
 is a process-lifetime high-water mark, not an isolated per-extraction peak.
 RSS includes shared mappings, is not PSS or private heap size, and cannot
-separately attribute memory to Dart, CPython or QuickJS. Endpoint and ten-second
+separately attribute memory to Dart, CPython or V8. Endpoint and ten-second
 idle RSS can indicate retained memory but do not prove a leak or its absence.
 No forced garbage collection is used. Baseline is before the first extraction,
 so the final delta includes legitimate lazy runtime initialization. The first

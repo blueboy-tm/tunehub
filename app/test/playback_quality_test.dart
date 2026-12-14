@@ -1,0 +1,424 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tunehub_app/app/dependencies.dart';
+import 'package:tunehub_app/app/tunehub_app.dart';
+import 'package:tunehub_app/core/storage/local_repository.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
+import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+
+final _now = DateTime.utc(2026, 12, 14);
+
+Map<String, Object> _format(
+  String id, {
+  String audio = 'opus',
+  String video = 'none',
+  int? rate,
+  int? height,
+  bool drm = false,
+  String protocol = 'https',
+  int? expiration,
+}) => {
+  'format_id': id,
+  'url':
+      'https://media.example.test/$id${expiration == null ? '' : '?expire=$expiration'}',
+  'acodec': audio,
+  'vcodec': video,
+  'protocol': protocol,
+  'has_drm': drm,
+  'abr': ?rate,
+  'height': ?height,
+};
+
+ExtractedMedia _media(List<Map<String, Object>> formats) =>
+    ExtractedMedia.fromJson({'formats': formats}, extractedAt: _now);
+
+class _Policy extends ProviderPolicyController {
+  @override
+  ProviderSelection build() => ProviderSelection(active: ['Y']);
+}
+
+class _Player implements VideoPlaybackBackend {
+  final _updates = StreamController<PlaybackSnapshot>.broadcast();
+  final _errors = StreamController<PlaybackFailure>.broadcast();
+  @override
+  Stream<PlaybackSnapshot> get updates => _updates.stream;
+  @override
+  Stream<PlaybackFailure> get errors => _errors.stream;
+  @override
+  PlaybackSnapshot snapshot = const PlaybackSnapshot();
+  Duration position = Duration.zero;
+  bool playing = false;
+  double volume = 100;
+  bool disposed = false;
+  MediaFormat? video;
+  MediaFormat? audio;
+  MediaFormat? format;
+  final bool refuseSeek;
+
+  _Player({this.refuseSeek = false});
+
+  void _emit() {
+    snapshot = PlaybackSnapshot(
+      position: position,
+      duration: const Duration(minutes: 4),
+      ready: true,
+      playing: playing,
+    );
+    _updates.add(snapshot);
+  }
+
+  @override
+  Future<void> open(MediaFormat format, {double volume = 100}) async {
+    this.format = format;
+    this.volume = volume;
+    playing = true;
+    _emit();
+  }
+
+  @override
+  Future<void> openVideo(
+    MediaFormat video, {
+    MediaFormat? audio,
+    required double volume,
+  }) async {
+    this.video = video;
+    this.audio = audio;
+    await open(video, volume: volume);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async => this.volume = volume;
+
+  @override
+  Future<void> play() async {
+    playing = true;
+    _emit();
+  }
+
+  @override
+  Future<void> pause() async {
+    playing = false;
+    _emit();
+  }
+
+  @override
+  Future<void> seek(Duration time) async {
+    if (refuseSeek) throw StateError('fixture seek failure');
+    position = time;
+    _emit();
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    unawaited(_updates.close());
+    unawaited(_errors.close());
+  }
+}
+
+MusicItem _track() => MusicItem(
+  kind: MusicKind.track,
+  name: 'Source',
+  links: {'Y': 'https://www.youtube.com/watch?v=abcdefghijk'},
+);
+
+class _QualityUiController extends PlaybackController {
+  static const opus = PlaybackQuality(
+    mode: PlaybackMode.audio,
+    codec: 'Opus',
+    bitrate: 160,
+  );
+  static const aac = PlaybackQuality(
+    mode: PlaybackMode.audio,
+    codec: 'AAC',
+    bitrate: 100,
+  );
+  static const video = PlaybackQuality(
+    mode: PlaybackMode.video,
+    codec: 'H.264',
+    height: 720,
+  );
+
+  @override
+  PlaybackView build() => PlaybackView(
+    phase: PlaybackPhase.active,
+    request: PlaybackRequest(
+      _track(),
+      const PlaybackSource('Y', 'https://www.youtube.com/watch?v=abcdefghijk'),
+    ),
+    snapshot: const PlaybackSnapshot(
+      ready: true,
+      duration: Duration(minutes: 4),
+    ),
+    qualities: const [opus, aac, video],
+    quality: opus,
+  );
+
+  @override
+  Future<void> switchQuality(PlaybackQuality quality) async {
+    state = state.copyWith(quality: quality);
+  }
+}
+
+void main() {
+  test(
+    'reuses a fresh resolution on replay and invalidates on policy change',
+    () async {
+      var resolutions = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(_Policy.new),
+          playbackResolverProvider.overrideWithValue((_) async {
+            resolutions++;
+            return ExtractedMedia.fromJson({
+              'formats': [_format('140', rate: 128), _format('251', rate: 160)],
+            }, extractedAt: DateTime.now().toUtc());
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(() => _Player()),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(_track());
+      await controller.stop();
+      await controller.playTrack(_track());
+      expect(resolutions, 1);
+      expect(container.read(playbackControllerProvider).qualities.length, 2);
+      container.invalidate(providerPolicyControllerProvider);
+      await container.pump();
+      await controller.playTrack(_track());
+      expect(resolutions, 2);
+      await controller.stop();
+    },
+  );
+
+  testWidgets('Now Playing exposes audio metadata and video resolutions', (
+    tester,
+  ) async {
+    final discovery = Discovery(
+      LocalRepository(MemoryIdentityCacheStore()),
+      MemoryIdentityCacheStore(),
+      [],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          discoveryProvider.overrideWithValue(discovery),
+          playbackControllerProvider.overrideWith(_QualityUiController.new),
+        ],
+        child: MusicApp(discovery: discovery),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MiniPlayer)),
+      listen: false,
+    );
+    await tester.tap(find.byTooltip('Open Now Playing'));
+    await tester.pumpAndSettle();
+    final picker = find.byType(DropdownButton<PlaybackQuality>);
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pumpAndSettle();
+    expect(find.text('Opus · 160 kbps'), findsWidgets);
+    await tester.tap(find.text('AAC · 100 kbps').last);
+    await tester.pumpAndSettle();
+    expect(container.read(playbackControllerProvider).quality?.codec, 'AAC');
+    await tester.ensureVisible(find.text('Video'));
+    await tester.tap(find.text('Video'));
+    await tester.pumpAndSettle();
+    expect(find.text('720p · H.264'), findsOneWidget);
+    expect(
+      container.read(playbackControllerProvider).quality?.mode,
+      PlaybackMode.video,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test('ranks playable audio and pairs only eligible video renditions', () {
+    final media = _media([
+      _format('140', audio: 'mp4a.40.2', rate: 128),
+      _format('251', rate: 128),
+      _format('999', audio: 'unknown', rate: 1000),
+      _format('998', drm: true, rate: 1000),
+      _format(
+        '997',
+        rate: 300,
+        expiration: _now.millisecondsSinceEpoch ~/ 1000,
+      ),
+      _format('18', audio: 'mp4a.40.2', video: 'avc1.42001E', height: 360),
+      _format('134', audio: 'none', video: 'avc1.4D401E', height: 360),
+      _format('136', audio: 'none', video: 'avc1.4D401F', height: 720),
+      _format(
+        '137',
+        audio: 'none',
+        video: 'avc1.4D4028',
+        height: 1080,
+        protocol: 'http_dash_segments',
+      ),
+    ]);
+    final options = playbackVariants(media, _now, video: true);
+    expect(options.map((v) => v.format.id), ['251', '140', '136', '18']);
+    expect(options[0].quality.codec, 'Opus');
+    expect(options[1].quality.bitrate, 128);
+    expect(options[2].audio?.id, '251');
+    expect(options[3].audio, isNull);
+    expect(
+      playbackVariants(media, _now, video: false).map((v) => v.quality.mode),
+      everyElement(PlaybackMode.audio),
+    );
+  });
+
+  test(
+    'switches audio quality and video with the same extraction and state',
+    () async {
+      final players = <_Player>[];
+      var extractions = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(_Policy.new),
+          playbackResolverProvider.overrideWithValue((_) async {
+            extractions++;
+            return _media([
+              _format('251', rate: 160),
+              _format('140', audio: 'aac', rate: 100),
+              _format('136', audio: 'none', video: 'avc1.4D401F', height: 720),
+            ]);
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(() {
+            final player = _Player();
+            players.add(player);
+            return player;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      PlaybackView view() => container.read(playbackControllerProvider);
+      await controller.playTrack(_track());
+      expect(players.single.format?.id, '251');
+      expect(players.single.video, isNull);
+      await controller.setVolume(45);
+      await controller.seek(const Duration(seconds: 75));
+      await controller.toggle();
+
+      await controller.switchQuality(
+        view().qualities.firstWhere((q) => q.codec == 'AAC'),
+      );
+      expect(players.first.disposed, isTrue);
+      expect(view().snapshot.position, const Duration(seconds: 75));
+      expect(view().snapshot.playing, isFalse);
+      expect(players.last.volume, 45);
+      await controller.toggle();
+      await controller.switchQuality(
+        view().qualities.firstWhere((q) => q.mode == PlaybackMode.video),
+      );
+      expect(players.last.video?.id, '136');
+      expect(players.last.audio?.id, '251');
+      expect(view().snapshot.playing, isTrue);
+      expect(view().snapshot.position, const Duration(seconds: 75));
+      expect(players.last.volume, 45);
+      expect(extractions, 1);
+      await controller.stop();
+    },
+  );
+
+  test(
+    'failed alignment restores the previous session and playback state',
+    () async {
+      final original = _Player();
+      final rejected = _Player(refuseSeek: true);
+      var attempts = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(_Policy.new),
+          playbackResolverProvider.overrideWithValue(
+            (_) async => _media([
+              _format('251', rate: 160),
+              _format('140', audio: 'aac', rate: 100),
+            ]),
+          ),
+          playbackBackendFactoryProvider.overrideWithValue(
+            () => attempts++ == 0 ? original : rejected,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(_track());
+      await controller.seek(const Duration(seconds: 75));
+      final before = container.read(playbackControllerProvider);
+      await controller.switchQuality(before.qualities.last);
+      final after = container.read(playbackControllerProvider);
+      expect(original.disposed, isFalse);
+      expect(original.playing, isTrue);
+      expect(rejected.disposed, isTrue);
+      expect(after.quality, same(before.quality));
+      expect(after.snapshot.position, before.snapshot.position);
+      expect(after.qualitySwitchFailed, isTrue);
+      await controller.stop();
+    },
+  );
+
+  test(
+    'refreshes an expiring rendition while retaining the working session',
+    () async {
+      final players = <_Player>[];
+      var extractions = 0;
+      final expiration =
+          DateTime.now()
+              .add(const Duration(seconds: 32))
+              .millisecondsSinceEpoch ~/
+          1000;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(_Policy.new),
+          playbackResolverProvider.overrideWithValue((_) async {
+            extractions++;
+            return _media([
+              _format('251', rate: 160),
+              _format(
+                '140',
+                audio: 'aac',
+                rate: 100,
+                expiration: extractions == 1 ? expiration : null,
+              ),
+            ]);
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(() {
+            final player = _Player();
+            players.add(player);
+            return player;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(_track());
+      await controller.seek(const Duration(seconds: 10));
+      final aac = container
+          .read(playbackControllerProvider)
+          .qualities
+          .singleWhere((quality) => quality.codec == 'AAC');
+      final wait = DateTime.fromMillisecondsSinceEpoch(
+        expiration * 1000,
+      ).subtract(const Duration(seconds: 30)).difference(DateTime.now());
+      await Future<void>.delayed(wait + const Duration(milliseconds: 100));
+      await controller.switchQuality(aac);
+      expect(extractions, 2);
+      expect(players.last.format?.url.hasQuery, isFalse);
+      expect(players.last.snapshot.position, const Duration(seconds: 10));
+      expect(players.first.disposed, isTrue);
+      await controller.stop();
+    },
+  );
+}

@@ -5,8 +5,9 @@ import 'package:flutter/services.dart';
 
 import '../application/media_extractor.dart';
 
-/// In-process mobile engine. The native serial worker remains busy even if the
-/// Dart caller times out; a timeout does not cancel running Python.
+/// Mobile native engine. The Android service owns its native deadline and
+/// process recovery; on iOS a Dart timeout cannot cancel running Python.
+/// The local gate remains held until the platform call completes.
 class EmbeddedYtDlpBackend implements ExtractionBackend {
   final MethodChannel channel;
   final Duration timeout;

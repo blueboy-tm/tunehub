@@ -23,8 +23,8 @@ class AndroidEngineSettings extends StatelessWidget {
     final integrity = switch (status.state) {
       'trial_activation' => tr(
         context,
-        'Testing engine on startup',
-        'در حال آزمایش موتور هنگام راه‌اندازی',
+        'Verifying the new extraction engine',
+        'در حال تأیید موتور جدید استخراج',
       ),
       'rollback_required' => tr(
         context,
@@ -45,6 +45,11 @@ class AndroidEngineSettings extends StatelessWidget {
         'در حال بررسی نسخه‌های تأییدشده',
       ),
       'downloading' => tr(context, 'Downloading engine', 'در حال دریافت موتور'),
+      'reloading' => tr(
+        context,
+        'Activating engine after current extraction finishes',
+        'فعال‌سازی موتور پس از پایان استخراج جاری',
+      ),
       'verifying' || 'staged' => tr(
         context,
         'Verifying and preparing engine',
@@ -79,14 +84,14 @@ class AndroidEngineSettings extends StatelessWidget {
                   ),
           ),
         ),
-        if (status.requiresRestart)
+        if (status.requiresRestart && status.operation != 'reloading')
           ListTile(
             leading: const Icon(Icons.refresh),
             title: Text(
               tr(
                 context,
-                'Restart TuneHub to finish the engine change',
-                'برای تکمیل تغییر موتور، برنامه را دوباره راه‌اندازی کنید',
+                'Engine activation pending',
+                'فعال‌سازی موتور در انتظار است',
               ),
             ),
             subtitle: Column(
@@ -95,10 +100,16 @@ class AndroidEngineSettings extends StatelessWidget {
                 if (status.pending != null)
                   Text('yt-dlp ${status.pending}', textDirection: TextDirection.ltr),
                 Text(tr(context,
-                  'Please fully close and reopen TuneHub. If the change remains pending, use Force stop in Android App info, then reopen. Do not clear app data.',
-                  'تیون‌هاب را کاملاً ببندید و دوباره باز کنید. اگر تغییر همچنان در انتظار است، از توقف اجباری در اطلاعات برنامهٔ اندروید استفاده کنید و دوباره برنامه را باز کنید. داده‌های برنامه را پاک نکنید.',
+                  'Reload only the extraction engine when it is idle. Your app and current playback do not need to restart.',
+                  'فقط موتور استخراج پس از پایان کار جاری بازراه‌اندازی می‌شود. نیازی به بستن برنامه یا توقف پخش فعلی نیست.',
                 )),
               ],
+            ),
+            trailing: TextButton(
+              onPressed: !busy && status.enabled && status.state != 'trial_activation'
+                  ? () => perform(AndroidEngineAction.reload)
+                  : null,
+              child: Text(tr(context, 'Reload engine', 'بازراه‌اندازی موتور')),
             ),
           ),
         if (reason != null)
@@ -109,7 +120,7 @@ class AndroidEngineSettings extends StatelessWidget {
         if (busy && operation != null) ...[
           ListTile(
             title: Text(operation),
-            trailing: status.operation == 'staged'
+            trailing: status.operation == 'staged' || status.operation == 'reloading'
                 ? null
                 : TextButton(
                     onPressed: () => perform(AndroidEngineAction.cancel),

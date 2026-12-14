@@ -31,7 +31,8 @@ class _PythonSmokeState extends State<PythonSmoke> {
         final raw = await _channel.invokeMethod<String>('smoke');
         final data = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
         watch.stop();
-        passed = passed && data['ok'] == true && data['calls'] == i && data['platform'] == 'ios';
+        passed = passed && data['ok'] == true && data['calls'] == i && data['platform'] == 'ios' &&
+            (data['default_ca_count'] as int? ?? 0) > 0;
         final line = 'PYTHON #$i ${watch.elapsedMilliseconds}ms ${jsonEncode(data)}';
         debugPrint(line);
         lines.add(line);
@@ -83,40 +84,26 @@ class _PythonSmokeState extends State<PythonSmoke> {
       lines.add('SOUNDCLOUD_SMOKE SKIP: Python/HTTPS gate failed');
     }
     debugPrint(lines.last);
-    // Independent of network availability: this tests only the native engine.
+    // Fixed offline worker timeout and recovery; no process-wide memory cap
+    // or hard public process termination guarantee.
     try {
       final watch = Stopwatch()..start();
-      final raw = await _channel.invokeMethod<String>('quickjsSmoke');
+      final raw = await _channel.invokeMethod<String>('jscSmoke');
       final data = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
       watch.stop();
-      final ok = data['ok'] == true && data['version'] == '0.18.0' &&
-          data['eval'] == true && data['exception'] == true &&
-          data['interrupted'] == true && data['recovery'] == true;
-      lines.add('QUICKJS ${watch.elapsedMilliseconds}ms ${jsonEncode(data)}');
+      const checks = ['ok', 'builtin', 'eval', 'unicode', 'exception',
+        'recovery', 'isolated', 'limits', 'clone', 'no_host', 'worker_deadline', 'csp'];
+      final ok = data['version'] == '1.0.0' && data['transport'] == 'webkit_worker' &&
+          checks.every((key) => data[key] == true) &&
+          data['hard_deadline'] == false && data['hard_heap_limit'] == false;
+      lines.add('PYTHON_JSC ${watch.elapsedMilliseconds}ms ${jsonEncode(data)}');
       debugPrint(lines.last);
-      lines.add(ok ? 'QUICKJS_SMOKE PASS' : 'QUICKJS_SMOKE FAIL');
+      lines.add(ok ? 'PYTHON_JSC_SMOKE PASS' : 'PYTHON_JSC_SMOKE FAIL');
     } catch (error) {
-      lines.add('QUICKJS_SMOKE FAIL: ${error.runtimeType}');
+      lines.add('PYTHON_JSC_SMOKE FAIL: ${error.runtimeType}');
     }
     debugPrint(lines.last);
-    try {
-      final watch = Stopwatch()..start();
-      final raw = await _channel.invokeMethod<String>('pythonQuickjsSmoke');
-      final data = jsonDecode(raw ?? '{}') as Map<String, dynamic>;
-      watch.stop();
-      final ok = data['ok'] == true && data['version'] == '0.18.0' &&
-          data['builtin'] == true && data['eval'] == true &&
-          data['unicode'] == true && data['exception'] == true &&
-          data['interrupted'] == true && data['recovery'] == true &&
-          data['isolated'] == true && data['limits'] == true;
-      lines.add('PYTHON_QUICKJS ${watch.elapsedMilliseconds}ms ${jsonEncode(data)}');
-      debugPrint(lines.last);
-      lines.add(ok ? 'PYTHON_QUICKJS_SMOKE PASS' : 'PYTHON_QUICKJS_SMOKE FAIL');
-    } catch (error) {
-      lines.add('PYTHON_QUICKJS_SMOKE FAIL: ${error.runtimeType}');
-    }
-    debugPrint(lines.last);
-    if (lines.last == 'PYTHON_QUICKJS_SMOKE PASS' &&
+    if (lines.last == 'PYTHON_JSC_SMOKE PASS' &&
         lines.contains('PYTHON_HTTPS PASS')) {
       var ejsPassed = true;
       const requestedRounds = int.fromEnvironment('TUNEHUB_EJS_ROUNDS', defaultValue: 3);
@@ -129,7 +116,7 @@ class _PythonSmokeState extends State<PythonSmoke> {
           watch.stop();
           ejsPassed = ejsPassed && data['ok'] == true &&
               data['version'] == '2026.12.06' && data['ejs'] == '0.9.0' &&
-              data['quickjs'] == '0.18.0' &&
+              data['jsc_adapter'] == '1.0.0' &&
               (data['js_successful_responses'] as int? ?? 0) > 0 &&
               data['js_errors'] == 0;
           lines.add('YOUTUBE_MUSIC #$i ${watch.elapsedMilliseconds}ms ${jsonEncode(data)}');
@@ -145,7 +132,7 @@ class _PythonSmokeState extends State<PythonSmoke> {
       }
       lines.add(ejsPassed ? 'EJS_SMOKE PASS' : 'EJS_SMOKE FAIL');
     } else {
-      lines.add('EJS_SMOKE SKIP: HTTPS/QuickJS gate failed');
+      lines.add('EJS_SMOKE SKIP: HTTPS/JSC gate failed');
     }
     debugPrint(lines.last);
     if (mounted) setState(() => _report = lines.join('\n\n'));

@@ -150,13 +150,64 @@ void main() {
         'deno_version': '2.0.0',
         'ejs_version': '0.9.0',
         'desktop_updates': [],
-        'mobile': {'python_version': '3.14.10', 'quickjs_version': '0.18.0'},
+        'mobile': {'python_version': '3.14.10', 'ios_jsc_adapter_version': '1.0.0'},
         'targets': {target: {}},
       }),
     );
   });
 
   tearDown(() => root.delete(recursive: true));
+
+  test('startup verification is reused under an execution lease', () async {
+    final engine = store();
+    await install(engine, first, await envelope(first, 1));
+    final warming = engine.prepare();
+    final verified = await engine.use((selection) async => selection.runtime);
+    await warming;
+    expect(verified.ytDlpVersion, first.runtime.ytDlpVersion);
+    expect(
+      await engine.use((selection) async => selection.runtime),
+      same(verified),
+    );
+    final restarted = store();
+    expect((await restarted.inspect()).runtime, isNot(same(verified)));
+
+    // Change bytes without changing the length; an observed mtime change
+    // must invalidate the entire verification snapshot.
+    final executable = File(verified.executable);
+    final bytes = await executable.readAsBytes();
+    bytes[0] ^= 1;
+    await executable.writeAsBytes(bytes, flush: true);
+    await executable.setLastModified(
+      DateTime.now().add(const Duration(seconds: 10)),
+    );
+    final recovered = await engine.use((selection) async => selection);
+    expect(recovered.runtime.ytDlpVersion, bundled.runtime.ytDlpVersion);
+    expect(recovered.recovered, isTrue);
+  });
+
+  test('updates and rollback invalidate the session verification', () async {
+    final engine = store();
+    await install(engine, first, await envelope(first, 1));
+    final before = (await engine.inspect()).runtime;
+    await install(engine, second, await envelope(second, 2));
+    final updated = (await engine.inspect()).runtime;
+    expect(updated.ytDlpVersion, second.runtime.ytDlpVersion);
+    expect(updated, isNot(same(before)));
+    await engine.rollback();
+    final rolledBack = (await engine.inspect()).runtime;
+    expect(rolledBack.ytDlpVersion, first.runtime.ytDlpVersion);
+    expect(rolledBack, isNot(same(before)));
+
+    // Cached file hashes never bypass detached signature verification.
+    final signature = File(
+      '${Directory(rolledBack.directory).parent.path}/runtime-approval.sig',
+    );
+    await signature.writeAsBytes(List.filled(64, 0), flush: true);
+    final recovered = await engine.use((selection) async => selection);
+    expect(recovered.runtime.ytDlpVersion, bundled.runtime.ytDlpVersion);
+    expect(recovered.recovered, isTrue);
+  });
 
   test(
     'prunes owned obsolete versions while retaining recovery and execution pins',
@@ -555,7 +606,7 @@ void main() {
                 'ejs_version': fixture.runtime.ejsVersion,
               },
           ],
-          'mobile': {'python_version': '3.14.10', 'quickjs_version': '0.18.0'},
+          'mobile': {'python_version': '3.14.10', 'ios_jsc_adapter_version': '1.0.0'},
           'targets': {target: {}},
         }),
       );

@@ -14,7 +14,7 @@ from modular_engine_archive import (
 from prepare_runtime import LOCK
 
 
-CHANNEL = 'android-standalone'
+CHANNEL = 'android-v8-standalone'
 KIND = 'tunehub.modular-engine'
 ARCHIVE = 'engine.zip'
 MANIFEST = 'engine-manifest.json'
@@ -43,8 +43,8 @@ def _installed_runtime(lock):
     mobile = lock['mobile']
     return {
         'python': mobile['python_version'],
-        'quickjs_ng': mobile['quickjs_version'],
-        'bridge_protocol': mobile['bridge_protocol'],
+        'javet': mobile['android_javet_version'],
+        'bridge_protocol': mobile['android_bridge_protocol'],
     }
 
 

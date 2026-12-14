@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../features/playback/application/background_playback.dart';
+import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
@@ -13,7 +15,8 @@ import 'package:tunehub_app/features/media_extraction/application/engine_update_
 /// Owns one restored discovery session for the application's lifetime.
 class MusicApp extends StatefulWidget {
   final Discovery discovery;
-  const MusicApp({super.key, required this.discovery});
+  final BackgroundPlayback? backgroundPlayback;
+  const MusicApp({super.key, required this.discovery, this.backgroundPlayback});
 
   @override
   State<MusicApp> createState() => _MusicAppState();
@@ -39,20 +42,43 @@ class _MusicAppState extends State<MusicApp> {
     key: ObjectKey(widget.discovery),
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
+      if (widget.backgroundPlayback != null)
+        backgroundPlaybackProvider.overrideWithValue(widget.backgroundPlayback),
       navigationProvider.overrideWithValue(const TuneHubRouter()),
     ],
     child: const _AppView(),
   );
 }
 
-class _AppView extends ConsumerWidget {
+class _AppView extends ConsumerStatefulWidget {
   const _AppView();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_AppView> createState() => _AppViewState();
+}
+
+class _AppViewState extends ConsumerState<_AppView> {
+  final _navigator = GlobalKey<NavigatorState>();
+  bool _showingNowPlaying = false;
+
+  Future<void> _openNowPlaying() async {
+    final context = _navigator.currentContext;
+    if (context == null || _showingNowPlaying) return;
+    setState(() => _showingNowPlaying = true);
+    try {
+      await openAppPage(context, AppPage.nowPlaying);
+    } finally {
+      if (mounted) setState(() => _showingNowPlaying = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final preferences = ref.watch(preferencesControllerProvider);
+    ref.listen(desktopRuntimeWarmupProvider, (_, _) {});
     ref.listen(engineUpdatesProvider, (_, _) {});
     return MaterialApp(
+      navigatorKey: _navigator,
       title: Brand.name,
       theme: Brand.theme(Brightness.light),
       darkTheme: Brand.theme(Brightness.dark),
@@ -60,6 +86,15 @@ class _AppView extends ConsumerWidget {
       locale: preferences.persian ? const Locale('fa') : const Locale('en'),
       supportedLocales: const [Locale('en'), Locale('fa')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      builder: (context, child) => Overlay.wrap(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: child ?? const SizedBox.shrink()),
+            if (!_showingNowPlaying) MiniPlayer(onOpen: _openNowPlaying),
+          ],
+        ),
+      ),
       home: const HomeScreen(),
     );
   }

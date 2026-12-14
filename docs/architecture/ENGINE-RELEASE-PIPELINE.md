@@ -1,7 +1,7 @@
 # Engine release pipeline
 
 The client contracts remain unchanged. Android standalone uses
-`engine-android-standalone/{engine-manifest.json,engine-manifest.sig,engine.zip}`.
+`engine-android-v8-standalone/{engine-manifest.json,engine-manifest.sig,engine.zip}`.
 Desktop uses `engine-desktop-stable/runtime-<target>.{json,sig,tar}`.
 The five desktop payloads cover Linux x64/arm64, Windows x64/arm64 and
 macOS universal (both native architectures). iOS and store Android retain
@@ -23,7 +23,7 @@ The candidate builder checks the upstream signed SHA-256 list against the
 existing independently reviewed yt-dlp GPG fingerprint
 `AC0CBBE6848D6A873464AF4E57CF65933B5A7581`. It updates only the yt-dlp
 version and corresponding signed asset digests in a scratch copy of the lock.
-Deno, EJS, CPython, QuickJS and the bridge contract remain pinned. If a new
+Deno, EJS, CPython, Android V8/Javet and the bridge contract remain pinned. If a new
 stable version needs an incompatible EJS or runtime combination, the existing
 Android builder rejects it; do not automatically advance those pins or bypass
 the compatibility checks. Review the combination before retrying.

@@ -9,15 +9,18 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * Single Android application process. The native worker pins the startup
+ * Dedicated extraction process. The native worker pins the startup
  * selection from this singleton across Activity and FlutterEngine recreation.
  */
 internal class ModularEngineStore private constructor(context: Context) {
     companion object {
         @Volatile private var instance: ModularEngineStore? = null
 
-        fun get(context: Context): ModularEngineStore = instance ?: synchronized(this) {
-            instance ?: ModularEngineStore(context.applicationContext).also { instance = it }
+        fun get(context: Context): ModularEngineStore {
+            ExtractionIpc.requireOwner(context)
+            return instance ?: synchronized(this) {
+                instance ?: ModularEngineStore(context.applicationContext).also { instance = it }
+            }
         }
     }
 

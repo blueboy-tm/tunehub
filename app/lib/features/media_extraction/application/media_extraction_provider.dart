@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 
+import '../../../core/diagnostics/debug_diagnostics.dart';
 import '../data/android_ytdlp_backend.dart';
 import '../data/desktop_ytdlp_backend.dart';
 import '../data/ios_ytdlp_backend.dart';
@@ -18,6 +19,12 @@ final extractionBackendProvider = Provider<ExtractionBackend>((ref) {
   }
   return DesktopYtDlpBackend(
     runtimeStore: ref.watch(desktopRuntimeStoreProvider),
+    diagnostic: kDebugMode
+        ? (exitCode, categories) => debugDiagnostic(
+            'extraction.yt_dlp',
+            () => 'exit_code=$exitCode categories=[${categories.join(', ')}]',
+          )
+        : null,
   );
 });
 

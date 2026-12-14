@@ -36,6 +36,8 @@ with zipfile.ZipFile(archive) as z:
     if bad is not None:
         raise SystemExit(f'Corrupt runtime entry: {bad}')
     names = set(z.namelist())
+    if any(n.endswith(('/tunehub_quickjs_smoke.py', '/QUICKJS-LICENSE.txt')) for n in names):
+        raise SystemExit('Legacy Android JS runtime fixture in ZIP')
     if any(name.split('/')[2] in excluded for name in names):
         raise SystemExit('Excluded stdlib directory survived packaging')
     if 'lib/python3.14/encodings/__init__.py' not in names:
@@ -44,8 +46,8 @@ with zipfile.ZipFile(archive) as z:
         raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/yt_dlp/__init__.py')
     if 'lib/python3.14/site-packages/tunehub_soundcloud_smoke.py' not in names:
         raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/tunehub_soundcloud_smoke.py')
-    if 'lib/python3.14/site-packages/tunehub_quickjs_smoke.py' not in names:
-        raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/tunehub_quickjs_smoke.py')
+    if 'lib/python3.14/site-packages/tunehub_v8_smoke.py' not in names:
+        raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/tunehub_v8_smoke.py')
     if 'lib/python3.14/site-packages/yt_dlp_ejs/__init__.py' not in names:
         raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/yt_dlp_ejs/__init__.py')
     if 'lib/python3.14/site-packages/yt_dlp_ejs-0.9.0.dist-info/METADATA' not in names:
@@ -54,8 +56,6 @@ with zipfile.ZipFile(archive) as z:
         raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/tunehub_embedded_extract.py')
     if 'lib/python3.14/site-packages/tunehub_ejs_smoke.py' not in names:
         raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/tunehub_ejs_smoke.py')
-    if 'lib/python3.14/site-packages/tunehub_ytdlp_licenses/QUICKJS-LICENSE.txt' not in names:
-        raise SystemExit("Missing runtime entry: " + 'lib/python3.14/site-packages/tunehub_ytdlp_licenses/QUICKJS-LICENSE.txt')
 with archive.open('rb') as f:
     digest = hashlib.file_digest(f, 'sha256').hexdigest()
 (assets / 'runtime.sha256').write_text(digest + '\n', encoding='ascii')

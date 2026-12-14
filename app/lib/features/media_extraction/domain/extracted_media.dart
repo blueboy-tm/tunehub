@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'media_cookie.dart';
+
 enum MediaFormatKind { audio, video, combined, unknown }
 
 /// Ephemeral playback information. Never persist or log this object: its URLs
@@ -11,7 +13,8 @@ class ExtractedMedia {
   final String? cookieFile;
   final List<String> warnings;
 
-  ExtractedMedia.fromJson(Map<String, dynamic> json, {
+  ExtractedMedia.fromJson(
+    Map<String, dynamic> json, {
     required this.extractedAt,
     this.cookieFile,
     List<String> warnings = const [],
@@ -28,13 +31,28 @@ class ExtractedMedia {
     for (final row in rows.whereType<Map>()) {
       final format = Map<String, dynamic>.from(row);
       final uri = Uri.tryParse(format['url']?.toString() ?? '');
-      if (uri == null || !['http', 'https'].contains(uri.scheme) ||
-          uri.host.isEmpty || uri.userInfo.isNotEmpty ||
+      if (uri == null ||
+          !['http', 'https'].contains(uri.scheme) ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
           format['protocol'] == 'mhtml' ||
           (format['vcodec'] == 'none' && format['acodec'] == 'none')) {
         continue;
       }
-      yield MediaFormat._(format, uri, json['http_headers']);
+      // yt-dlp can copy its selected format into the top-level result.
+      final selected = Uri.tryParse(json['url']?.toString() ?? '');
+      final sharesContext =
+          selected == null ||
+          !selected.hasAuthority ||
+          sameMediaOrigin(selected, uri);
+      yield MediaFormat._(
+        format,
+        uri,
+        sharesContext ? json['http_headers'] : null,
+        selected != null && selected.hasAuthority && sharesContext
+            ? json['cookies']
+            : null,
+      );
     }
   }
 }
@@ -42,15 +60,31 @@ class ExtractedMedia {
 class MediaFormat {
   final Map<String, dynamic> raw;
   final Uri url;
-  /// Only non-secret, known playback headers. Apply to this origin; do not
-  /// blindly forward on cross-origin redirects. Cookies use a scoped jar.
+
+  /// Validated extractor headers for the format's own origin.
   final Map<String, String> httpHeaders;
+  final List<MediaCookie> cookies;
   final DateTime? expiresAt;
 
-  MediaFormat._(Map<String, dynamic> json, this.url, Object? commonHeaders)
-      : raw = Map.unmodifiable(json),
-        httpHeaders = Map.unmodifiable(_headers(commonHeaders, json['http_headers'])),
-        expiresAt = mediaUrlExpiry(url);
+  MediaFormat._(
+    Map<String, dynamic> json,
+    this.url,
+    Object? commonHeaders,
+    Object? commonCookies,
+  ) : raw = Map.unmodifiable(json),
+      httpHeaders = Map.unmodifiable(
+        _headers(commonHeaders, json['http_headers']),
+      ),
+      cookies = List.unmodifiable(
+        {
+          for (final cookie in [
+            ...MediaCookie.fromYtDlp(commonCookies, url),
+            ...MediaCookie.fromYtDlp(json['cookies'], url),
+          ])
+            cookie.key: cookie,
+        }.values,
+      ),
+      expiresAt = mediaUrlExpiry(url);
 
   String get id => raw['format_id']?.toString() ?? '';
   String? get protocol => raw['protocol'] as String?;
@@ -78,15 +112,26 @@ class MediaFormat {
       expiresAt != null && !expiresAt!.isAfter(now.toUtc().add(margin));
 
   static Map<String, String> _headers(Object? common, Object? specific) {
-    const allowed = {'user-agent', 'accept', 'accept-language', 'referer', 'origin', 'sec-fetch-mode'};
+    const allowed = {
+      'user-agent',
+      'accept',
+      'accept-language',
+      'referer',
+      'origin',
+      'sec-fetch-mode',
+      'sec-fetch-site',
+      'sec-fetch-dest',
+      'sec-fetch-user',
+    };
     final result = <String, String>{};
     for (final input in [common, specific]) {
       if (input is! Map) continue;
       for (final entry in input.entries) {
         final key = entry.key.toString().toLowerCase();
         final value = entry.value;
-        if (allowed.contains(key) && value is String &&
-            !value.contains('\r') && !value.contains('\n')) {
+        if (allowed.contains(key) &&
+            value is String &&
+            !RegExp(r'[^\x20-\x7e\x80-\xff]').hasMatch(value)) {
           result[key] = value;
         }
       }

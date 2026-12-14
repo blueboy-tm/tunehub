@@ -40,6 +40,13 @@ final desktopRuntimeStoreProvider =
       };
     });
 
+// Warm only the desktop runtime. No extraction or provider request is made.
+final desktopRuntimeWarmupProvider = FutureProvider<void>((ref) async {
+  if (!Platform.isLinux && !Platform.isWindows && !Platform.isMacOS) return;
+  final load = ref.watch(desktopRuntimeStoreProvider);
+  await (await load()).prepare();
+}, retry: (_, _) => null);
+
 final engineUpdateServiceProvider = Provider<EngineUpdateService>((ref) {
   final mobile = Platform.isAndroid || Platform.isIOS;
   final target = mobile
@@ -636,13 +643,17 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
         _updateAndroid(snapshot);
         if (interrupt.isCompleted ||
             !snapshot.enabled ||
-            snapshot.requiresRestart ||
-            snapshot.state == 'trial_activation' ||
-            snapshot.state == 'rollback_required') {
+            snapshot.state == 'trial_activation') {
           return;
         }
         if (snapshot.operation != null) {
           throw PlatformException(code: 'update_busy');
+        }
+        if (snapshot.requiresRestart) {
+          // A previously committed change may outlive an interrupted reload.
+          // Resume activation, never download or publish it again.
+          await _invokeAndroid(android, AndroidEngineAction.reload);
+          return;
         }
         final checked = await _invokeAndroid(
           android,
@@ -658,7 +669,7 @@ class EngineUpdatesController extends AsyncNotifier<EngineUpdateState> {
           return;
         }
         await _invokeAndroid(android, AndroidEngineAction.install);
-        return; // Native activation remains a natural process-restart operation.
+        return; // Native install drains and reloads the private engine process.
       } on PlatformException catch (failure) {
         if (interrupt.isCompleted ||
             attempt >= delays.length ||

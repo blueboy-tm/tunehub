@@ -4,8 +4,7 @@ NS_ASSUME_NONNULL_BEGIN
 NSString *THPythonSmoke(void);
 NSString *THPythonHTTPSSmoke(void);
 NSString *THPythonSoundCloudSmoke(void);
-NSString *THQuickJSSmoke(void);
-NSString *THPythonQuickJSSmoke(void);
+NSString *THPythonJSCSmoke(void);
 NSString *THPythonEJSSmoke(void);
 // Read-only, offline inventory from the running bundled interpreter.
 NSString *THPythonEngineInventory(void);

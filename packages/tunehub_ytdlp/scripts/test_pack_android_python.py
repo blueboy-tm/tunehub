@@ -18,10 +18,9 @@ REQUIRED = (
     'site-packages/yt_dlp_ejs/__init__.py',
     'site-packages/yt_dlp_ejs-0.9.0.dist-info/METADATA',
     'site-packages/tunehub_soundcloud_smoke.py',
-    'site-packages/tunehub_quickjs_smoke.py',
+    'site-packages/tunehub_v8_smoke.py',
     'site-packages/tunehub_embedded_extract.py',
     'site-packages/tunehub_ejs_smoke.py',
-    'site-packages/tunehub_ytdlp_licenses/QUICKJS-LICENSE.txt',
     'LICENSE.txt',
 )
 EXCLUDED = ('test/certdata/fixture.pem', 'idlelib/a.py',

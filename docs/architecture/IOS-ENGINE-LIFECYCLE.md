@@ -1,5 +1,10 @@
 # Phase 2.7.3B — iOS production engine lifecycle
 
+> Historical lifecycle validation of the pre-migration build. Current iOS
+> development uses [system JavaScriptCore](IOS-JSC-RUNTIME.md). The old native
+> smoke and measured results do not establish the JSC candidate's safety.
+> Signed iOS application updates remain the only update mechanism.
+
 Production iOS ships yt-dlp and EJS updates inside a signed application update.
 The installed application bundle supplies the entire extraction engine, including
 the pinned CPython framework and linked QuickJS-NG. To recover from an engine

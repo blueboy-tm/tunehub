@@ -14,7 +14,7 @@ import javax.net.ssl.HttpsURLConnection
 
 internal object ModularEngineUpdates {
     val worker = Executors.newSingleThreadExecutor()
-    private const val RELEASE = "/blueboy-tm/tunehub/releases/download/engine-android-standalone/"
+    private const val RELEASE = "/blueboy-tm/tunehub/releases/download/engine-android-v8-standalone/"
     private val files = setOf(ModularEnginePackage.MANIFEST, ModularEnginePackage.SIGNATURE,
         ModularEnginePackage.ARCHIVE)
     private val releaseHosts = setOf("release-assets.githubusercontent.com", "objects.githubusercontent.com")

@@ -41,12 +41,13 @@ void main() {
       await bridge.perform(AndroidEngineAction.cancel);
       await bridge.perform(AndroidEngineAction.rollback);
       await bridge.perform(AndroidEngineAction.restore);
-      expect(calls, ['status', 'install', 'cancel', 'rollback', 'restore']);
+      await bridge.perform(AndroidEngineAction.reload);
+      expect(calls, ['status', 'install', 'cancel', 'rollback', 'restore', 'reload']);
     },
   );
 
   testWidgets(
-    'Persian settings show pending restart and allow verified rollback',
+    'Persian settings show pending activation and allow verified rollback',
     (tester) async {
       final actions = <AndroidEngineAction>[];
       await tester.pumpWidget(
@@ -72,7 +73,7 @@ void main() {
         ),
       );
       final restart = find.text(
-        'برای تکمیل تغییر موتور، برنامه را دوباره راه‌اندازی کنید',
+        'فعال‌سازی موتور در انتظار است',
       );
       expect(restart, findsOneWidget);
       expect(Directionality.of(tester.element(restart)), TextDirection.rtl);

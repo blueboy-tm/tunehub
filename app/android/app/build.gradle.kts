@@ -5,6 +5,7 @@ plugins {
 }
 
 dependencies {
+    implementation("com.caoccao.javet:javet-v8-android:6.0.2")
     testImplementation("junit:junit:4.13.2")
 }
 
@@ -40,7 +41,7 @@ android {
         buildConfigField("long", "ENGINE_MIN_SEQUENCE", "${engineMinSequence}L")
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = maxOf(flutter.minSdkVersion, 24)
+        minSdk = maxOf(flutter.minSdkVersion, 29)
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -55,6 +56,7 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            proguardFiles("proguard-rules.pro")
         }
     }
 }
@@ -89,6 +91,11 @@ val verifyTuneHubPython = tasks.register("verifyTuneHubPython") {
         }
         for (abi in tuneHubAbis) {
             val prefix = tuneHubPython.resolve(abi)
+            for (marker in listOf("bridge-protocol.txt", "bridge/bridge-protocol.txt")) {
+                check(prefix.resolve(marker).takeIf { it.isFile }?.readText()?.trim() == "embedded-v8-v1") {
+                    "Stale Android runtime for $abi; regenerate Python and rebuild the V8 bridge."
+                }
+            }
             for (relative in listOf(
                 "jniLibs/libpython3.14.so", "jniLibs/libcrypto_python.so",
                 "jniLibs/libssl_python.so", "jniLibs/libsqlite3_python.so",
@@ -110,6 +117,10 @@ abstract class TuneHubPythonSources : Sync() {
 }
 
 androidComponents.onVariants { variant ->
+    // Dependencies ship native libraries for ABIs that have no bundled Python.
+    for (abi in listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64") - tuneHubAbis.toSet()) {
+        variant.packaging.jniLibs.excludes.add("**/$abi/*.so")
+    }
     val suffix = variant.name.replaceFirstChar { it.uppercase() }
     val native = tasks.register<TuneHubPythonSources>("generate${suffix}TuneHubPythonJni") {
         dependsOn(verifyTuneHubPython)

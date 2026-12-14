@@ -33,7 +33,11 @@ Map<String, Object> _catalog(
   'yt_dlp_version': '2026.01.01',
   'deno_version': '2.0.0',
   'ejs_version': '0.8.0',
-  'mobile': {'python_version': '3.14.0', 'quickjs_version': '0.18.0'},
+  'mobile': {
+    'python_version': '3.14.0',
+    'ios_jsc_adapter_version': '1.0.0',
+    'android_javet_version': '6.0.2',
+  },
   'targets': {target: {}},
   'desktop_updates': approved,
 };
@@ -265,13 +269,15 @@ void main() {
           target: target,
           readLatest: () async => '2026.02.01',
           readIosEngine: target.startsWith('ios')
-              ? () async => (versions: pins.mobile, applicationBuild: '1.0 (2)')
+              ? () async => (versions: pins.mobile, applicationBuild: '1.0 (2)', jscAdapterVersion: pins.iosJscAdapterVersion)
               : null,
         );
         final inventory = await service.inventory();
         expect(inventory.architecture, 'arm64');
-        expect(inventory.active, pins.mobile);
-        expect(inventory.bundled, pins.mobile);
+        final expected = target.startsWith('ios-') ? pins.mobile : pins.android;
+        expect(inventory.active, expected);
+        expect(inventory.bundled, expected);
+        expect(inventory.javetVersion, target.startsWith('ios-') ? null : '6.0.2');
         expect(inventory.integrity, RuntimeIntegrity.appPackaged);
         expect(inventory.strategy, UpdateStrategy.signedApplication);
         expect(
@@ -306,7 +312,7 @@ void main() {
         'ytDlp': pins.mobile.ytDlp,
         'ejs': pins.mobile.ejs,
         'python': pins.mobile.python,
-        'quickJs': pins.mobile.quickJs,
+        'jscAdapter': pins.iosJscAdapterVersion,
         'applicationBuild': '1.0 (42)',
       };
       messenger.setMockMethodCallHandler(channel, (call) async {
@@ -324,7 +330,7 @@ void main() {
       expect(verified.applicationBuild, '1.0 (42)');
       expect(await service.approvedUpdate(verified), isNull);
 
-      for (final field in ['ytDlp', 'ejs', 'python', 'quickJs']) {
+      for (final field in ['ytDlp', 'ejs', 'python', 'jscAdapter']) {
         final valid = report[field];
         for (final invalid in ['9.9.9', null, 2]) {
           report[field] = invalid;
@@ -362,6 +368,7 @@ void main() {
       readIosEngine: () async => (
         versions: pins.mobile,
         applicationBuild: '1.0 (42)',
+        jscAdapterVersion: pins.iosJscAdapterVersion,
       ),
     );
     await tester.pumpWidget(

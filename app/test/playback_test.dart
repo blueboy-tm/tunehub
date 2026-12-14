@@ -1,0 +1,883 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:tunehub_app/features/playback/application/background_playback.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tunehub_app/app/dependencies.dart';
+import 'package:tunehub_app/app/tunehub_app.dart';
+import 'package:tunehub_app/core/storage/local_repository.dart';
+import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
+import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dart';
+import 'package:tunehub_app/features/media_extraction/application/media_extractor.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
+import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+
+MusicItem track(
+  String name,
+  Map<String, String> links, {
+  Map<String, dynamic> source = const {},
+}) =>
+    MusicItem(kind: MusicKind.track, name: name, links: links, source: source);
+const ym = 'https://music.youtube.com/watch?v=abcdefghijk';
+const yt = 'https://www.youtube.com/watch?v=abcdefghijk';
+const spotify = 'https://open.spotify.com/track/fixture';
+const sc = 'https://soundcloud.com/fixture/track';
+final now = DateTime.utc(2026, 12, 14);
+
+Map<String, dynamic> format(
+  String id, {
+  String protocol = 'https',
+  String? url,
+  String video = 'none',
+  String audio = 'opus',
+  int abr = 128,
+  Object? drm,
+}) => {
+  'format_id': id,
+  'url': url ?? 'https://media.example.test/$id',
+  'protocol': protocol,
+  'vcodec': video,
+  'acodec': audio,
+  'abr': abr,
+  'has_drm': ?drm,
+};
+ExtractedMedia media(List<Map<String, dynamic>> formats) =>
+    ExtractedMedia.fromJson({'formats': formats}, extractedAt: now);
+
+class FakePolicy extends ProviderPolicyController {
+  @override
+  ProviderSelection build() => ProviderSelection();
+  @override
+  void setEnabled(String provider, bool enabled) {
+    final active = {...state.enabled};
+    if (enabled) {
+      active.add(provider);
+    } else {
+      active.remove(provider);
+    }
+    state = state.update(active: active);
+  }
+}
+
+class FakeBackend implements PlaybackBackend {
+  FakeBackend({
+    this.openGate,
+    this.initial = const PlaybackSnapshot(
+      playing: true,
+      ready: true,
+      duration: Duration(minutes: 3),
+    ),
+  });
+
+  final Future<void>? openGate;
+  final PlaybackSnapshot initial;
+  final snapshots = StreamController<PlaybackSnapshot>.broadcast();
+  final failures = StreamController<PlaybackFailure>.broadcast();
+  bool disposed = false;
+  int opens = 0;
+  double volume = 100;
+  MediaFormat? openedFormat;
+  @override
+  PlaybackSnapshot snapshot = const PlaybackSnapshot();
+  @override
+  Stream<PlaybackSnapshot> get updates => snapshots.stream;
+  @override
+  Stream<PlaybackFailure> get errors => failures.stream;
+  @override
+  Future<void> open(MediaFormat format, {double volume = 100}) async {
+    opens++;
+    openedFormat = format;
+    this.volume = volume;
+    snapshot = initial;
+    await openGate;
+  }
+
+  @override
+  Future<void> play() async {
+    emit(
+      PlaybackSnapshot(
+        playing: true,
+        ready: true,
+        position: snapshot.position,
+        duration: snapshot.duration,
+      ),
+    );
+  }
+
+  @override
+  Future<void> pause() async {
+    emit(
+      PlaybackSnapshot(
+        ready: true,
+        position: snapshot.position,
+        duration: snapshot.duration,
+        completed: snapshot.completed,
+      ),
+    );
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    emit(
+      PlaybackSnapshot(
+        position: position,
+        duration: snapshot.duration,
+        playing: snapshot.playing,
+        ready: true,
+      ),
+    );
+  }
+
+  void emit(PlaybackSnapshot next) {
+    snapshot = next;
+    snapshots.add(snapshot);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async => this.volume = volume;
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+    await snapshots.close();
+    await failures.close();
+  }
+}
+
+void main() {
+  test('system artwork survives duration updates and ignores stale tracks', () async {
+    final first = Completer<Uri?>();
+    final second = Completer<Uri?>();
+    final handler = BackgroundPlayback(
+      activateSession: () async => true,
+      deactivateSession: () async {},
+      resolveArtwork: (request, current) =>
+          request.item.name == 'First' ? first.future : second.future,
+    );
+    final a = PlaybackRequest(track('First', {'SC': sc}), const PlaybackSource('SC', sc));
+    final b = PlaybackRequest(track('Second', {'YM': ym}), const PlaybackSource('YM', ym));
+    handler.publish(PlaybackView(phase: PlaybackPhase.opening, request: a));
+    handler.publish(PlaybackView(phase: PlaybackPhase.active, request: b,
+        snapshot: const PlaybackSnapshot(playing: true, ready: true,
+            duration: Duration(seconds: 20))));
+    first.complete(Uri.file('/tmp/old.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value?.title, 'Second');
+    expect(handler.mediaItem.value?.artUri, isNull);
+    final art = Uri.file('/tmp/current.jpg');
+    second.complete(art);
+    await pumpEventQueue();
+    expect(handler.mediaItem.value?.artUri, art);
+    handler.publish(PlaybackView(phase: PlaybackPhase.active, request: b,
+        snapshot: const PlaybackSnapshot(playing: true, ready: true,
+            duration: Duration(seconds: 25))));
+    expect(handler.mediaItem.value?.duration, const Duration(seconds: 25));
+    expect(handler.mediaItem.value?.artUri, art);
+    handler.publish(const PlaybackView());
+    expect(handler.mediaItem.value, isNull);
+  });
+
+  test('policy refresh invalidates pending artwork and rejects remote URIs', () async {
+    final pending = <Completer<Uri?>>[];
+    final handler = BackgroundPlayback(
+      activateSession: () async => true,
+      deactivateSession: () async {},
+      resolveArtwork: (_, _) {
+        final result = Completer<Uri?>();
+        pending.add(result);
+        return result.future;
+      },
+    );
+    final request = PlaybackRequest(track('Track', {'SC': sc}), const PlaybackSource('SC', sc));
+    handler.publish(PlaybackView(phase: PlaybackPhase.active, request: request));
+    handler.refreshArtwork();
+    expect(pending.length, 2);
+    pending[0].complete(Uri.file('/tmp/disabled.jpg'));
+    pending[1].complete(Uri.parse('https://example.test/remote.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value?.artUri, isNull);
+    handler.refreshArtwork();
+    handler.publish(const PlaybackView());
+    pending[2].complete(Uri.file('/tmp/late.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value, isNull);
+  });
+
+  test('system media controls share the current playback and release focus', () async {
+    var activated = 0;
+    var deactivated = 0;
+    final background = BackgroundPlayback(
+      activateSession: () async { activated++; return true; },
+      deactivateSession: () async { deactivated++; },
+    );
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      backgroundPlaybackProvider.overrideWithValue(background),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(track('Fixture', {'SC': sc}));
+    expect(activated, 1);
+    expect(background.mediaItem.value?.title, 'Fixture');
+    expect(background.mediaItem.value?.id, startsWith('tunehub-session-'));
+    expect(background.playbackState.value.playing, isTrue);
+    await background.pause();
+    await background.pause();
+    expect(backend.snapshot.playing, isFalse);
+    expect(deactivated, 1);
+    await background.seek(const Duration(seconds: 10));
+    expect(backend.snapshot.position, const Duration(seconds: 10));
+    await background.play();
+    await background.play();
+    expect(activated, 2);
+    expect(backend.opens, 1);
+    await background.stop();
+    expect(backend.disposed, isTrue);
+    expect(deactivated, 2);
+    expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+    expect(background.mediaItem.value, isNull);
+  });
+
+  test('system pause during extraction cancels the pending open', () async {
+    final gate = Completer<ExtractedMedia>();
+    final background = BackgroundPlayback(
+      activateSession: () async => true,
+      deactivateSession: () async {},
+    );
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      backgroundPlaybackProvider.overrideWithValue(background),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) => gate.future),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final pending = controller.playTrack(track('Fixture', {'SC': sc}));
+    await pumpEventQueue();
+    expect(background.playbackState.value.processingState, AudioProcessingState.loading);
+    final paused = background.pause();
+    gate.complete(media([format('251')]));
+    await Future.wait([pending, paused]);
+    expect(backend.opens, 0);
+    expect(backend.disposed, isTrue);
+    expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+    expect(background.mediaItem.value, isNull);
+  });
+
+  test('denied audio focus never opens an audible backend', () async {
+    final background = BackgroundPlayback(
+      activateSession: () async => false,
+      deactivateSession: () async {},
+    );
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      backgroundPlaybackProvider.overrideWithValue(background),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(track('Fixture', {'SC': sc}));
+    await pumpEventQueue();
+    expect(backend.opens, 0);
+    expect(backend.disposed, isTrue);
+    expect(container.read(playbackControllerProvider).phase, PlaybackPhase.failed);
+    expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+  });
+
+  test(
+    'an obsolete backend cannot publish completion after switching tracks',
+    () async {
+      final gate = Completer<void>();
+      final old = FakeBackend(openGate: gate.future);
+      final latest = FakeBackend();
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+          playbackResolverProvider.overrideWithValue(
+            (_) async => media([format('251')]),
+          ),
+          playbackBackendFactoryProvider.overrideWithValue(
+            () => old.opens == 0 ? old : latest,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      final first = controller.playTrack(track('First', {'YM': ym}));
+      await pumpEventQueue();
+      expect(old.opens, 1);
+      final second = controller.playTrack(track('Second', {'SC': sc}));
+      final volume = controller.setVolume(25);
+      old.emit(
+        const PlaybackSnapshot(
+          completed: true,
+          duration: Duration(seconds: 30),
+        ),
+      );
+      await pumpEventQueue();
+      expect(
+        container.read(playbackControllerProvider).phase,
+        PlaybackPhase.extracting,
+      );
+      gate.complete();
+      await Future.wait([first, second, volume]);
+      final view = container.read(playbackControllerProvider);
+      expect(view.request?.item.name, 'Second');
+      expect(view.phase, PlaybackPhase.active);
+      expect(old.disposed, isTrue);
+      expect(latest.volume, 25);
+      await controller.stop();
+    },
+  );
+
+  test('opening, buffering and completion track the current backend', () async {
+    final backends = <FakeBackend>[];
+    final sources = <String>[];
+    final container = ProviderContainer(
+      overrides: [
+        providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+        playbackResolverProvider.overrideWithValue((source) async {
+          sources.add(source.url);
+          return media([format('251')]);
+        }),
+        playbackBackendFactoryProvider.overrideWithValue(() {
+          final backend = FakeBackend(
+            initial: const PlaybackSnapshot(playing: true),
+          );
+          backends.add(backend);
+          return backend;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    PlaybackView view() => container.read(playbackControllerProvider);
+    await controller.playTrack(track('Original', {'YM': ym}));
+    expect(view().phase, PlaybackPhase.opening);
+    expect(view().canSeek, isFalse);
+    await controller.setVolume(42);
+
+    backends.single.emit(
+      const PlaybackSnapshot(
+        ready: true,
+        playing: true,
+        buffering: true,
+        position: Duration(seconds: 9),
+        duration: Duration(seconds: 60),
+        buffered: Duration(seconds: 70),
+      ),
+    );
+    await pumpEventQueue();
+    expect(view().phase, PlaybackPhase.active);
+    expect(view().snapshot.buffering, isTrue);
+    expect(view().snapshot.buffered, const Duration(seconds: 60));
+    expect(view().canSeek, isTrue);
+    await controller.toggle();
+    await controller.seek(const Duration(seconds: 12));
+    expect(view().snapshot.position, const Duration(seconds: 12));
+    expect(view().snapshot.playing, isFalse);
+    await controller.toggle();
+    expect(view().snapshot.playing, isTrue);
+
+    backends.single.emit(
+      const PlaybackSnapshot(
+        completed: true,
+        playing: true,
+        buffering: true,
+        position: Duration(seconds: 59),
+        duration: Duration(seconds: 60),
+      ),
+    );
+    await pumpEventQueue();
+    expect(view().phase, PlaybackPhase.completed);
+    expect(view().snapshot.position, const Duration(seconds: 60));
+    expect(view().snapshot.playing, isFalse);
+    expect(view().snapshot.buffering, isFalse);
+    expect(sources, [ym]);
+
+    await controller.toggle();
+    expect(sources, [ym, ym]);
+    expect(backends.first.disposed, isTrue);
+    expect(backends.last.volume, 42);
+    expect(view().phase, PlaybackPhase.opening);
+    await controller.playTrack(track('New', {'SC': sc}));
+    expect(backends.last.volume, 42);
+    expect(view().request?.item.name, 'New');
+    await controller.stop();
+    expect(view().phase, PlaybackPhase.idle);
+    expect(view().volume, 42);
+    expect(backends.every((backend) => backend.disposed), isTrue);
+  });
+
+  testWidgets('Mini Player opens Now Playing with the same session', (
+    tester,
+  ) async {
+    final backend = FakeBackend();
+    final repository = LocalRepository(MemoryIdentityCacheStore());
+    final discovery = Discovery(repository, MemoryIdentityCacheStore(), []);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          discoveryProvider.overrideWithValue(discovery),
+          playbackResolverProvider.overrideWithValue(
+            (_) async => media([format('251')]),
+          ),
+          playbackBackendFactoryProvider.overrideWithValue(() => backend),
+        ],
+        child: MusicApp(discovery: discovery),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MiniPlayer)),
+      listen: false,
+    );
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(
+      MusicItem(
+        kind: MusicKind.track,
+        name: 'Selected track',
+        artists: ['An artist'],
+        links: {'SC': sc},
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Open Now Playing'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Now Playing'), findsOneWidget);
+    expect(find.text('Selected track'), findsOneWidget);
+    expect(find.text('An artist'), findsOneWidget);
+    expect(find.text('SoundCloud'), findsOneWidget);
+    expect(find.byType(Artwork), findsOneWidget);
+    expect(find.byType(MiniPlayer), findsNothing);
+    expect(backend.opens, 1);
+
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isFalse);
+    final sliders = find.byType(Slider);
+    final seek = tester.widget<Slider>(sliders.first);
+    seek.onChanged!(12000);
+    seek.onChangeEnd!(12000);
+    tester.widget<Slider>(sliders.last).onChanged!(35);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.position, const Duration(seconds: 12));
+    expect(backend.volume, 35);
+    expect(find.text('35%'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Play'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    expect(find.byTooltip('Pause'), findsOneWidget);
+    expect(find.text('0:12'), findsOneWidget);
+    expect(backend.opens, 1);
+    await tester.tap(find.byTooltip('Stop'));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(playbackControllerProvider).phase,
+      PlaybackPhase.idle,
+    );
+    expect(find.byTooltip('Open Now Playing'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test(
+    'a direct YouTube Music 403 tries one audio HLS rendition from the same extraction',
+    () async {
+      final messages = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => messages.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+      final backends = <FakeBackend>[];
+      var extractions = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+          playbackResolverProvider.overrideWithValue((_) async {
+            extractions++;
+            return media([
+              format('251'),
+              format('233', protocol: 'm3u8_native'),
+              format('234', protocol: 'm3u8_native', drm: true, abr: 256),
+            ]);
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(() {
+            final backend = FakeBackend();
+            backends.add(backend);
+            return backend;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(track('A', {'YM': ym}));
+      expect(backends.single.openedFormat?.id, '251');
+      // Distinguish the original request clock from the fallback attempt.
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      backends.single.failures.add(PlaybackFailure.initialFormatForbidden);
+      await pumpEventQueue();
+      expect(backends.map((b) => b.openedFormat?.id), ['251', '233']);
+      expect(backends.first.disposed, isTrue);
+      expect(extractions, 1);
+      final timing = messages.singleWhere(
+        (line) => line.contains('stage=first_ready') &&
+            line.contains('fallback=true'),
+      );
+      final match = RegExp(r'elapsed_ms=(\d+) attempt_ms=(\d+)')
+          .firstMatch(timing)!;
+      expect(
+        int.parse(match[1]!) - int.parse(match[2]!),
+        greaterThanOrEqualTo(25),
+      );
+      expect(
+        container.read(playbackControllerProvider).phase,
+        PlaybackPhase.active,
+      );
+
+      backends.last.failures.add(PlaybackFailure.initialFormatForbidden);
+      await pumpEventQueue();
+      expect(backends, hasLength(2));
+      expect(
+        container.read(playbackControllerProvider).phase,
+        PlaybackPhase.failed,
+      );
+    },
+  );
+
+  test(
+    'reports extraction, format selection and initialization stages',
+    () async {
+      final messages = <String>[];
+      final original = debugPrint;
+      debugPrint = (message, {wrapWidth}) => messages.add(message ?? '');
+      addTearDown(() => debugPrint = original);
+      var calls = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+          playbackResolverProvider.overrideWithValue(
+            (_) async => switch (++calls) {
+              1 => throw const ExtractionException('network_error'),
+              2 => media([format('251', protocol: 'http_dash_segments')]),
+              _ => media([format('251')]),
+            },
+          ),
+          playbackBackendFactoryProvider.overrideWithValue(
+            () => throw StateError('initialization-secret'),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      final item = track('A', {'Y': yt});
+      for (final code in ['network_error', 'no_formats', 'playback_failed']) {
+        await controller.playTrack(item);
+        final view = container.read(playbackControllerProvider);
+        expect(view.phase, PlaybackPhase.failed);
+        expect(view.error, code);
+      }
+      final output = messages.join('\n');
+      expect(output, contains('extraction failure=network_error'));
+      expect(
+        output,
+        contains('playback.format_selection failure=unsupported_format'),
+      );
+      expect(
+        output,
+        contains('player.initialize failure=player_initialization_error'),
+      );
+      expect(output, isNot(contains('initialization-secret')));
+    },
+  );
+
+  test(
+    'Spotify-only, disabled, invalid hosts and tentative candidates do not auto-play',
+    () {
+      final policy = ProviderSelection(active: ['Spotify', 'YM']);
+      expect(
+        selectPlaybackSource(track('A', {'Spotify': spotify}), policy),
+        isNull,
+      );
+      expect(selectPlaybackSource(track('A', {'Y': yt}), policy), isNull);
+      expect(
+        selectPlaybackSource(
+          track('A', {'YM': 'https://bad.example.test/watch'}),
+          policy,
+        ),
+        isNull,
+      );
+      expect(
+        selectPlaybackSource(
+          track('A', {'YM': ym}, source: {'candidate': true}),
+          policy,
+        ),
+        isNull,
+      );
+      expect(
+        selectPlaybackSource(
+          track(
+            'A',
+            {'Spotify': spotify},
+            source: {
+              'alternatives': {
+                'YM': [ym],
+              },
+            },
+          ),
+          policy,
+        ),
+        isNull,
+      );
+    },
+  );
+  test('primary provider priority is preserved with Spotify skipped', () {
+    final item = track('A', {'Spotify': spotify, 'YM': ym, 'SC': sc});
+    final policy = ProviderSelection(order: ['Spotify', 'SC', 'YM']);
+    expect(selectPlaybackSource(item, policy)?.provider, 'SC');
+  });
+
+  test(
+    'plays the exact selected SoundCloud upload with unverified credits',
+    () async {
+      final item = track('Upload', {'SC': sc}, source: {'candidate': true});
+      final disabled = ProviderSelection(active: ['YM']);
+      expect(selectPlaybackSource(item, disabled), isNull);
+      expect(
+        selectPlaybackSource(
+          track('Upload', {'SC': sc, 'YM': ym}, source: {'candidate': true}),
+          ProviderSelection(),
+        ),
+        isNull,
+      );
+
+      final backend = FakeBackend();
+      final sources = <PlaybackSource>[];
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+          playbackResolverProvider.overrideWithValue((source) async {
+            sources.add(source);
+            return media([format('mp3')]);
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(() => backend),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(item);
+      expect(sources.single.provider, 'SC');
+      expect(sources.single.url, sc);
+      final view = container.read(playbackControllerProvider);
+      expect(view.phase, PlaybackPhase.active);
+      expect(view.request?.possible, isTrue);
+      expect(item.source['candidate'], isTrue);
+      await controller.stop();
+    },
+  );
+  test(
+    'audio-only preferred, direct MP3/HLS accepted, unusable formats rejected',
+    () {
+      final valid = format('hls', protocol: 'm3u8_native', abr: 160);
+      expect(
+        selectPlaybackFormat(
+          media([
+            format('video', video: 'avc1', audio: 'none'),
+            format('combined', video: 'avc1', abr: 256),
+            format('drm', drm: true, abr: 320),
+            format(
+              'expired',
+              url: 'https://media.example.test/a?expire=1',
+              abr: 320,
+            ),
+            format('insecure', url: 'http://media.example.test/a', abr: 320),
+            format('dash', protocol: 'http_dash_segments', abr: 320),
+            format('mp3', audio: 'mp3'),
+            valid,
+          ]),
+          now,
+        )?.id,
+        'hls',
+      );
+      expect(
+        selectPlaybackFormat(media([format('mp3', audio: 'mp3')]), now)?.id,
+        'mp3',
+      );
+      expect(
+        selectPlaybackFormat(media([format('drm', drm: 'maybe')]), now),
+        isNull,
+      );
+    },
+  );
+  test(
+    'latest tap wins; only one extraction in flight; Spotify makes zero calls',
+    () async {
+      final started = Completer<void>();
+      final first = Completer<ExtractedMedia>();
+      final calls = <String>[];
+      final backends = <FakeBackend>[];
+      final c = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+          playbackResolverProvider.overrideWithValue((source) {
+            calls.add(source.provider);
+            if (source.provider == 'YM') {
+              started.complete();
+              return first.future;
+            }
+            return Future.value(media([format('mp3')]));
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(() {
+            final backend = FakeBackend();
+            backends.add(backend);
+            return backend;
+          }),
+        ],
+      );
+      addTearDown(c.dispose);
+      final controller = c.read(playbackControllerProvider.notifier);
+      await controller.playTrack(track('Spotify only', {'Spotify': spotify}));
+      expect(calls, isEmpty);
+      expect(backends, isEmpty);
+      final a = controller.playTrack(track('A', {'YM': ym}));
+      await started.future;
+      expect(backends, hasLength(1));
+      expect(backends.first.opens, 0);
+      final b = controller.playTrack(track('B', {'Y': yt}));
+      final d = controller.playTrack(track('C', {'SC': sc}));
+      first.complete(media([format('a')]));
+      await Future.wait([a, b, d]);
+      expect(calls, ['YM', 'SC']);
+      expect(backends, hasLength(2));
+      expect(backends.first.disposed, isTrue);
+      expect(backends.first.opens, 0);
+      expect(backends.last.opens, 1);
+      expect(c.read(playbackControllerProvider).request?.item.name, 'C');
+      expect(c.read(playbackControllerProvider).phase, PlaybackPhase.active);
+      await controller.toggle();
+      expect(backends.last.snapshot.playing, isFalse);
+      await controller.seek(const Duration(seconds: 10));
+      expect(backends.last.snapshot.position, const Duration(seconds: 10));
+      c.read(providerPolicyControllerProvider.notifier).setEnabled('SC', false);
+      // stop is serialized behind any controls.
+      await controller.stop();
+      expect(backends.last.disposed, isTrue);
+      expect(c.read(playbackControllerProvider).phase, PlaybackPhase.idle);
+    },
+  );
+  test('failed or empty extraction disposes the unopened player', () async {
+    final backends = <FakeBackend>[];
+    var calls = 0;
+    final c = ProviderContainer(
+      overrides: [
+        providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+        playbackResolverProvider.overrideWithValue((_) async {
+          if (++calls == 1) throw const ExtractionException('network_error');
+          return media([format('251', protocol: 'http_dash_segments')]);
+        }),
+        playbackBackendFactoryProvider.overrideWithValue(() {
+          final backend = FakeBackend();
+          backends.add(backend);
+          return backend;
+        }),
+      ],
+    );
+    addTearDown(c.dispose);
+    final controller = c.read(playbackControllerProvider.notifier);
+    for (final code in ['network_error', 'no_formats']) {
+      await controller.playTrack(track('A', {'YM': ym}));
+      expect(c.read(playbackControllerProvider).error, code);
+      expect(backends.last.opens, 0);
+      expect(backends.last.disposed, isTrue);
+    }
+    expect(backends, hasLength(2));
+  });
+
+  test('disabling a provider during extraction disposes the staged player', () async {
+    final started = Completer<void>();
+    final resolved = Completer<ExtractedMedia>();
+    final backend = FakeBackend();
+    var calls = 0;
+    final c = ProviderContainer(
+      overrides: [
+        providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+        playbackResolverProvider.overrideWithValue((_) {
+          calls++;
+          started.complete();
+          return resolved.future;
+        }),
+        playbackBackendFactoryProvider.overrideWithValue(() => backend),
+      ],
+    );
+    addTearDown(c.dispose);
+    final controller = c.read(playbackControllerProvider.notifier);
+    final playing = controller.playTrack(track('A', {'YM': ym}));
+    await started.future;
+    expect(backend.opens, 0);
+    c.read(providerPolicyControllerProvider.notifier).setEnabled('YM', false);
+    resolved.complete(media([format('251')]));
+    await playing;
+    await controller.stop();
+    expect(backend.opens, 0);
+    expect(backend.disposed, isTrue);
+    await controller.playTrack(track('B', {'YM': ym}));
+    expect(calls, 1);
+    expect(c.read(playbackControllerProvider).phase, PlaybackPhase.idle);
+  });
+
+  test(
+    'explicit possible source retains native identity and never changes original track',
+    () async {
+      final original = track('Original', {'Spotify': spotify});
+      final calls = <PlaybackSource>[];
+      final c = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+          playbackResolverProvider.overrideWithValue((source) async {
+            calls.add(source);
+            return media([format('a')]);
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+        ],
+      );
+      addTearDown(c.dispose);
+      final controller = c.read(playbackControllerProvider.notifier);
+      await controller.playPossible(
+        provider: 'Y',
+        id: 'abcdefghijk',
+        url: yt,
+        title: 'Candidate version',
+        artists: ['Candidate artist'],
+        artwork: const [
+          {'url': 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg'},
+        ],
+      );
+      final request = c.read(playbackControllerProvider).request!;
+      expect(request.possible, isTrue);
+      expect(request.source.nativeId, 'abcdefghijk');
+      expect(request.item.name, 'Candidate version');
+      expect(request.item.source['artwork'], {
+        'Y': [
+          {'url': 'https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg'},
+        ],
+      });
+      expect(original.links, {'Spotify': spotify});
+      expect(calls.single.provider, 'Y');
+      await controller.stop();
+    },
+  );
+}

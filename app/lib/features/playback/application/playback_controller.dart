@@ -1,0 +1,808 @@
+import 'dart:async';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
+import '../../../core/diagnostics/debug_diagnostics.dart';
+import '../../media_extraction/application/media_extraction_provider.dart';
+import '../../media_extraction/application/media_extractor.dart';
+import '../../media_extraction/domain/extracted_media.dart';
+import '../data/media_kit_playback.dart';
+import '../domain/playback_backend.dart';
+import 'background_playback.dart';
+import 'playback_diagnostics.dart';
+import 'playback_selection.dart';
+
+typedef ResolvePlayback =
+    Future<ExtractedMedia> Function(PlaybackSource source);
+final playbackResolverProvider = Provider<ResolvePlayback>((ref) {
+  final extractor = ref.watch(mediaExtractorProvider);
+  return (source) =>
+      extractor.extractUrl(source.url, provider: source.provider);
+});
+final playbackBackendFactoryProvider = Provider<PlaybackBackend Function()>(
+  (ref) => MediaKitPlayback.new,
+);
+final playbackControllerProvider =
+    NotifierProvider<PlaybackController, PlaybackView>(PlaybackController.new);
+
+final playbackVideoControllerProvider = Provider<VideoController?>((ref) {
+  final quality = ref.watch(
+    playbackControllerProvider.select((view) => view.quality),
+  );
+  if (quality?.mode != PlaybackMode.video) return null;
+  final backend = ref.read(playbackControllerProvider.notifier)._backend;
+  return backend is MediaKitPlayback ? backend.videoController : null;
+});
+
+/// One audible backend and at most one extraction in flight. A quality
+/// switch stages a muted backend until it can take over.
+class PlaybackController extends Notifier<PlaybackView> {
+  Future<void> _tail = Future.value();
+  int _generation = 0;
+  bool _disposed = false;
+  PlaybackBackend? _backend;
+  BackgroundPlayback? _background;
+  List<PlaybackVariant> _variants = const [];
+  ExtractedMedia? _recentMedia;
+  (String, String)? _recentSource;
+  Timer? _expiry;
+
+  void _forgetResolution() {
+    _expiry?.cancel();
+    _recentMedia = null;
+    _recentSource = null;
+  }
+
+  Completer<void>? _qualityCancel;
+  StreamSubscription<PlaybackSnapshot>? _updates;
+  StreamSubscription<PlaybackFailure>? _errors;
+
+  @override
+  PlaybackView build() {
+    final background = _background = ref.read(backgroundPlaybackProvider);
+    if (background != null) {
+      background.bind(play: play, pause: pause, stop: stop, seek: seek);
+      listenSelf((_, next) => background.publish(next));
+    }
+    ref.listen(providerPolicyControllerProvider, (_, next) {
+      _forgetResolution();
+      final request = state.request;
+      if (request != null && !next.enabled.contains(request.source.provider)) {
+        unawaited(stop());
+      } else {
+        background?.refreshArtwork();
+      }
+    });
+    ref.onDispose(() {
+      _forgetResolution();
+      _disposed = true;
+      background?.unbind();
+      _generation++;
+      _cancelQualitySwitch();
+      unawaited(_enqueue(_release));
+    });
+    return const PlaybackView();
+  }
+
+  bool _current(int generation) => !_disposed && _generation == generation;
+
+  Future<void> _enqueue(Future<void> Function() action) {
+    final next = _tail.then((_) => action());
+    _tail = next.catchError((Object error, StackTrace stack) {
+      debugDiagnosticError(
+        'playback.queue',
+        error,
+        stack,
+        category: 'queue_error',
+      );
+    });
+    return _tail;
+  }
+
+  Future<void> _release() async {
+    await _updates?.cancel();
+    await _errors?.cancel();
+    _updates = null;
+    _errors = null;
+    final backend = _backend;
+    _backend = null;
+    try {
+      await backend?.dispose();
+    } finally {
+      await _background?.deactivate();
+    }
+  }
+
+  Future<void> playTrack(MusicItem item) async {
+    final source = selectPlaybackSource(
+      item,
+      ref.read(providerPolicyControllerProvider),
+    );
+    if (source == null) {
+      debugDiagnostic('playback.source_selection', () => 'no_eligible_source');
+      return;
+    }
+    await _start(
+      PlaybackRequest(item, source, possible: item.source['candidate'] == true),
+    );
+  }
+
+  /// A possible source is explicitly selected, retaining its own native ID,
+  /// title, and artist. This never updates canonical identity or primary links.
+  Future<void> playPossible({
+    required String provider,
+    required String id,
+    required String url,
+    required String title,
+    required List<String> artists,
+    List<Json> artwork = const [],
+  }) async {
+    final policy = ref.read(providerPolicyControllerProvider);
+    if (id.isEmpty || !canPlaySource(provider, url, policy.enabled)) return;
+    final source = PlaybackSource(provider, url, nativeId: id);
+    await _start(
+      PlaybackRequest(
+        MusicItem(
+          kind: MusicKind.track,
+          name: title,
+          artists: artists,
+          links: {provider: url},
+          source: {
+            if (artwork.isNotEmpty) 'artwork': {provider: artwork},
+          },
+        ),
+        source,
+        possible: true,
+      ),
+    );
+  }
+
+  bool _enabled(PlaybackRequest request) => canPlaySource(
+    request.source.provider,
+    request.source.url,
+    ref.read(providerPolicyControllerProvider).enabled,
+  );
+
+  Future<void> _start(
+    PlaybackRequest request, {
+    PlaybackVariant? alternate,
+    Stopwatch? requestClock,
+  }) {
+    _cancelQualitySwitch();
+    final generation = ++_generation;
+    final attempt = Stopwatch()..start();
+    final startup = requestClock ?? attempt;
+    var readyLogged = false;
+    void logReady(PlaybackSnapshot snapshot) {
+      if (readyLogged || !snapshot.ready || !snapshot.playing) return;
+      readyLogged = true;
+      debugDiagnostic(
+        'playback.timing',
+        () => 'stage=first_ready elapsed_ms=${startup.elapsedMilliseconds} '
+            'attempt_ms=${attempt.elapsedMilliseconds} '
+            'provider=${playbackProviderLabel(request.source.provider)} '
+            'fallback=${alternate != null}',
+      );
+    }
+
+    if (alternate == null) _variants = const [];
+    state = PlaybackView(
+      phase: alternate == null
+          ? PlaybackPhase.extracting
+          : PlaybackPhase.opening,
+      request: request,
+      volume: state.volume,
+    );
+    return _enqueue(() async {
+      if (!_current(generation)) return;
+      var stage = 'playback.release_previous';
+      PlaybackBackend? staged;
+      ({Object error, StackTrace stack})? initializationFailure;
+      try {
+        await _release();
+        if (!_current(generation)) return;
+        stage = 'playback.source_policy';
+        if (!_enabled(request)) {
+          throw const ExtractionException('provider_disabled');
+        }
+        final PlaybackVariant? variant;
+        PlaybackVariant? fallback;
+        final DateTime now;
+        if (alternate == null) {
+          // Begin native initialization while the resolver is working. Until
+          // selection succeeds, the staged player has no URL or relay session.
+          // Preserve extraction/format errors if initialization also fails.
+          stage = 'player.initialize';
+          try {
+            staged = ref.read(playbackBackendFactoryProvider)();
+          } catch (error, stack) {
+            initializationFailure = (error: error, stack: stack);
+          }
+          stage = 'extraction';
+          final source = (request.source.provider, request.source.url);
+          final recent = _recentMedia;
+          final time = DateTime.now().toUtc();
+          final reuse =
+              recent != null &&
+              source == _recentSource &&
+              time.difference(recent.extractedAt) <
+                  const Duration(minutes: 1) &&
+              !recent.formats.any((format) => format.needsRefresh(time));
+          debugDiagnostic(
+            stage,
+            () =>
+                '${reuse ? "reused" : "started"} provider=${playbackProviderLabel(request.source.provider)}',
+          );
+          final media = reuse
+              ? recent
+              : await ref.read(playbackResolverProvider)(request.source);
+          if (!_current(generation)) return;
+          stage = 'playback.source_policy';
+          if (!_enabled(request)) {
+            throw const ExtractionException('provider_disabled');
+          }
+          stage = 'playback.format_selection';
+          now = DateTime.now().toUtc();
+          _variants = _eligibleVariants(media, request, now);
+          variant = _variants.firstOrNull;
+          if (!reuse && variant != null && media.cookieFile == null) {
+            _forgetResolution();
+            _recentSource = source;
+            _recentMedia = media;
+            _expiry = Timer(const Duration(minutes: 1), _forgetResolution);
+          }
+          if (variant != null && !variant.format.isHls && _isYouTube(request)) {
+            fallback = _variants
+                .where(
+                  (choice) =>
+                      choice.quality.mode == PlaybackMode.audio &&
+                      choice.format.isHls,
+                )
+                .firstOrNull;
+          }
+          if (kDebugMode && !reuse) {
+            debugDiagnostic(
+              'extraction',
+              () =>
+                  'completed formats=${media.formats.length} warnings=${media.warnings.length} '
+                  'cookie_file=${media.cookieFile != null} '
+                  'drm=${media.raw['has_drm'] != null && media.raw['has_drm'] != false}',
+            );
+            for (final candidate in media.formats) {
+              logPlaybackFormat('extraction.format', candidate, now);
+            }
+          }
+        } else {
+          stage = 'playback.format_selection';
+          now = DateTime.now().toUtc();
+          variant = alternate.needsRefresh(now) ? null : alternate;
+        }
+        if (variant == null) throw const ExtractionException('no_formats');
+        debugDiagnostic(
+          'playback.timing',
+          () => 'stage=${alternate == null ? "resolve_ready" : "fallback_ready"} '
+              'elapsed_ms=${startup.elapsedMilliseconds} '
+              'attempt_ms=${attempt.elapsedMilliseconds} '
+              'provider=${playbackProviderLabel(request.source.provider)}',
+        );
+        final format = variant.format;
+        if (kDebugMode) {
+          logPlaybackFormat(
+            'playback.selected provider=${playbackProviderLabel(request.source.provider)}',
+            format,
+            now,
+          );
+        }
+        state = state.copyWith(
+          phase: PlaybackPhase.opening,
+          qualities: _qualityChoices(_variants),
+          quality: variant.quality,
+        );
+        stage = 'player.initialize';
+        if (initializationFailure case final failure?) {
+          Error.throwWithStackTrace(failure.error, failure.stack);
+        }
+        final backend = staged ?? ref.read(playbackBackendFactoryProvider)();
+        staged = null;
+        _backend = backend;
+        _observeBackend(
+          backend,
+          generation,
+          request,
+          fallback: fallback,
+          requestClock: startup,
+          onSnapshot: logReady,
+        );
+        stage = 'playback.audio_session';
+        if (await _background?.activate() == false) {
+          throw StateError('Audio focus unavailable');
+        }
+        if (!_current(generation)) return;
+        stage = 'playback.backend_open';
+        await backend.open(format, volume: state.volume);
+        if (!_current(generation)) {
+          stage = 'playback.release_obsolete';
+          await _release();
+          return;
+        }
+        stage = 'playback.source_policy';
+        if (!_enabled(request)) {
+          throw const ExtractionException('provider_disabled');
+        }
+        stage = 'playback.activate';
+        final snapshot = backend.snapshot;
+        logReady(snapshot);
+        _publishSnapshot(snapshot);
+      } on ExtractionException catch (error, stack) {
+        debugDiagnosticError(
+          stage,
+          error,
+          stack,
+          category: switch (error.code) {
+            'no_formats' || 'unsupported_source' => 'unsupported_format',
+            'network_timeout' || 'timeout' => 'network_timeout',
+            'network_error' || 'tls_error' => 'network_error',
+            'http_error' ||
+            'service_unavailable' ||
+            'access_denied' ||
+            'rate_limited' => 'upstream_http_error',
+            'provider_disabled' || 'policy_changed' => 'source_policy',
+            _ => 'extraction_error',
+          },
+          code:
+              error.code == 'engine_failed' ||
+                  error.message != const ExtractionException('').message
+              ? error.code
+              : null,
+        );
+        _fail(generation, request, error.code);
+      } catch (error, stack) {
+        debugDiagnosticError(
+          stage,
+          error,
+          stack,
+          category: switch ((stage, error)) {
+            ('player.initialize', _) => 'player_initialization_error',
+            ('extraction', TimeoutException()) => 'network_timeout',
+            (
+              'extraction',
+              SocketException() || TlsException() || HttpException(),
+            ) =>
+              'network_error',
+            ('extraction', _) => 'extraction_error',
+            ('playback.format_selection', _) => 'format_selection_error',
+            _ => 'playback_error',
+          },
+        );
+        _fail(generation, request, 'playback_failed');
+      } finally {
+        // A failed, disabled or superseded extraction never promotes its
+        // staged backend. Dispose it before the serialized queue advances.
+        try {
+          await staged?.dispose();
+        } catch (error, stack) {
+          debugDiagnosticError(
+            'player.dispose_staged',
+            error,
+            stack,
+            category: 'player_error',
+          );
+        }
+      }
+    });
+  }
+
+  bool _isYouTube(PlaybackRequest request) =>
+      const {'YM', 'Y'}.contains(request.source.provider);
+
+  List<PlaybackVariant> _eligibleVariants(
+    ExtractedMedia media,
+    PlaybackRequest request,
+    DateTime now,
+  ) => playbackVariants(media, now, video: _isYouTube(request));
+
+  List<PlaybackQuality> _qualityChoices(List<PlaybackVariant> variants) =>
+      List.unmodifiable(variants.map((variant) => variant.quality));
+
+  void _observeBackend(
+    PlaybackBackend backend,
+    int generation,
+    PlaybackRequest request, {
+    PlaybackVariant? fallback,
+    Stopwatch? requestClock,
+    void Function(PlaybackSnapshot)? onSnapshot,
+  }) {
+    bool active() => _current(generation) && identical(_backend, backend);
+    _updates = backend.updates.listen((snapshot) {
+      if (active()) {
+        onSnapshot?.call(snapshot);
+        _publishSnapshot(snapshot);
+      }
+    });
+    _errors = backend.errors.listen((failure) {
+      if (!active()) return;
+      if (failure == PlaybackFailure.initialFormatForbidden &&
+          fallback != null &&
+          _enabled(request) &&
+          !fallback.needsRefresh(DateTime.now().toUtc())) {
+        debugDiagnostic(
+          'playback.format_fallback',
+          () => 'status=403 from=direct to=hls',
+        );
+        unawaited(
+          _start(request, alternate: fallback, requestClock: requestClock),
+        );
+        return;
+      }
+      _fail(generation, request, 'playback_failed');
+    });
+  }
+
+  void _cancelQualitySwitch() {
+    final cancel = _qualityCancel;
+    if (cancel == null || cancel.isCompleted) return;
+    cancel.complete();
+    // A refresh can still be waiting on the extractor. Stop audible playback
+    // immediately when the user leaves this session.
+    final backend = _backend;
+    if (backend != null) {
+      unawaited(
+        backend.pause().catchError((Object error, StackTrace stack) {
+          debugDiagnosticError(
+            'playback.quality_cancel',
+            error,
+            stack,
+            category: 'player_control_error',
+          );
+        }),
+      );
+    }
+  }
+
+  Future<void> switchQuality(PlaybackQuality quality) {
+    final view = state;
+    final playing = _backend;
+    final variant = _variants
+        .where((item) => identical(item.quality, quality))
+        .firstOrNull;
+    if (view.phase != PlaybackPhase.active ||
+        view.switchingQuality ||
+        view.quality == quality ||
+        variant == null ||
+        playing == null) {
+      return Future.value();
+    }
+    final request = view.request!;
+    final generation = _generation;
+    final cancel = _qualityCancel = Completer<void>();
+    state = view.copyWith(switchingQuality: true, qualitySwitchFailed: false);
+    return _enqueue(() async {
+      bool current() => _current(generation) && !cancel.isCompleted;
+      PlaybackBackend? candidate;
+      StreamSubscription<PlaybackFailure>? failure;
+      var pausedPrevious = false;
+      try {
+        if (!current() || !_enabled(request)) return;
+        var selected = variant;
+        var variants = _variants;
+        final now = DateTime.now().toUtc();
+        if (selected.needsRefresh(now)) {
+          final media = await ref.read(playbackResolverProvider)(
+            request.source,
+          );
+          if (!current() || !_enabled(request)) return;
+          variants = _eligibleVariants(media, request, DateTime.now().toUtc());
+          final refreshed = variants.where(selected.matches).firstOrNull;
+          if (refreshed == null) return;
+          selected = refreshed;
+        }
+        candidate = ref.read(playbackBackendFactoryProvider)();
+        final prospective = candidate;
+        final rejected = Completer<void>();
+        failure = prospective.errors.listen((_) {
+          if (!rejected.isCompleted) rejected.complete();
+        });
+        final interrupted = Future.any([cancel.future, rejected.future]);
+        if (selected.quality.mode == PlaybackMode.video) {
+          if (prospective is! VideoPlaybackBackend) return;
+          await prospective.openVideo(
+            selected.format,
+            audio: selected.audio,
+            volume: 0,
+          );
+        } else {
+          await prospective.open(selected.format, volume: 0);
+        }
+        if (!current() ||
+            rejected.isCompleted ||
+            !await _awaitSnapshot(prospective, (s) => s.ready, interrupted)) {
+          return;
+        }
+
+        // Keep the working stream audible while the replacement loads muted.
+        await prospective.pause();
+        if (!current() || rejected.isCompleted) return;
+        final wasPlaying = playing.snapshot.playing;
+        if (wasPlaying) {
+          pausedPrevious = true;
+          await playing.pause();
+        }
+        if (!current() || rejected.isCompleted) return;
+        final position = playing.snapshot.position;
+        final duration = prospective.snapshot.duration;
+        final target = duration > Duration.zero && duration < position
+            ? duration
+            : position;
+        if (target > Duration.zero) {
+          await prospective.seek(target);
+          if (!await _awaitSnapshot(
+            prospective,
+            (s) => (s.position - target).inMilliseconds.abs() <= 250,
+            interrupted,
+          )) {
+            return;
+          }
+        }
+        if (!current() || rejected.isCompleted || !_enabled(request)) return;
+        await prospective.setVolume(state.volume);
+        if (wasPlaying) await prospective.play();
+        if (!current() || rejected.isCompleted) return;
+
+        final previousUpdates = _updates;
+        final previousErrors = _errors;
+        _backend = prospective;
+        candidate = null;
+        _variants = variants;
+        _observeBackend(prospective, generation, request);
+        state = state.copyWith(
+          qualities: _qualityChoices(variants),
+          quality: selected.quality,
+          switchingQuality: false,
+        );
+        _publishSnapshot(prospective.snapshot);
+        debugDiagnostic(
+          'playback.quality_switch',
+          () =>
+              'selected mode=${selected.quality.mode.name} codec=${selected.quality.codec ?? 'unknown'}',
+        );
+        try {
+          await previousUpdates?.cancel();
+          await previousErrors?.cancel();
+        } finally {
+          await playing.dispose();
+        }
+      } catch (error, stack) {
+        debugDiagnosticError(
+          'playback.quality_switch',
+          error,
+          stack,
+          category: 'player_error',
+        );
+      } finally {
+        try {
+          await failure?.cancel();
+          await candidate?.dispose();
+        } finally {
+          try {
+            if (current() && state.switchingQuality) {
+              if (pausedPrevious) await playing.play();
+              if (current()) {
+                debugDiagnostic(
+                  'playback.quality_switch',
+                  () => 'replacement_unavailable previous_session_retained',
+                );
+                state = state.copyWith(
+                  switchingQuality: false,
+                  qualitySwitchFailed: true,
+                );
+              }
+            }
+          } catch (error, stack) {
+            debugDiagnosticError(
+              'playback.quality_restore',
+              error,
+              stack,
+              category: 'player_error',
+            );
+            _fail(generation, request, 'playback_failed');
+          } finally {
+            if (identical(_qualityCancel, cancel)) _qualityCancel = null;
+          }
+        }
+      }
+    });
+  }
+
+  Future<bool> _awaitSnapshot(
+    PlaybackBackend backend,
+    bool Function(PlaybackSnapshot) matches,
+    Future<void> interrupted,
+  ) async {
+    if (matches(backend.snapshot)) return true;
+    final ready = Completer<bool>();
+    final listener = backend.updates.listen((snapshot) {
+      if (!ready.isCompleted && matches(snapshot)) ready.complete(true);
+    });
+    try {
+      return await Future.any([
+        ready.future,
+        interrupted.then((_) => false),
+      ]).timeout(const Duration(seconds: 15), onTimeout: () => false);
+    } finally {
+      await listener.cancel();
+    }
+  }
+
+  void _publishSnapshot(PlaybackSnapshot snapshot) {
+    final phase = switch (snapshot) {
+      PlaybackSnapshot(completed: true) => PlaybackPhase.completed,
+      PlaybackSnapshot(ready: false)
+          when state.phase == PlaybackPhase.opening =>
+        PlaybackPhase.opening,
+      _ => PlaybackPhase.active,
+    };
+    final completed = phase == PlaybackPhase.completed &&
+        state.phase != PlaybackPhase.completed;
+    state = state.copyWith(phase: phase, snapshot: snapshot);
+    if (completed) {
+      final generation = _generation;
+      unawaited(_enqueue(() async {
+        if (_current(generation) && state.phase == PlaybackPhase.completed) {
+          await _background?.deactivate();
+        }
+      }));
+    }
+  }
+
+  void _fail(int generation, PlaybackRequest request, String code) {
+    if (!_current(generation)) return;
+    _cancelQualitySwitch();
+    _variants = const [];
+    _forgetResolution();
+    final failed = ++_generation;
+    state = PlaybackView(
+      phase: PlaybackPhase.failed,
+      request: request,
+      volume: state.volume,
+      error: code,
+    );
+    unawaited(
+      _enqueue(() async {
+        if (_current(failed)) await _release();
+      }),
+    );
+  }
+
+  Future<void> retry() async {
+    final request = state.request;
+    if (request != null &&
+        state.phase == PlaybackPhase.failed &&
+        _enabled(request)) {
+      await _start(request); // Re-extract; never reuse a stale CDN URL.
+    }
+  }
+
+  Future<void> stop() {
+    _cancelQualitySwitch();
+    _variants = const [];
+    final generation = ++_generation;
+    state = PlaybackView(volume: state.volume);
+    return _enqueue(() async {
+      if (_current(generation)) await _release();
+    });
+  }
+
+  Future<void> toggle() {
+    final view = state;
+    if (view.switchingQuality) return Future.value();
+    if (view.phase == PlaybackPhase.completed) {
+      return _start(view.request!);
+    }
+    if (view.phase != PlaybackPhase.active) return Future.value();
+    return _control((backend) async {
+      if (backend.snapshot.completed) return;
+      if (backend.snapshot.playing) {
+        await _pauseBackend(backend);
+      } else {
+        await _playBackend(backend);
+      }
+    });
+  }
+
+  // System media commands are explicit/idempotent, never toggle blindly.
+  Future<void> play() => _control((backend) async {
+    if (state.phase == PlaybackPhase.active &&
+        !state.switchingQuality &&
+        !backend.snapshot.playing &&
+        !backend.snapshot.completed) {
+      await _playBackend(backend);
+    }
+  });
+
+  Future<void> pause() {
+    if (state.loading || state.switchingQuality) {
+      // Do not allow an interrupted staged open to become audible later.
+      return stop();
+    }
+    return _control((backend) async {
+      if (backend.snapshot.playing) await _pauseBackend(backend);
+    });
+  }
+
+  Future<void> _playBackend(PlaybackBackend backend) async {
+    final generation = _generation;
+    if (await _background?.activate() == false) return;
+    if (!_current(generation) || !identical(_backend, backend)) return;
+    await backend.play();
+  }
+
+  Future<void> _pauseBackend(PlaybackBackend backend) async {
+    await backend.pause();
+    await _background?.deactivate();
+  }
+
+  Future<void> seek(Duration position) => _control((backend) async {
+    if (state.switchingQuality) return;
+    final duration = backend.snapshot.duration;
+    if (duration > Duration.zero &&
+        position >= Duration.zero &&
+        position <= duration) {
+      if (backend.snapshot.completed) await backend.pause();
+      await backend.seek(position);
+    }
+  });
+
+  Future<void> setVolume(double volume) {
+    if (!volume.isFinite) return Future.value();
+    final target = volume.clamp(0.0, 100.0);
+    if (target == state.volume) return Future.value();
+    state = state.copyWith(volume: target);
+    final generation = _generation;
+    return _enqueue(() async {
+      if (!_current(generation) || state.volume != target) return;
+      try {
+        await _backend?.setVolume(target);
+      } catch (error, stack) {
+        debugDiagnosticError(
+          'playback.volume',
+          error,
+          stack,
+          category: 'player_control_error',
+        );
+      }
+    });
+  }
+
+  Future<void> _control(Future<void> Function(PlaybackBackend) action) {
+    final generation = _generation;
+    return _enqueue(() async {
+      if (!_current(generation)) return;
+      final backend = _backend;
+      final request = state.request;
+      if ((state.phase != PlaybackPhase.active &&
+              state.phase != PlaybackPhase.completed) ||
+          backend == null ||
+          request == null) {
+        return;
+      }
+      try {
+        if (!_enabled(request)) {
+          throw const ExtractionException('provider_disabled');
+        }
+        await action(backend);
+        if (_current(generation)) _publishSnapshot(backend.snapshot);
+      } catch (error, stack) {
+        debugDiagnosticError(
+          'playback.control',
+          error,
+          stack,
+          category: 'player_control_error',
+        );
+        _fail(generation, request, 'playback_failed');
+      }
+    });
+  }
+}

@@ -208,7 +208,7 @@ Future<bool> confirmEngineRecovery(
         ? tr(context, 'Restore bundled engine?', 'موتور همراه برنامه بازگردانده شود؟')
         : tr(context, 'Roll back engine?', 'نسخهٔ قبلی موتور بازگردانده شود؟')),
     content: Text(restart
-        ? tr(context, 'The engine change takes effect after a full app restart. Your music library and settings are kept.', 'تغییر موتور پس از راه‌اندازی مجدد کامل برنامه اعمال می‌شود. کتابخانه و تنظیمات شما حفظ می‌شوند.')
+        ? tr(context, 'TuneHub reloads only the extraction engine when it is idle. Your music library and settings are kept.', 'تیون‌هاب فقط موتور استخراج را پس از پایان کار جاری بازراه‌اندازی می‌کند. کتابخانه و تنظیمات شما حفظ می‌شوند.')
         : tr(context, 'TuneHub will select a previously verified engine. Your music library and settings are kept.', 'تیون‌هاب یک موتور قبلاً تأییدشده را انتخاب می‌کند. کتابخانه و تنظیمات شما حفظ می‌شوند.')),
     actions: [
       TextButton(

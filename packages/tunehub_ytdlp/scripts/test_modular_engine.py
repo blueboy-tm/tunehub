@@ -17,7 +17,7 @@ from modular_engine import (
     ARCHIVE, MANIFEST, _json_bytes, build, verify, verify_signature,
 )
 from modular_engine_archive import (
-    EnginePackageError, FILE_MODE, MAX_MEMBER, QUICKJS_PROVIDER, SOLVER, VENDOR_INFO,
+    EnginePackageError, FILE_MODE, MAX_MEMBER, EJS_PROVIDER, SOLVER, VENDOR_INFO,
     verify_archive,
 )
 
@@ -37,9 +37,14 @@ def _files():
     hashes = {f'yt.solver.{part}.min.js': script_hash for part in ('core', 'lib')}
     return {
         'yt_dlp/__init__.py': b'',
+        'yt_dlp/globals.py': b'',
+        'yt_dlp/utils/_jsruntime.py': b'',
+        'yt_dlp/extractor/youtube/jsc/provider.py': b'',
+        'yt_dlp/extractor/youtube/jsc/_registry.py': b'',
+        'yt_dlp/extractor/youtube/pot/_provider.py': b'',
         'yt_dlp/version.py': f'__version__ = {YT!r}\n'.encode(),
         VENDOR_INFO: f'VERSION = {EJS!r}\nHASHES = {hashes!r}\n'.encode(),
-        QUICKJS_PROVIDER: b'class QuickJSJCP:\n def _run_js_runtime(self, source): pass\n',
+        EJS_PROVIDER: b'class EJSBaseJCP:\n def _run_js_runtime(self, source): pass\n',
         'licenses/LICENSE': b'synthetic fixture',
         'yt_dlp_ejs/__init__.py': b'',
         'yt_dlp_ejs/_version.py': f'__version__ = version = {EJS!r}\n'.encode(),
@@ -90,8 +95,8 @@ class ModularEngineTests(unittest.TestCase):
             'ejs_version': EJS,
             'mobile': {
                 'python_version': '3.14.10',
-                'quickjs_version': '0.18.0',
-                'bridge_protocol': 'embedded-js-v1',
+                'android_javet_version': '6.0.2',
+                'android_bridge_protocol': 'embedded-v8-v1',
             },
         }
         self._write_sources()
@@ -213,8 +218,8 @@ class ModularEngineTests(unittest.TestCase):
         _, key = self._approve()
         for field, value in [
             ('python_version', '3.15.0'),
-            ('quickjs_version', '0.19.0'),
-            ('bridge_protocol', 'embedded-js-v2'),
+            ('android_javet_version', '6.0.3'),
+            ('android_bridge_protocol', 'embedded-v8-v2'),
         ]:
             with self.subTest(field=field):
                 runtime = copy.deepcopy(self.lock)
@@ -225,6 +230,13 @@ class ModularEngineTests(unittest.TestCase):
     def test_signed_package_for_another_channel_is_rejected(self):
         _, key = self._approve(lambda manifest: manifest.update(channel='android-google-play'))
         with self.assertRaisesRegex(EnginePackageError, 'distribution channel'):
+            verify(self.package, self.sig, key, self.lock)
+
+    def test_legacy_android_contract_is_rejected_even_when_signed(self):
+        _, key = self._approve(lambda manifest: manifest.update(
+            runtime={'python': '3.14.10', 'quickjs_ng': '0.18.0',
+                     'bridge_protocol': 'embedded-js-v1'}))
+        with self.assertRaisesRegex(EnginePackageError, 'incompatible fixed runtime or bridge'):
             verify(self.package, self.sig, key, self.lock)
 
     def test_signed_archive_entries_are_validated_after_checksum(self):
@@ -260,7 +272,7 @@ class ModularEngineTests(unittest.TestCase):
         for path, content, error in [
             (VENDOR_INFO, _files()[VENDOR_INFO].replace(b'0.9.0', b'1.0.0'), 'vendor series'),
             (f'{SOLVER}/lib.min.js', b'// different', 'vendor hash'),
-            (QUICKJS_PROVIDER, b'class QuickJSJCP: pass', 'provider hook'),
+            (EJS_PROVIDER, b'class EJSBaseJCP: pass', 'provider hook'),
         ]:
             with self.subTest(path=path):
                 with self.assertRaisesRegex(EnginePackageError, error):

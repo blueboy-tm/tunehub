@@ -4,12 +4,19 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/features/discovery/application/item_actions_controller.dart';
 
-enum AppPage { settings, storage, engineUpdates, recentlyViewed, diagnostics }
+enum AppPage {
+  settings,
+  storage,
+  engineUpdates,
+  recentlyViewed,
+  diagnostics,
+  nowPlaying,
+}
 
 /// Routing contract. The composition root supplies page builders; shared
 /// widgets and feature pages do not import each other's presentation code.
 abstract interface class AppNavigation {
-  void openPage(BuildContext context, AppPage page);
+  Future<void> openPage(BuildContext context, AppPage page);
   void openDetail(BuildContext context, DetailEntry entry);
 }
 
@@ -20,14 +27,16 @@ final navigationProvider = Provider<AppNavigation>((ref) {
 AppNavigation _navigation(BuildContext context) =>
     ProviderScope.containerOf(context, listen: false).read(navigationProvider);
 
-void openAppPage(BuildContext context, AppPage page) =>
+Future<void> openAppPage(BuildContext context, AppPage page) =>
     _navigation(context).openPage(context, page);
 
 void openDetailEntry(BuildContext context, DetailEntry entry) =>
     _navigation(context).openDetail(context, entry);
 
 void showDetail(BuildContext context, MusicItem item) {
-  final controller = ProviderScope.containerOf(context, listen: false)
-      .read(itemActionsControllerProvider);
+  final controller = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(itemActionsControllerProvider);
   openDetailEntry(context, controller.open(item));
 }

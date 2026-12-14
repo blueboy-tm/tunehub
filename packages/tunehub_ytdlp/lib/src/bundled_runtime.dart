@@ -29,6 +29,7 @@ class BundledRuntime {
   final String manifestTarget;
   final String manifestDigest;
   final List<String> files;
+  final Map<String, FileStat> _fileStats;
 
   const BundledRuntime._({
     required this.directory,
@@ -41,7 +42,8 @@ class BundledRuntime {
     required this.manifestTarget,
     required this.manifestDigest,
     required this.files,
-  });
+    required Map<String, FileStat> fileStats,
+  }) : _fileStats = fileStats;
 
   /// Use a fixed executable path and a private PATH. Preserve only OS
   /// environment needed for networking, locale and temporary files.
@@ -123,12 +125,45 @@ class BundledRuntime {
         );
   }
 
+  // Keep verification on every load. Linux bundles contain two large binaries;
+  // use the system SHA-256 implementation for those when available.
+  static Future<String?> _systemDigest(File file) async {
+    try {
+      final result = await Process.run(
+        '/usr/bin/sha256sum',
+        ['--zero', '--', file.path],
+        includeParentEnvironment: false,
+        stdoutEncoding: null,
+        stderrEncoding: null,
+      );
+      if (result.exitCode == 0) {
+        // Read only the digest; the rest of the record is a filesystem path.
+        return ascii.decode((result.stdout as List<int>).take(64).toList());
+      }
+    } on ProcessException {
+      // Minimal installations can use the portable verifier.
+    }
+    return null;
+  }
+
+  static bool _sameFileStat(FileStat a, FileStat b) =>
+      a.type == b.type &&
+      a.size == b.size &&
+      a.mode == b.mode &&
+      a.modified == b.modified &&
+      a.changed == b.changed;
+
   /// Release: resolve relative to the actual app executable, never CWD or PATH.
+  /// A previously verified managed runtime may be reused only within the same
+  /// session, with an unchanged manifest, file set and filesystem metadata.
+  /// This detects ordinary modifications, not a local attacker able to forge
+  /// metadata or replace files between verification and execution.
   /// Explicit directory is for trusted developer tools and tests only.
   static Future<BundledRuntime> load({
     Directory? directory,
     String? expectedManifestDigest,
     void Function()? checkCancelled,
+    BundledRuntime? previouslyVerified,
   }) async {
     final target = currentTarget();
     final suffix = Platform.isWindows ? '.exe' : '';
@@ -249,6 +284,7 @@ class BundledRuntime {
         }
       }
       var totalBytes = 0;
+      final fileStats = <String, FileStat>{};
       for (final name in hashes.keys.cast<String>()) {
         checkCancelled?.call();
         final file = File(
@@ -268,20 +304,48 @@ class BundledRuntime {
             (stat.mode & 0x49) == 0) {
           throw const RuntimeException('runtime_not_executable');
         }
-        final digest = await sha256
-            .bind(
-              file
-                  .openRead(
-                    0,
-                    expectedManifestDigest == null ? null : stat.size + 1,
-                  )
-                  .map((bytes) {
-                    checkCancelled?.call();
-                    return bytes;
-                  }),
-            )
-            .first;
-        if (digest.toString() != hashes[name]) {
+        fileStats[name] = stat;
+      }
+
+      final cached = previouslyVerified;
+      if (expectedManifestDigest != null &&
+          checkCancelled == null &&
+          cached != null &&
+          cached.directory == absolute &&
+          cached.manifestDigest == manifestDigest &&
+          cached._fileStats.length == fileStats.length &&
+          fileStats.entries.every((entry) {
+            final old = cached._fileStats[entry.key];
+            return old != null && _sameFileStat(old, entry.value);
+          })) {
+        return cached;
+      }
+
+      // A cold selection or any observed change requires all hashes again.
+      for (final entry in fileStats.entries) {
+        checkCancelled?.call();
+        final name = entry.key;
+        final stat = entry.value;
+        final file = File(
+          '$absolute$separator${name.replaceAll('/', separator)}',
+        );
+        final bytes = file
+            .openRead(0, expectedManifestDigest == null ? null : stat.size + 1)
+            .map((chunk) {
+              checkCancelled?.call();
+              return chunk;
+            });
+        final useSystemDigest =
+            Platform.isLinux &&
+            stat.size >= 8 * 1024 * 1024 &&
+            expectedManifestDigest == null &&
+            checkCancelled == null;
+        final native = useSystemDigest ? await _systemDigest(file) : null;
+        final digest = native ?? (await sha256.bind(bytes).first).toString();
+        if (digest != hashes[name] ||
+            await FileSystemEntity.type(file.path, followLinks: false) !=
+                FileSystemEntityType.file ||
+            !_sameFileStat(stat, await file.stat())) {
           throw const RuntimeException('runtime_integrity_failed');
         }
       }
@@ -296,6 +360,7 @@ class BundledRuntime {
         manifestTarget: json['target'] as String,
         manifestDigest: manifestDigest,
         files: List.unmodifiable(hashes.keys.cast<String>()),
+        fileStats: Map.unmodifiable(fileStats),
       );
     } on FormatException {
       throw const RuntimeException('runtime_manifest_invalid');

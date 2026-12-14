@@ -12,18 +12,18 @@ Objective-C bridge initializes CPython from that signed bundle. Desktop still
 uses its existing standalone executable bundles, including the Python shipped
 inside upstream yt-dlp and a separate Deno binary.
 
-Both mobile bridges import the same TuneHub adapter. It requires exactly
-yt-dlp 2026.12.06, EJS 0.9.0 and QuickJS-NG 0.18.0. It temporarily replaces
-`supported_js_runtimes.value['quickjs']` and
-`QuickJSJCP._run_js_runtime`, then restores both hooks. Upstream EJS version
-and script hash checks remain active. Both platforms retain their complete
-bundled engine, and this phase preserves the current loader and its equality
-checks.
+Android now uses `android/embedded_extract.py` with a scoped `v8` runtime
+and EJS provider registration. iOS development now uses a separate system JavaScriptCore adapter. Both
+require pinned yt-dlp 2026.12.06 and EJS 0.9.0 at baseline; Android additionally
+pins Javet 6.0.2. Upstream EJS version and script hash checks remain active.
+Both platforms retain their complete bundled engine packages. The JSC candidate is debug-only; the production iOS release remains unchanged until resource safety is resolved.
 
 ## Package and measurements
 
+The numbers below are historical pre-V8 baselines, not the size of the new APK.
+
 The separate package contains yt-dlp, EJS, Python package metadata and
-upstream licenses. CPython, QuickJS-NG, OpenSSL, SQLite, native bridges and
+upstream licenses. CPython, V8/Javet on Android (system JavaScriptCore on iOS), OpenSSL, SQLite, native bridges and
 TuneHub's Python adapter stay with the app. The mobile source hashes are shared
 with existing Android and iOS preparation scripts through `runtime.lock.json`.
 
@@ -78,10 +78,10 @@ The manifest includes:
 | Field | Meaning |
 | --- | --- |
 | `kind`, `schema` | `tunehub.modular-engine`, version 1 |
-| `channel` | `android-standalone` |
+| `channel` | `android-v8-standalone` |
 | `sequence` | Positive release sequence, scoped to the channel |
 | `components` | Exact yt-dlp and EJS versions |
-| `runtime` | Exact CPython and QuickJS-NG versions and TuneHub bridge protocol `embedded-js-v1` |
+| `runtime` | Exact CPython and Javet versions and TuneHub bridge protocol `embedded-v8-v1` |
 | `payload` | Fixed archive filename, compressed byte count, SHA-256 |
 | `upstream` | Exact official asset URLs and verified upstream SHA-256 digests |
 
@@ -90,7 +90,7 @@ checks the channel, compatibility tuple, archive checksum and contents. It
 compares the source versions and EJS wheel metadata with the manifest. It
 also checks the EJS major/minor series accepted by yt-dlp, verifies both
 packaged solver files against upstream's SHA3-512 pins and confirms the
-expected private QuickJS hook exists. An EJS patch can pass with the same
+expected EJS base provider and registration interfaces exist. An EJS patch can pass with the same
 yt-dlp version if upstream accepts the scripts and the signed manifest
 approves the exact wheel.
 
@@ -177,8 +177,8 @@ Python tests cover deterministic generation, missing or substituted sources,
 wrong signing keys, edited and truncated metadata, incompatible runtime and
 engine versions, hostile archive entries, and interrupted candidate staging.
 The Linux host also imported the actual package in isolated host CPython
-3.14.4 and confirmed the expected QuickJS hook shape and offline EJS resource
-loading. That probe exercises neither the native bridge nor CPython 3.14.10
+3.14.4 and confirmed the previous runtime's hook shape and offline EJS resource
+loading. That historical result does not validate the new V8 provider. That probe exercises neither the native bridge nor CPython 3.14.10
 in the target mobile process. This phase provides build-host packaging and
 verification. The subsequent Android standalone implementation adds the
 runtime downloader, Settings integration, verified native activation, and

@@ -85,11 +85,27 @@ may select a previously approved runtime that still satisfies the current
 trust policy and bundled baseline. It retains the high-water marks, so old
 signed approvals cannot be reinstalled after rollback or restart.
 
-The store reauthenticates both sidecars and checks every payload file before
-each selection under the existing extraction lease. Missing, tampered,
-incompatible or revoked signed payloads fall back to a verified previous
-runtime or the bundled engine. An interrupted precommit copy or a published
-directory without a journal reference cannot become active. A malformed
+The store reauthenticates both sidecars and checks the bounded manifest,
+complete file set, file types, permissions, sizes and filesystem change
+metadata before each selection under the existing extraction lease. Startup
+warms a process-local verification snapshot. Full SHA-256 verification is
+required for the first managed selection in a session, after publication or
+rollback, and whenever the snapshot differs. Installation and rollback
+continue to use full verification. A read-only release offer check may reuse
+the same snapshot; publication does not. A concurrent extraction waits for
+startup verification and then acquires its own execution lease. No verification result
+is persisted to disk, and startup makes no provider requests.
+
+This deliberately narrows the prior per-selection content-verification
+model: filesystem metadata is not a cryptographic proof of unchanged bytes.
+The optimization assumes the app-owned immutable installation is not being
+actively modified by a local attacker capable of preserving or forging file
+metadata (including on filesystems with coarse timestamps). It detects
+ordinary modifications, not all adversarial same-session replacements.
+It does not eliminate the existing verification-to-execution race. Missing,
+detectably tampered, incompatible or revoked signed payloads fall back to a
+verified previous runtime or the bundled engine. An interrupted precommit
+copy or a published directory without a journal reference cannot become active. A malformed
 newest signed record allows fallback from verified prior state and freezes
 mutations because the latest committed high-water mark is uncertain.
 Ambiguous duplicate generations fail closed to bundled extraction.
