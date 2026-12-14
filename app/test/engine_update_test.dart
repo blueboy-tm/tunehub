@@ -33,7 +33,11 @@ Map<String, Object> _catalog(
   'yt_dlp_version': '2026.01.01',
   'deno_version': '2.0.0',
   'ejs_version': '0.8.0',
-  'mobile': {'python_version': '3.14.0', 'quickjs_version': '0.18.0'},
+  'mobile': {
+    'python_version': '3.14.0',
+    'quickjs_version': '0.18.0',
+    'android_javet_version': '6.0.2',
+  },
   'targets': {target: {}},
   'desktop_updates': approved,
 };
@@ -270,8 +274,10 @@ void main() {
         );
         final inventory = await service.inventory();
         expect(inventory.architecture, 'arm64');
-        expect(inventory.active, pins.mobile);
-        expect(inventory.bundled, pins.mobile);
+        final expected = target.startsWith('ios-') ? pins.mobile : pins.android;
+        expect(inventory.active, expected);
+        expect(inventory.bundled, expected);
+        expect(inventory.javetVersion, target.startsWith('ios-') ? null : '6.0.2');
         expect(inventory.integrity, RuntimeIntegrity.appPackaged);
         expect(inventory.strategy, UpdateStrategy.signedApplication);
         expect(

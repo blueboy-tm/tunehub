@@ -1,5 +1,9 @@
 # Android stdlib trim (2.6.7e)
 
+> Historical pre-V8 baseline. The native Android runtime is now V8; see
+> [Android V8 runtime](ANDROID-V8-RUNTIME.md). The old QuickJS-specific
+> profiling controls are retired and the measurements are not V8 measurements.
+
 The default build-host runtime ZIP excludes only the top-level CPython
 `test`, `idlelib`, `turtledemo` and `ensurepip` directories, matching the
 conservative iOS policy. All other stdlib files, native extensions, ABI-specific

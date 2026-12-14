@@ -6,6 +6,13 @@ on:
       - '.github/workflows/engine-candidates.yml'
       - 'packages/tunehub_ytdlp/scripts/**'
       - 'packages/tunehub_ytdlp/lib/runtime.lock.json'
+  pull_request:
+    paths:
+      - '.github/workflows/engine-candidates.yml'
+      - '.github/workflows/engine-publish.yml'
+      - 'packages/tunehub_ytdlp/**'
+      - 'app/android/**'
+      - 'app/tool/android*'
   schedule:
     - cron: '37 3 * * *'
   workflow_dispatch:
@@ -20,15 +27,24 @@ concurrency:
   group: engine-candidates-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Offline engine and Android V8 compatibility regression tests
+        run: python3 -m unittest discover -s packages/tunehub_ytdlp/scripts -p 'test_*.py'
   candidate:
+    needs: regression
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Build-host regression tests
-        run: python3 -m unittest discover -s packages/tunehub_ytdlp/scripts -p 'test_*.py'
       - name: Detect and prepare latest stable candidate
         env:
           EXPECTED_VERSION: ${{ inputs.version }}
@@ -41,7 +57,7 @@ jobs:
       - name: Record exact candidate digest
         run: |
           if [[ -f "$RUNNER_TEMP/engine-candidate/index.json" ]]; then
-            { echo '### Unsigned candidate'; sha256sum "$RUNNER_TEMP/engine-candidate/index.json"; echo 'Native compatibility and licensing review required before signing.'; } >> "$GITHUB_STEP_SUMMARY"
+            { echo '### Unsigned candidate'; sha256sum "$RUNNER_TEMP/engine-candidate/index.json"; echo 'Android V8 ABI, EJS output, resource isolation and licensing review required before signing.'; } >> "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

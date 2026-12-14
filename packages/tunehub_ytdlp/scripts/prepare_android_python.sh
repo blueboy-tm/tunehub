@@ -83,17 +83,17 @@ prepare() {
     cp "$YTDLP/THIRD_PARTY_LICENSES.txt" "$site/tunehub_ytdlp_licenses/"
   fi
   cp "$ROOT/packages/tunehub_ytdlp/ios/soundcloud_smoke.py" "$site/tunehub_soundcloud_smoke.py"
-  cp "$ROOT/packages/tunehub_ytdlp/ios/quickjs_smoke.py" "$site/tunehub_quickjs_smoke.py"
-  cp "$ROOT/packages/tunehub_ytdlp/ios/QUICKJS-LICENSE.txt" "$site/tunehub_ytdlp_licenses/"
+  cp "$ROOT/packages/tunehub_ytdlp/android/v8_smoke.py" "$site/tunehub_v8_smoke.py"
   cp -R "$STAGE/ejs/." "$site/"
-  # Reuse the pinned iOS transport and sanitized EJS smoke fixture unchanged.
-  cp "$ROOT/packages/tunehub_ytdlp/ios/embedded_extract.py" "$site/tunehub_embedded_extract.py"
-  cp "$ROOT/packages/tunehub_ytdlp/ios/ejs_smoke.py" "$site/tunehub_ejs_smoke.py"
+  # Android V8 transport and sanitized EJS smoke fixture.
+  cp "$ROOT/packages/tunehub_ytdlp/android/embedded_extract.py" "$site/tunehub_embedded_extract.py"
+  cp "$ROOT/packages/tunehub_ytdlp/android/ejs_smoke.py" "$site/tunehub_ejs_smoke.py"
   # A single ZIP avoids AAPT's asset-name filters and .gz transformation.
   # Preserve ABI-specific lib-dynload and sysconfig data in separate ZIPs.
   python3 "$ROOT/packages/tunehub_ytdlp/scripts/pack_android_python.py" \
     "$prefix" "$output/assets/python/$abi"
   printf '%s\n' "$VERSION" > "$output/version.txt"
+  printf 'embedded-v8-v1\n' > "$output/bridge-protocol.txt"
   echo "Prepared $abi ($VERSION)"
 }
 

@@ -74,7 +74,7 @@ is asserted.
 Store Android builds and iOS update the engine through the app distributor.
 Android standalone builds with an APK-pinned trust key can also install the
 [signed modular engine](ANDROID-MODULAR-ENGINE.md). Both platforms keep their
-build-time packaged Python, yt-dlp, QuickJS-NG and EJS as a fallback. iOS uses
+build-time packaged Python, yt-dlp, V8/Javet and EJS as a fallback. iOS uses
 the installed bundle directly. On Android the signed APK provides the runtime
 ZIP and digest. After the current packaged
 runtime is activated and Python starts, the serial worker prunes obsolete,

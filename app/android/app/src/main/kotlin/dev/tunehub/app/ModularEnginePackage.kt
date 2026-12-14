@@ -117,15 +117,15 @@ internal object ModularEnginePackage {
         requireEngine((canonical(data) + "\n").toByteArray().contentEquals(raw), "manifest_invalid")
         jsonKeys(data, "kind", "schema", "channel", "sequence", "components", "runtime", "payload", "upstream")
         requireEngine(data.string("kind") == "tunehub.modular-engine" && data.integer("schema") == 1L &&
-            data.string("channel") == "android-standalone", "manifest_invalid")
+            data.string("channel") == "android-v8-standalone", "manifest_invalid")
         val sequence = data.integer("sequence")
         val id = sha(raw)
         requireEngine(sequence in BuildConfig.ENGINE_MIN_SEQUENCE until 9007199254740992L && id !in revoked,
             "release_revoked")
         val runtime = data.optJSONObject("runtime") ?: throw EngineUpdateError("manifest_invalid")
-        jsonKeys(runtime, "python", "quickjs_ng", "bridge_protocol")
-        requireEngine(runtime.string("python") == "3.14.10" && runtime.string("quickjs_ng") == "0.18.0" &&
-            runtime.string("bridge_protocol") == "embedded-js-v1", "runtime_incompatible")
+        requireEngine(runtime.keys().asSequence().toSet() == setOf("python", "javet", "bridge_protocol"), "runtime_incompatible")
+        requireEngine(runtime.string("python") == "3.14.10" && runtime.string("javet") == "6.0.2" &&
+            runtime.string("bridge_protocol") == "embedded-v8-v1", "runtime_incompatible")
         val components = data.optJSONObject("components") ?: throw EngineUpdateError("manifest_invalid")
         jsonKeys(components, "yt_dlp", "ejs")
         val yt = components.string("yt_dlp")
@@ -276,7 +276,10 @@ internal object ModularEnginePackage {
         val base = "yt_dlp/extractor/youtube/jsc/_builtin"
         val needed = setOf("yt_dlp/__init__.py", "yt_dlp_ejs/__init__.py", "licenses/LICENSE",
             "$dist/licenses/LICENSE", "$dist/METADATA", "yt_dlp/version.py", "yt_dlp_ejs/_version.py",
-            "$base/vendor/_info.py", "$base/quickjs.py",
+            "$base/vendor/_info.py", "$base/ejs.py",
+            "yt_dlp/globals.py", "yt_dlp/utils/_jsruntime.py",
+            "yt_dlp/extractor/youtube/jsc/provider.py", "yt_dlp/extractor/youtube/jsc/_registry.py",
+            "yt_dlp/extractor/youtube/pot/_provider.py",
             "yt_dlp_ejs/yt/solver/core.min.js", "yt_dlp_ejs/yt/solver/lib.min.js")
         requireEngine(names.containsAll(needed), "components_incompatible")
         fun text(name: String) = File(tree, name).readText()
@@ -289,7 +292,7 @@ internal object ModularEnginePackage {
             "components_incompatible")
         val vendor = text("$base/vendor/_info.py")
         requireEngine(assignment("VERSION", vendor)?.split('.')?.take(2) == manifest.ejs.split('.').take(2) &&
-            text("$base/quickjs.py").contains("def _run_js_runtime("), "components_incompatible")
+            text("$base/ejs.py").contains("def _run_js_runtime("), "components_incompatible")
         for (part in listOf("core", "lib")) {
             val hash = Regex("['\"]yt\\.solver\\.$part\\.min\\.js['\"]:\\s*['\"]([a-f0-9]{128})['\"]")
                 .findAll(vendor).map { it.groupValues[1] }.toList().singleOrNull()

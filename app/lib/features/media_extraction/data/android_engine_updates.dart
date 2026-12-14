@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-enum AndroidEngineAction { check, install, cancel, rollback, restore }
+enum AndroidEngineAction { check, install, cancel, rollback, restore, reload }
 
 class AndroidEngineStatus {
   AndroidEngineStatus.fromMap(Map<Object?, Object?> values)

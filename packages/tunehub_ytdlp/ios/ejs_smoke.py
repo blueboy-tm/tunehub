@@ -140,6 +140,7 @@ def run():
                 'socket_timeout': 15, 'retries': 0, 'extractor_retries': 0,
                 'nocheckcertificate': False, 'js_runtimes': {'quickjs': {}},
                 'remote_components': [], 'plugin_dirs': [],
+                'format': 'best/bestvideo+bestaudio/best*',
                 'ffmpeg_location': os.path.join(sys.prefix, 'tunehub-no-ffmpeg'),
             }) as ydl:
                 info = ydl.extract_info(URL, download=False)

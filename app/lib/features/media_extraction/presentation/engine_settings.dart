@@ -193,8 +193,8 @@ class EngineSettings extends ConsumerWidget {
               modular
                   ? tr(
                       context,
-                      'Approved updates download automatically and activate after restart',
-                      'به‌روزرسانی‌های تأییدشده خودکار دریافت و پس از راه‌اندازی مجدد فعال می‌شوند',
+                      'Approved updates download and activate automatically when the extraction engine is idle',
+                      'به‌روزرسانی‌های تأییدشده خودکار دریافت و پس از پایان استخراج جاری فعال می‌شوند',
                     )
                   : signedDesktop
                   ? tr(
@@ -516,6 +516,7 @@ class _InventoryDetails extends StatelessWidget {
     if (version.python case final python?) 'Python $python',
     if (version.deno case final deno?) 'Deno $deno',
     if (version.quickJs case final quickJs?) 'QuickJS-NG $quickJs',
+    if (inventory.javetVersion case final javet?) 'V8 (Javet $javet)',
     if (version.ejs case final ejs?) 'EJS $ejs',
   ].join(' · ');
 

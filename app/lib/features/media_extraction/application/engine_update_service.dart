@@ -85,19 +85,19 @@ class EngineUpdateService {
     if (loadDesktop == null) {
       final ios = platform == 'ios';
       final observed = ios ? await readIosEngine?.call() : null;
-      final active = !ios || observed?.versions == pins.mobile
-          ? pins.mobile
-          : null;
+      final bundled = ios ? pins.mobile : pins.android;
+      final active = !ios || observed?.versions == bundled ? bundled : null;
       return RuntimeInventory(
         platform: platform,
         architecture: architecture,
-        bundled: pins.mobile,
+        bundled: bundled,
         active: active,
         integrity: active == null
             ? RuntimeIntegrity.unavailable
             : RuntimeIntegrity.appPackaged,
         strategy: UpdateStrategy.signedApplication,
         applicationBuild: observed?.applicationBuild,
+        javetVersion: ios ? null : pins.androidJavetVersion,
       );
     }
 

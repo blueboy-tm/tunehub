@@ -17,7 +17,7 @@ MAX_MEMBER = 4 * 1024 * 1024
 MAX_ENTRIES = 4096
 FILE_MODE = stat.S_IFREG | 0o644
 VENDOR_INFO = 'yt_dlp/extractor/youtube/jsc/_builtin/vendor/_info.py'
-QUICKJS_PROVIDER = 'yt_dlp/extractor/youtube/jsc/_builtin/quickjs.py'
+EJS_PROVIDER = 'yt_dlp/extractor/youtube/jsc/_builtin/ejs.py'
 SOLVER = 'yt_dlp_ejs/yt/solver'
 LICENSES = {'LICENSE', 'THIRD_PARTY_LICENSES.txt'}
 VERSION = re.compile(r'[0-9]{1,4}(?:\.[0-9]{1,4}){2,3}')
@@ -191,15 +191,21 @@ def _validate_engine(payload, yt_dlp_version, ejs_version):
             script = script.replace('\r\n', '\n').replace('\r', '\n')
             if hashlib.sha3_512(script.encode()).hexdigest() != hashes.get(f'yt.solver.{part}.min.js'):
                 raise EnginePackageError('EJS script differs from yt-dlp vendor hash')
+        for required in ('yt_dlp/globals.py', 'yt_dlp/utils/_jsruntime.py',
+                         'yt_dlp/extractor/youtube/jsc/provider.py',
+                         'yt_dlp/extractor/youtube/jsc/_registry.py',
+                         'yt_dlp/extractor/youtube/pot/_provider.py'):
+            if required not in payload:
+                raise EnginePackageError('missing embedded V8 provider interface')
         classes = [
-            node for node in ast.parse(payload[QUICKJS_PROVIDER]).body
-            if isinstance(node, ast.ClassDef) and node.name == 'QuickJSJCP'
+            node for node in ast.parse(payload[EJS_PROVIDER]).body
+            if isinstance(node, ast.ClassDef) and node.name == 'EJSBaseJCP'
         ]
         if len(classes) != 1 or not any(
             isinstance(node, ast.FunctionDef) and node.name == '_run_js_runtime'
             for node in classes[0].body
         ):
-            raise EnginePackageError('unsupported QuickJS provider hook')
+            raise EnginePackageError('unsupported embedded V8 EJS provider hook')
     except EnginePackageError:
         raise
     except (KeyError, ValueError, SyntaxError, TypeError) as exc:

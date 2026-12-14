@@ -363,6 +363,7 @@ def extract_json(url, diagnostics=False):
                 'socket_timeout': 15, 'retries': 1, 'extractor_retries': 1,
                 'nocheckcertificate': False, 'js_runtimes': {'quickjs': {}} if provider == 'YT' else {},
                 'remote_components': [], 'plugin_dirs': [],
+                'format': 'best/bestvideo+bestaudio/best*',
                 'ffmpeg_location': os.path.join(sys.prefix, 'tunehub-no-ffmpeg'),
             }) as ydl:
                 stage = 'extract'
