@@ -189,6 +189,33 @@ void main() {
     expect(background.mediaItem.value, isNull);
   });
 
+  test('system pause during extraction cancels the pending open', () async {
+    final gate = Completer<ExtractedMedia>();
+    final background = BackgroundPlayback(
+      activateSession: () async => true,
+      deactivateSession: () async {},
+    );
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      backgroundPlaybackProvider.overrideWithValue(background),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) => gate.future),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final pending = controller.playTrack(track('Fixture', {'SC': sc}));
+    await pumpEventQueue();
+    expect(background.playbackState.value.processingState, AudioProcessingState.loading);
+    final paused = background.pause();
+    gate.complete(media([format('251')]));
+    await Future.wait([pending, paused]);
+    expect(backend.opens, 0);
+    expect(backend.disposed, isTrue);
+    expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+    expect(background.mediaItem.value, isNull);
+  });
+
   test('denied audio focus never opens an audible backend', () async {
     final background = BackgroundPlayback(
       activateSession: () async => false,

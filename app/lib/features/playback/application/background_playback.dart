@@ -126,11 +126,10 @@ class BackgroundPlayback extends BaseAudioHandler {
   /// token, and no network artwork fetch from a system media callback.
   void publish(PlaybackView view) {
     final request = view.request;
-    final terminal = request == null ||
+    if (request == null ||
         view.phase == PlaybackPhase.idle ||
         view.phase == PlaybackPhase.failed ||
-        view.phase == PlaybackPhase.completed;
-    if (terminal || request == null) {
+        view.phase == PlaybackPhase.completed) {
       _request = null;
       _canSeek = false;
       _switching = false;

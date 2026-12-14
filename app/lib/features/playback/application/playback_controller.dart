@@ -731,7 +731,9 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<void> _playBackend(PlaybackBackend backend) async {
+    final generation = _generation;
     if (await _background?.activate() == false) return;
+    if (!_current(generation) || !identical(_backend, backend)) return;
     await backend.play();
   }
 
