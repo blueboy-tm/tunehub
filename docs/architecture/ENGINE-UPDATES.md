@@ -24,6 +24,29 @@ their own release endpoint for signed modular engine offers. See the
 [Google Play executable code policy](https://support.google.com/googleplay/android-developer/answer/16559646)
 and [Apple App Review guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements).
 
+## Updating bundled yt-dlp pins (build host)
+
+Install Python 3 and GnuPG (on macOS, `brew install gnupg`). From the repository root:
+
+```sh
+python3 packages/tunehub_ytdlp/scripts/update_runtime_pins.py --yt-dlp 2026.12.12 --dry-run
+python3 packages/tunehub_ytdlp/scripts/update_runtime_pins.py --yt-dlp 2026.12.12
+git diff -- packages/tunehub_ytdlp/lib/runtime.lock.json
+```
+
+The updater accepts an explicit stable upstream release and reuses the engine
+release pipeline's GPG verification against its pinned upstream fingerprint.
+It updates the shared version, mobile source digest and every desktop yt-dlp
+asset digest together, or leaves the lock untouched on failure. Deno, EJS,
+Python, certifi and JS bridge pins remain unchanged. Compatibility and native
+smoke tests are still required; the command neither signs nor publishes a
+release, nor changes installed engines.
+
+For iOS, after preparing the normal Python/EJS prerequisites, run
+`bash packages/tunehub_ytdlp/scripts/prepare_ios_ytdlp.sh` and rebuild the
+signed app. Android and desktop require their respective build preparation
+and smoke tests before distributing the new bundled version.
+
 ## Approving and installing a desktop runtime
 
 The steps below describe app-approved folder imports. The store also accepts
