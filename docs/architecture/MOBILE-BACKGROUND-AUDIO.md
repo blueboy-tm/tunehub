@@ -14,7 +14,11 @@ and before resuming a paused track. Interruption/headphone removal pauses
 Stop, failure and completion remove the system media session. A paused
 Android session may retain its foreground notification for remote resume;
 task removal while paused stops it. System metadata contains display title,
-artist, duration and a local opaque ID, not provider URLs or credentials.
+artist, duration, a local opaque ID and a validated local artwork file URI,
+not provider URLs or credentials. Artwork uses existing provider-policy-aware
+selection and cache, with bounded attempts; it loads independently of audio.
+Track changes, stop and provider-policy changes invalidate late artwork.
+Native notification artwork is downscaled to 512 pixels where supported.
 
 Scope: continuing an already playing audio track when pressing Home,
 switching apps or locking the screen, plus play/pause/seek/stop controls.

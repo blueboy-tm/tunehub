@@ -5,6 +5,8 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/diagnostics/debug_diagnostics.dart';
+import '../../artwork/application/artwork_access.dart';
+import 'background_artwork.dart';
 import '../domain/playback_backend.dart';
 
 /// Optional on desktop and in pure controller tests. One app-lifetime handler,
@@ -15,11 +17,15 @@ class BackgroundPlayback extends BaseAudioHandler {
   BackgroundPlayback({
     required Future<bool> Function() activateSession,
     required Future<void> Function() deactivateSession,
+    this.resolveArtwork,
   }) : _activateSession = activateSession,
        _deactivateSession = deactivateSession;
 
   final Future<bool> Function() _activateSession;
   final Future<void> Function() _deactivateSession;
+  final ResolveBackgroundArtwork? resolveArtwork;
+  int _artworkGeneration = 0;
+  Uri? _artUri;
   bool _sessionActive = false;
   Future<void> Function()? _play, _pause, _stop;
   Future<void> Function(Duration)? _seek;
@@ -28,7 +34,7 @@ class BackgroundPlayback extends BaseAudioHandler {
   bool _canSeek = false;
   bool _switching = false;
 
-  static Future<BackgroundPlayback> initialize() async {
+  static Future<BackgroundPlayback> initialize({required ArtworkAccess artwork}) async {
     final session = await AudioSession.instance;
     await session.configure(
       const AudioSessionConfiguration.music().copyWith(
@@ -38,6 +44,7 @@ class BackgroundPlayback extends BaseAudioHandler {
     final handler = BackgroundPlayback(
       activateSession: () => session.setActive(true),
       deactivateSession: () async { await session.setActive(false); },
+      resolveArtwork: (request, current) => loadBackgroundArtwork(artwork, request, current),
     );
     await AudioService.init(
       builder: () => handler,
@@ -48,6 +55,8 @@ class BackgroundPlayback extends BaseAudioHandler {
         // resume. Stop/finish/failure publish idle, removing the service.
         androidStopForegroundOnPause: false,
         androidResumeOnClick: false,
+        artDownscaleWidth: 512,
+        artDownscaleHeight: 512,
       ),
     );
     // App-lifetime subscriptions. No automatic resume after an interruption:
@@ -122,15 +131,55 @@ class BackgroundPlayback extends BaseAudioHandler {
     if (!playbackState.value.playing) await stop();
   }
 
-  /// Publish display metadata only: no stream URL, headers, cookies or relay
-  /// token, and no network artwork fetch from a system media callback.
+  /// Publish only display metadata and a validated local artwork file.
+  /// System callbacks never receive provider URLs, headers or relay tokens.
+  void _publishItem(PlaybackRequest request, Duration? duration) {
+    mediaItem.add(MediaItem(
+      id: 'tunehub-session-$_mediaId',
+      title: request.item.name,
+      artist: request.item.artists.join(', '),
+      duration: duration,
+      artUri: _artUri,
+    ));
+  }
+
+  void _loadArtwork(PlaybackRequest request) {
+    final resolve = resolveArtwork;
+    if (resolve == null) return;
+    final generation = _artworkGeneration;
+    bool current() => generation == _artworkGeneration &&
+        identical(_request, request);
+    unawaited(() async {
+      try {
+        final uri = await resolve(request, current);
+        if (!current() || uri == null || uri.scheme != 'file') return;
+        _artUri = uri;
+        _publishItem(request, mediaItem.value?.duration);
+      } catch (_) {
+        // Missing artwork must never fail or delay playback. Do not log URLs.
+      }
+    }());
+  }
+
+  // A provider-policy change invalidates any previously admitted artwork.
+  void refreshArtwork() {
+    final request = _request;
+    if (request == null) return;
+    _artworkGeneration++;
+    _artUri = null;
+    _publishItem(request, mediaItem.value?.duration);
+    _loadArtwork(request);
+  }
+
   void publish(PlaybackView view) {
     final request = view.request;
     if (request == null ||
         view.phase == PlaybackPhase.idle ||
         view.phase == PlaybackPhase.failed ||
         view.phase == PlaybackPhase.completed) {
+      if (_request != null) _artworkGeneration++;
       _request = null;
+      _artUri = null;
       _canSeek = false;
       _switching = false;
       if (playbackState.value.processingState != AudioProcessingState.idle) {
@@ -144,16 +193,14 @@ class BackgroundPlayback extends BaseAudioHandler {
     if (changedTrack) {
       _request = request;
       _mediaId++;
+      _artUri = null;
+      _artworkGeneration++;
     }
     final duration = snapshot.duration > Duration.zero ? snapshot.duration : null;
     if (changedTrack || mediaItem.value?.duration != duration) {
-      mediaItem.add(MediaItem(
-        id: 'tunehub-session-$_mediaId',
-        title: request.item.name,
-        artist: request.item.artists.join(', '),
-        duration: duration,
-      ));
+      _publishItem(request, duration);
     }
+    if (changedTrack) _loadArtwork(request);
     final processing = view.loading
         ? AudioProcessingState.loading
         : snapshot.buffering

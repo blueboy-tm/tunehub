@@ -151,6 +151,64 @@ class FakeBackend implements PlaybackBackend {
 }
 
 void main() {
+  test('system artwork survives duration updates and ignores stale tracks', () async {
+    final first = Completer<Uri?>();
+    final second = Completer<Uri?>();
+    final handler = BackgroundPlayback(
+      activateSession: () async => true,
+      deactivateSession: () async {},
+      resolveArtwork: (request, current) =>
+          request.item.name == 'First' ? first.future : second.future,
+    );
+    final a = PlaybackRequest(track('First', {'SC': sc}), const PlaybackSource('SC', sc));
+    final b = PlaybackRequest(track('Second', {'YM': ym}), const PlaybackSource('YM', ym));
+    handler.publish(PlaybackView(phase: PlaybackPhase.opening, request: a));
+    handler.publish(PlaybackView(phase: PlaybackPhase.active, request: b,
+        snapshot: const PlaybackSnapshot(playing: true, ready: true,
+            duration: Duration(seconds: 20))));
+    first.complete(Uri.file('/tmp/old.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value?.title, 'Second');
+    expect(handler.mediaItem.value?.artUri, isNull);
+    final art = Uri.file('/tmp/current.jpg');
+    second.complete(art);
+    await pumpEventQueue();
+    expect(handler.mediaItem.value?.artUri, art);
+    handler.publish(PlaybackView(phase: PlaybackPhase.active, request: b,
+        snapshot: const PlaybackSnapshot(playing: true, ready: true,
+            duration: Duration(seconds: 25))));
+    expect(handler.mediaItem.value?.duration, const Duration(seconds: 25));
+    expect(handler.mediaItem.value?.artUri, art);
+    handler.publish(const PlaybackView());
+    expect(handler.mediaItem.value, isNull);
+  });
+
+  test('policy refresh invalidates pending artwork and rejects remote URIs', () async {
+    final pending = <Completer<Uri?>>[];
+    final handler = BackgroundPlayback(
+      activateSession: () async => true,
+      deactivateSession: () async {},
+      resolveArtwork: (_, _) {
+        final result = Completer<Uri?>();
+        pending.add(result);
+        return result.future;
+      },
+    );
+    final request = PlaybackRequest(track('Track', {'SC': sc}), const PlaybackSource('SC', sc));
+    handler.publish(PlaybackView(phase: PlaybackPhase.active, request: request));
+    handler.refreshArtwork();
+    expect(pending.length, 2);
+    pending[0].complete(Uri.file('/tmp/disabled.jpg'));
+    pending[1].complete(Uri.parse('https://example.test/remote.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value?.artUri, isNull);
+    handler.refreshArtwork();
+    handler.publish(const PlaybackView());
+    pending[2].complete(Uri.file('/tmp/late.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value, isNull);
+  });
+
   test('system media controls share the current playback and release focus', () async {
     var activated = 0;
     var deactivated = 0;

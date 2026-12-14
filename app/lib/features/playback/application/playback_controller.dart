@@ -72,6 +72,8 @@ class PlaybackController extends Notifier<PlaybackView> {
       final request = state.request;
       if (request != null && !next.enabled.contains(request.source.provider)) {
         unawaited(stop());
+      } else {
+        background?.refreshArtwork();
       }
     });
     ref.onDispose(() {

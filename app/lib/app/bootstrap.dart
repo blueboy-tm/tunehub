@@ -9,6 +9,7 @@ import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'tunehub_app.dart';
 import '../features/playback/application/background_playback.dart';
+import '../features/artwork/application/artwork_access.dart';
 import '../core/diagnostics/debug_diagnostics.dart';
 
 Future<void> bootstrap() async {
@@ -37,7 +38,9 @@ Future<void> bootstrap() async {
   BackgroundPlayback? background;
   if (Platform.isAndroid || Platform.isIOS) {
     try {
-      background = await BackgroundPlayback.initialize();
+      background = await BackgroundPlayback.initialize(
+        artwork: ArtworkAccess.forSession(discovery),
+      );
     } catch (error, stack) {
       // A system media-session failure must not prevent foreground playback.
       debugDiagnosticError(
