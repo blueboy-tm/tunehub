@@ -71,7 +71,6 @@ class _AppViewState extends ConsumerState<_AppView> {
   @override
   Widget build(BuildContext context) {
     final preferences = ref.watch(preferencesControllerProvider);
-    ref.listen(desktopRuntimeWarmupProvider, (_, _) {});
     ref.listen(engineUpdatesProvider, (_, _) {});
     return MaterialApp(
       navigatorKey: _navigator,
