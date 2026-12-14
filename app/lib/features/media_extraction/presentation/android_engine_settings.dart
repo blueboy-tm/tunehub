@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 
 import '../data/android_engine_updates.dart';
+import 'engine_update_ui.dart';
 
 class AndroidEngineSettings extends StatelessWidget {
   const AndroidEngineSettings({
@@ -19,7 +20,6 @@ class AndroidEngineSettings extends StatelessWidget {
     final size = status.size;
     final update = status.update;
     final reason = status.failure ?? status.updateFailure;
-    final progress = status.progress;
     final integrity = switch (status.state) {
       'trial_activation' => tr(
         context,
@@ -89,9 +89,17 @@ class AndroidEngineSettings extends StatelessWidget {
                 'برای تکمیل تغییر موتور، برنامه را دوباره راه‌اندازی کنید',
               ),
             ),
-            subtitle: status.pending == null
-                ? null
-                : Text('yt-dlp ${status.pending}'),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (status.pending != null)
+                  Text('yt-dlp ${status.pending}', textDirection: TextDirection.ltr),
+                Text(tr(context,
+                  'Please fully close and reopen TuneHub. If the change remains pending, use Force stop in Android App info, then reopen. Do not clear app data.',
+                  'تیون‌هاب را کاملاً ببندید و دوباره باز کنید. اگر تغییر همچنان در انتظار است، از توقف اجباری در اطلاعات برنامهٔ اندروید استفاده کنید و دوباره برنامه را باز کنید. داده‌های برنامه را پاک نکنید.',
+                )),
+              ],
+            ),
           ),
         if (reason != null)
           ListTile(
@@ -110,12 +118,14 @@ class AndroidEngineSettings extends StatelessWidget {
                     ),
                   ),
           ),
-          LinearProgressIndicator(
-            value: status.operation == 'downloading' ? progress : null,
-            semanticsLabel: operation,
-          ),
+          if (status.operation == 'downloading')
+            EngineTransferProgress(received: status.downloaded, total: size, label: operation)
+          else
+            LinearProgressIndicator(semanticsLabel: operation),
         ],
-        if (update != null && !busy)
+        if (update != null && !busy && status.enabled &&
+            !status.requiresRestart && status.state != 'trial_activation' &&
+            status.state != 'rollback_required')
           ListTile(
             title: Text(
               tr(context, 'Download verified engine', 'دریافت موتور تأییدشده'),
@@ -124,7 +134,7 @@ class AndroidEngineSettings extends StatelessWidget {
               [
                 'yt-dlp $update · EJS ${status.updateEjs ?? '–'}',
                 if (size != null)
-                  '${MaterialLocalizations.of(context).formatDecimal(size)} ${tr(context, 'bytes', 'بایت')}',
+                  engineBytes(context, size),
               ].join('\n'),
               textDirection: TextDirection.ltr,
             ),
@@ -141,7 +151,10 @@ class AndroidEngineSettings extends StatelessWidget {
             ),
             subtitle: Text('yt-dlp $previous'),
             onTap: !busy && status.enabled
-                ? () => perform(AndroidEngineAction.rollback)
+                ? () async {
+                    final confirmed = await confirmEngineRecovery(context, restart: true, restore: false);
+                    if (confirmed && context.mounted) await perform(AndroidEngineAction.rollback);
+                  }
                 : null,
           ),
         if (status.canRestore)
@@ -154,7 +167,10 @@ class AndroidEngineSettings extends StatelessWidget {
               ),
             ),
             onTap: !busy && status.enabled
-                ? () => perform(AndroidEngineAction.restore)
+                ? () async {
+                    final confirmed = await confirmEngineRecovery(context, restart: true, restore: true);
+                    if (confirmed && context.mounted) await perform(AndroidEngineAction.restore);
+                  }
                 : null,
           ),
       ],
@@ -183,6 +199,16 @@ class AndroidEngineSettings extends StatelessWidget {
       'موتور با این نسخهٔ برنامه سازگار نیست',
     ),
     'cancelled' => tr(context, 'Download cancelled', 'دریافت لغو شد'),
+    'network_timeout' || 'network_transient' => tr(
+      context,
+      'Temporary network problem. Automatic updates may retry; you can also check again later.',
+      'اختلال موقت شبکه. به‌روزرسانی خودکار ممکن است دوباره تلاش کند؛ بعداً نیز می‌توانید بررسی کنید.',
+    ),
+    'release_unavailable' => tr(
+      context,
+      'The approved release feed is unavailable. Try again later.',
+      'مسیر انتشار تأییدشده در دسترس نیست. بعداً دوباره تلاش کنید.',
+    ),
     'storage_invalid' => tr(
       context,
       'Engine update storage is unavailable',

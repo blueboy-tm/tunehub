@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
-import 'package:tunehub_app/features/media_extraction/presentation/engine_settings.dart';
+import 'package:tunehub_app/features/media_extraction/presentation/engine_updates_page.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_app/features/settings/application/preferences_controller.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
@@ -57,7 +57,7 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => openAppPage(context, AppPage.storage),
                 ),
                 const Divider(),
-                const EngineSettings(),
+                const EngineUpdatesEntry(),
                 const Divider(),
                 ListTile(
                   title: Text(tr(context, 'Theme', 'پوسته')),
