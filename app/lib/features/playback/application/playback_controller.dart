@@ -137,10 +137,12 @@ class PlaybackController extends Notifier<PlaybackView> {
         sourceMode: recovery ? state.sourceMode : SourceSelectionMode.manual);
     var committed = false;
     await _enqueue(() async {
-      bool current() => _current(generation) && epoch == _sourceEpoch &&
+      bool owned() => _current(generation) && epoch == _sourceEpoch &&
           !cancel.isCompleted && identical(previous, _backend) &&
+          identical(state.request, original);
+      bool current() => owned() && state.phase == PlaybackPhase.active &&
           identical(policy, ref.read(providerPolicyControllerProvider)) &&
-          _enabled(original) && _enabled(nextRequest) && identical(state.request, original);
+          _enabled(original) && _enabled(nextRequest);
       bool sameRecording() => _sameSource(original.source, source) ||
           verifiedPlaybackSources(_switchItem(original), policy).any((s) => _sameSource(s, source));
       PlaybackBackend? staged;
@@ -254,12 +256,15 @@ class PlaybackController extends Notifier<PlaybackView> {
             if (recovery && current() && failureKind == PlaybackFailure.transientUpstream) {
               _recoveryMayFallback = true;
             }
-            if (paused && wasPlaying && !previous.snapshot.playing && !_pauseRequested && _enabled(original)) {
+            if (paused && wasPlaying && state.phase == PlaybackPhase.active &&
+                !previous.snapshot.playing && !_pauseRequested && _enabled(original)) {
               try { await previous.play(); } catch (_) { _fail(generation, original, 'playback_failed'); }
             }
-            if (current()) {
+            if (owned()) {
               state = state.copyWith(clearSourceTransition: true, recovering: false);
-              state = state.copyWith(rejectedSource: source, sourceIssue: issue);
+              if (state.phase == PlaybackPhase.active) {
+                state = state.copyWith(rejectedSource: source, sourceIssue: issue);
+              }
             }
           }
           if (identical(_sourceCancel, cancel)) _sourceCancel = null;
@@ -285,13 +290,15 @@ class PlaybackController extends Notifier<PlaybackView> {
       final first = _stageSource(request, item, request.source, restart: false, recovery: true);
       var epoch = _sourceEpoch;
       final restored = await first;
-      if (restored || epoch != _sourceEpoch || !_current(generation) || _pauseRequested || state.switchingSource ||
+      if (restored || epoch != _sourceEpoch || !_current(generation) ||
+          state.phase != PlaybackPhase.active || _pauseRequested || state.switchingSource ||
           !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
       if (_recoveryMayFallback && mode == SourceSelectionMode.automatic && state.sourceMode == mode) {
         final alternate = choices.where((s) => !_sameSource(s, request.source)).firstOrNull;
         if (alternate != null) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
-          if (epoch != _sourceEpoch || !_current(generation) || _pauseRequested || state.switchingSource ||
+          if (epoch != _sourceEpoch || !_current(generation) ||
+              state.phase != PlaybackPhase.active || _pauseRequested || state.switchingSource ||
               !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
           final next = _stageSource(request, item, alternate, restart: false, recovery: true);
           epoch = _sourceEpoch;
@@ -299,7 +306,7 @@ class PlaybackController extends Notifier<PlaybackView> {
         }
       }
       if (epoch == _sourceEpoch && _current(generation) && identical(state.request, request) &&
-          !state.switchingSource && !_pauseRequested) {
+          state.phase == PlaybackPhase.active && !state.switchingSource && !_pauseRequested) {
         if (_backend?.snapshot.ready == true && _backend?.snapshot.playing == true) return;
         _fail(generation, request, 'playback_failed');
       }

@@ -179,6 +179,24 @@ void main() {
     await f.controller.stop();
   });
 
+  test('policy change cancels the staged replacement and retains the active enabled source', () async {
+    final old = FakeBackend(), gate = Completer<void>();
+    final staged = FakeBackend(openGate: gate.future);
+    final f = _Fixture(players: [old, staged]);
+    await f.start();
+    final switching = f.controller.switchSource('SC', sc);
+    await pumpEventQueue();
+    f.container.read(providerPolicyControllerProvider.notifier).setEnabled('SC', false);
+    gate.complete();
+    await switching;
+    expect(staged.disposed, isTrue);
+    expect(old.disposed, isFalse);
+    expect(old.snapshot.playing, isTrue);
+    expect(f.view.request?.source.provider, 'YM');
+    expect(f.view.switchingSource, isFalse);
+    await f.controller.stop();
+  });
+
   for (final mode in SourceSelectionMode.values) {
     test('transient recovery respects ${mode.name} mode and attempt budget', () async {
       final old = FakeBackend(), alternate = FakeBackend();
