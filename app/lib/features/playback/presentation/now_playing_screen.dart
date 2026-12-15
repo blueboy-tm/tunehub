@@ -99,6 +99,7 @@ class NowPlayingScreen extends ConsumerWidget {
                             if (displayItem.artists.isNotEmpty)
                               Text(displayItem.artists.join(', ')),
                             Wrap(
+                              key: const Key('now-playing-current-source'),
                               alignment: WrapAlignment.center,
                               crossAxisAlignment: WrapCrossAlignment.center,
                               spacing: 8,

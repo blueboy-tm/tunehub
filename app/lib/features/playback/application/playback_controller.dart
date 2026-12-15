@@ -91,7 +91,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     final view = state;
     final request = view.request;
     if (request == null || request.possible || view.switchingQuality ||
-        (view.phase != PlaybackPhase.active && view.phase != PlaybackPhase.failed)) return;
+        (view.phase != PlaybackPhase.active && view.phase != PlaybackPhase.failed)) {
+      return;
+    }
     final item = _switchItem(request);
     final choices = verifiedPlaybackSources(item, ref.read(providerPolicyControllerProvider));
     final source = choices.where((s) => s.provider == provider && s.url == url).firstOrNull;
@@ -107,7 +109,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     if (_backend == null) return;
     if (restart && (view.sourceIssue != SourceSwitchIssue.timelineMismatch ||
-        view.rejectedSource == null || !_sameSource(view.rejectedSource!, source))) return;
+        view.rejectedSource == null || !_sameSource(view.rejectedSource!, source))) {
+      return;
+    }
     if (ref.read(playbackDiscoveryProvider).finding) {
       _detachDiscovery();
     }
@@ -176,10 +180,14 @@ class PlaybackController extends Notifier<PlaybackView> {
           await candidate.open(selected.format, volume: 0);
         }
         if (!current() || rejected.isCompleted ||
-            !await _awaitSnapshot(candidate, (s) => s.ready, interrupted)) return;
+            !await _awaitSnapshot(candidate, (s) => s.ready, interrupted)) {
+          return;
+        }
         await candidate.pause();
         if (!current() || rejected.isCompleted ||
-            !await _awaitSnapshot(candidate, (s) => !s.playing, interrupted)) return;
+            !await _awaitSnapshot(candidate, (s) => !s.playing, interrupted)) {
+          return;
+        }
         final oldSnapshot = previous.snapshot;
         if (!restart && !compatiblePlaybackTimeline(oldSnapshot, candidate.snapshot)) {
           issue = SourceSwitchIssue.timelineMismatch;
@@ -200,7 +208,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           issue = SourceSwitchIssue.timelineMismatch;
           await candidate.seek(target);
           if (!await _awaitSnapshot(candidate,
-              (s) => (s.position - target).inMilliseconds.abs() <= 250, interrupted)) return;
+              (s) => (s.position - target).inMilliseconds.abs() <= 250, interrupted)) {
+            return;
+          }
           issue = SourceSwitchIssue.unavailable;
         } else if (candidate.snapshot.position > const Duration(milliseconds: 250)) {
           await candidate.seek(Duration.zero);
@@ -210,7 +220,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           }
         }
         if (!current() || rejected.isCompleted || !sameRecording() ||
-            selected.needsRefresh(DateTime.now().toUtc())) return;
+            selected.needsRefresh(DateTime.now().toUtc())) {
+          return;
+        }
         final resume = wasPlaying && !_pauseRequested;
         if (resume && await _background?.activate() == false) return;
         if (!current() || rejected.isCompleted) return;
@@ -292,14 +304,18 @@ class PlaybackController extends Notifier<PlaybackView> {
       final restored = await first;
       if (restored || epoch != _sourceEpoch || !_current(generation) ||
           state.phase != PlaybackPhase.active || _pauseRequested || state.switchingSource ||
-          !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
+          !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) {
+        return;
+      }
       if (_recoveryMayFallback && mode == SourceSelectionMode.automatic && state.sourceMode == mode) {
         final alternate = choices.where((s) => !_sameSource(s, request.source)).firstOrNull;
         if (alternate != null) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
           if (epoch != _sourceEpoch || !_current(generation) ||
               state.phase != PlaybackPhase.active || _pauseRequested || state.switchingSource ||
-              !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
+              !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) {
+            return;
+          }
           final next = _stageSource(request, item, alternate, restart: false, recovery: true);
           epoch = _sourceEpoch;
           if (await next) return;

@@ -412,7 +412,11 @@ void main() {
     await tester.pumpAndSettle();
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    final menu = find.byType(SortMenu).first;
+    // A keyed finder can return an empty result while the lazy header is
+    // unmounted. A .first finder throws before scrollUntilVisible can help.
+    final menu = find.byKey(const ValueKey(
+      ('catalog-sort', (MusicKind.track, false, ReleaseType.track)),
+    ));
     await _revealDetail(tester, menu);
     await tester.tap(menu);
     await tester.pumpAndSettle();

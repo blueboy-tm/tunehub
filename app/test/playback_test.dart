@@ -679,7 +679,13 @@ void main() {
     expect(find.text('Now Playing'), findsOneWidget);
     expect(find.text('Selected track'), findsOneWidget);
     expect(find.text('An artist'), findsOneWidget);
-    expect(find.text('SoundCloud'), findsOneWidget);
+    final currentSource = find.byKey(const Key('now-playing-current-source'));
+    expect(find.descendant(of: currentSource, matching: find.text('SoundCloud')),
+        findsOneWidget);
+    final sourceRow = find.widgetWithText(ListTile, 'SoundCloud');
+    expect(sourceRow, findsOneWidget);
+    expect(find.descendant(of: sourceRow, matching: find.text('Current stream')),
+        findsOneWidget);
     expect(find.byType(Artwork), findsOneWidget);
     expect(find.byType(MiniPlayer), findsNothing);
     expect(backend.opens, 1);
