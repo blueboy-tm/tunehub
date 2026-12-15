@@ -8,6 +8,7 @@ old phase proposals. Read AGENTS.md at repository root before implementing.
 - [Roadmap and status](ROADMAP.md)
 - [Goal 6 implementation specification](goals/06/README.md)
 - [Goals 7–9](goals/07-09.md)
+- [Visual direction](design/visual-direction.md) and [brand assets/provenance](design/assets.md)
 
 ## Current architecture and operational contracts
 - [Architecture overview](architecture/OVERVIEW.md)

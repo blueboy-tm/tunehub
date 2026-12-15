@@ -4,12 +4,12 @@
 
 - Read [docs/README.md](docs/README.md), [docs/ROADMAP.md](docs/ROADMAP.md)
   and the selected goal's specification before editing. Goals 1–5 are merged;
-  Goal 6 is the next milestone. Do not start unrelated goals.
+  Goal 6 is the next milestone; start 6.1A localization before 6.2 UI. Do not start unrelated goals.
 - Follow [architecture](docs/architecture/OVERVIEW.md) and the active technical
   contracts. Historical reports are evidence, not current implementation instructions.
 - One bounded task/PR at a time. Inspect existing code/tests before designing;
   reuse existing services. Keep changes focused, avoid opportunistic refactors.
-  Do not start visual implementation before owner-approved visual direction.
+  Follow [visual direction](docs/design/visual-direction.md) and [asset contract](docs/design/assets.md). Do not copy the reference dashboard; use approved UX goals and local shared branding components. Review material visual decisions with the owner.
 - Record exact scope, files changed, checks run, counts, device/build evidence,
   remaining limitations and next task. Update goal status only with evidence.
   Stop on failed required tests. No push, merge, deploy or release outside owner approval.

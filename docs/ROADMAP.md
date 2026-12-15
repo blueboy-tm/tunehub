@@ -9,17 +9,16 @@ do not renumber completed work or reinterpret historical phase reports.
 | --- | --- | --- |
 | 1–4 | Core, discovery/provider integration, identity/catalog/artwork and architecture | Merged |
 | 5 | Extraction, managed runtimes, secure native audio/video, mobile background audio | Merged (development milestone) |
-| 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | Planned; visual reference pending |
+| 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | Visual direction documented; 6.1A implementation next |
 | 7 | [Music Library](goals/07-09.md#goal-7--music-library) | Planned |
 | 8 | [Recommendation & Queue](goals/07-09.md#goal-8--recommendation--queue) | Planned |
 | 9 | [Production Release](goals/07-09.md#goal-9--production-release) | Planned |
 
 ## Implementation workflow
 
-1. Owner supplies a visual reference and approves a separate visual-direction
-   document. Do not invent the final palette/font/theme from these UX specs.
+1. Follow the supplied mood reference and [visual-direction specification](design/visual-direction.md), with [asset provenance](design/assets.md). Do not copy the reference layout or invent unsupported UI data. Review token/typography refinements during 6.2.
 2. Start feature/production-ui from the accepted documentation/master baseline.
-   Complete localization foundation (6.1A) before the new UI, and shared sorting (6.3A) before Search/Details. Select one numbered task from Goal 6; each has dependencies, non-goals,
+   First implement localization foundation (6.1A) before the new UI, and shared sorting (6.3A) before Search/Details. Select one numbered task from Goal 6; each has dependencies, non-goals,
    acceptance checks and tests. Split further only when needed; keep IDs.
 3. Inspect actual code and tests; report plan, then implement and validate the
    chosen task only. No broad migration or unrelated dependency upgrades.

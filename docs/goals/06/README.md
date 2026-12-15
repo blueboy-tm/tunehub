@@ -2,9 +2,7 @@
 
 Status: **planned**, no code changed by this specification. Read AGENTS.md
 and the architecture index first. UX decisions consolidate the owner's
-requirements and agreed design direction. The final visual language is
-pending a separate owner-supplied image/reference document; conceptual
-examples are not final art or a mandate to copy other music apps.
+requirements and agreed design direction. The owner supplied and approved the visual mood; see [visual direction](../../design/visual-direction.md) and [assets](../../design/assets.md). The image is not a UX layout specification; actual UI remains to be implemented.
 
 ## Product principles
 
@@ -18,21 +16,20 @@ examples are not final art or a mandate to copy other music apps.
   no automatic promotion of Possible Sources or Spotify playback.
 - Continuous Experience: a single session across screens, system media
   controls and background; audio continues in Video mode on mobile.
-- Artwork-first, adaptive, accessible, resource-based multilingual localization including RTL; visual reference
-  will specify colors, typography, shape, motion and density.
+- Artwork-first, adaptive, accessible, resource-based multilingual localization including RTL; follow the visual-direction and asset contracts.
 - Performance by design: bounded concurrency/caches, no unnecessary native
   player creation, no expensive animation/decoder activity in background.
 
 ## Task order and completion ledger
 
-Every row starts Planned. Update evidence and status only after completing
+Implementation rows start Planned. Update evidence and status only after completing
 that task; a prepared patch is not a verified result. Subtasks may have
 separate PRs. Dependencies are explicit; do not implement future features
 merely to make a mockup look complete.
 
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
-| 6.1 | [UX contracts and visual direction gate](6.1-ux-contracts.md) | Goal 5 | Awaiting visual reference |
+| 6.1 | [UX contracts and visual direction](6.1-ux-contracts.md) | Goal 5 | Complete — documentation and initial asset baseline; implementation review in 6.2+ |
 | 6.1A | [Official Flutter localization foundation](6.1A-localization.md) | 6.1 UX contracts; independent of visual reference | Planned |
 | 6.2 | [Design system and responsive shell](6.2-shell-design-system.md) | 6.1 visual approval, 6.1A | Planned |
 | 6.3 | [Stable progressive loading](6.3-progressive-loading.md) | 6.2 | Planned |
