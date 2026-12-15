@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/search/presentation/search_home.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/domain/catalog_sort.dart';
 import 'package:tunehub_app/shared/application/sort_preferences.dart';
 import 'package:tunehub_app/shared/widgets/sort_menu.dart';
@@ -28,6 +31,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _sortProjection = CatalogSortProjection();
   final _scroll = ScrollController();
   String? _lastQuery;
+  bool _showSources = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _input.text = ref.read(searchControllerProvider).query;
+  }
+
+  void _searchFromHistory(String query) {
+    _input.text = query;
+    ref.read(searchControllerProvider.notifier).submit(query);
+    _focus.unfocus();
+  }
 
   void _activity(bool active) {
     _sortProjection.busy = active;
@@ -57,10 +73,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final view = ref.watch(searchControllerProvider);
     final controller = ref.read(searchControllerProvider.notifier);
     final preferences = ref.watch(sortPreferencesProvider);
+    final l = AppLocalizations.of(context)!;
     if (_lastQuery != view.query) {
       _sortProjection.clear();
       _sortProjection.busy = false;
       _lastQuery = view.query;
+      _showSources = false;
     }
     final fields = switch (_kind) {
       MusicKind.artist => {SortField.title},
@@ -116,7 +134,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               onChanged: controller.submit,
                               onSubmitted: (value) {
                                 _focus.unfocus();
-                                if (!view.searching) controller.submit(value);
+                                controller.submit(value);
                               },
                               decoration: InputDecoration(
                                 labelText: AppLocalizations.of(context)!.searchMusic,
@@ -179,153 +197,180 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                               );
                               if (selected != null && mounted) {
-                                _input.text = selected;
-                                controller.submit(selected);
+                                _searchFromHistory(selected);
                               }
                             },
                           ),
                         ],
                       ),
-                      if (view.query.isNotEmpty) ...[
-                        const SizedBox(height: 14),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 4,
-                          children: [
-                            ChoiceChip(
-                              label: Text(AppLocalizations.of(context)!.all),
-                              selected: _kind == null,
-                              onSelected: (_) => setState(() {
-                                _sortProjection.busy = false;
-                                _kind = null;
-                                _release = null;
-                              }),
-                            ),
-                            for (final kind in MusicKind.values)
-                              ChoiceChip(
-                                label: Text(kindName(context, kind)),
-                                selected: _kind == kind,
-                                onSelected: (_) => setState(() {
-                                  _sortProjection.busy = false;
-                                  _kind = kind;
-                                  _release = null;
-                                }),
-                              ),
-                          ],
-                        ),
-                        if (_kind == MusicKind.album)
-                          Wrap(
-                            spacing: 8,
-                            children: [
-                              for (final type in releaseSections)
-                                ChoiceChip(
-                                  label: Text(releaseName(context, type)),
-                                  selected: _release == type,
-                                  onSelected: (selected) => setState(
-                                    () {
-                                      _sortProjection.busy = false;
-                                      _release = selected ? type : null;
-                                    },
+                      Expanded(
+                        child: view.query.isEmpty
+                            ? SearchHome(
+                                history: view.history,
+                                onSearch: _searchFromHistory,
+                                onFocusSearch: _focus.requestFocus,
+                              )
+                            : SortInteraction(
+                                key: ValueKey(scope),
+                                onActivity: _activity,
+                                child: NotificationListener<ScrollUpdateNotification>(
+                                  onNotification: (notification) {
+                                    if (notification.metrics.pixels > 0) {
+                                      controller.lockOrder();
+                                    }
+                                    return false;
+                                  },
+                                  child: CustomScrollView(
+                                    controller: _scroll,
+                                    key: PageStorageKey(('search-scroll', view.query, _kind, _release)),
+                                    slivers: [
+                                      SliverToBoxAdapter(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                                          children: [
+                                            const SizedBox(height: 14),
+                                            Wrap(
+                                              spacing: 8,
+                                              runSpacing: 4,
+                                              children: [
+                                                ChoiceChip(
+                                                  label: Text(AppLocalizations.of(context)!.all),
+                                                  selected: _kind == null,
+                                                  onSelected: (_) => setState(() {
+                                                    _sortProjection.busy = false;
+                                                    _kind = null;
+                                                    _release = null;
+                                                  }),
+                                                ),
+                                                for (final kind in MusicKind.values)
+                                                  ChoiceChip(
+                                                    label: Text(kindName(context, kind)),
+                                                    selected: _kind == kind,
+                                                    onSelected: (_) => setState(() {
+                                                      _sortProjection.busy = false;
+                                                      _kind = kind;
+                                                      _release = null;
+                                                    }),
+                                                  ),
+                                              ],
+                                            ),
+                                            if (_kind == MusicKind.album)
+                                              Wrap(
+                                                spacing: 8,
+                                                children: [
+                                                  for (final type in releaseSections)
+                                                    ChoiceChip(
+                                                      label: Text(releaseName(context, type)),
+                                                      selected: _release == type,
+                                                      onSelected: (selected) => setState(
+                                                        () {
+                                                          _sortProjection.busy = false;
+                                                          _release = selected ? type : null;
+                                                        },
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            if (items.isNotEmpty)
+                                              Wrap(
+                                                crossAxisAlignment: WrapCrossAlignment.center,
+                                                alignment: WrapAlignment.spaceBetween,
+                                                children: [
+                                                  SortMenu(
+                                                    key: const Key('search-sort'),
+                                                    options: options,
+                                                    selected: selected,
+                                                    onSelected: (sort) => _chooseSort(sortScope, sort),
+                                                  ),
+                                                  if (selected != MusicSort.original)
+                                                    Text(AppLocalizations.of(context)!.sortLoadedOnly,
+                                                        style: Theme.of(context).textTheme.bodySmall),
+                                                ],
+                                              ),
+                                            const SizedBox(height: BrandSpace.sm),
+                                            if (view.enabled.isNotEmpty)
+                                              Align(
+                                                alignment: AlignmentDirectional.centerStart,
+                                                child: TextButton.icon(
+                                                  key: const Key('search-source-status'),
+                                                  onPressed: () => setState(() => _showSources = !_showSources),
+                                                  icon: Icon(_showSources ? AppIcons.info : AppIcons.dotsThree),
+                                                  label: Text(
+                                                    view.searching ? l.searchSourceProgress :
+                                                    view.hasProviderFailure || view.error != null
+                                                        ? l.searchSourceIncomplete
+                                                        : l.searchSourceReady,
+                                                  ),
+                                                ),
+                                              ),
+                                            if (_showSources)
+                                              ProviderStatus(statuses: view.snapshot?.providers ?? {}),
+                                            CatalogProgress(active: view.searching),
+                                          ],
+                                        ),
+                                      ),
+                                      if (items.isEmpty)
+                                        SliverToBoxAdapter(
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(vertical: BrandSpace.md),
+                                            child: view.searching
+                                                ? const CatalogSkeleton(key: Key('search-skeleton'))
+                                                : view.enabled.isEmpty
+                                                    ? ContentState(
+                                                        kind: ContentStateKind.empty,
+                                                        message: l.enableAProviderInSettings,
+                                                        action: TextButton(
+                                                          onPressed: () => openAppPage(context, AppPage.settings),
+                                                          child: Text(l.settings),
+                                                        ),
+                                                      )
+                                                    : view.error != null || view.hasProviderFailure
+                                                        ? ContentState(
+                                                            kind: ContentStateKind.error,
+                                                            message: l.searchFailed,
+                                                            action: TextButton(onPressed: controller.retry, child: Text(l.retry)),
+                                                          )
+                                                        : ContentState(
+                                                            kind: ContentStateKind.empty,
+                                                            message: l.noMatchingResults,
+                                                          ),
+                                          ),
+                                        )
+                                      else
+                                        SliverList.builder(
+                                          itemCount: items.length,
+                                          findChildIndexCallback: (key) => indexes[key],
+                                          itemBuilder: (context, index) {
+                                            final sorted = items[index];
+                                            final result = sorted.item;
+                                            return CatalogAnchorRow(
+                                              key: ValueKey(sorted.id),
+                                              anchor: _anchor,
+                                              section: ('search', result.kind),
+                                              identity: sorted.id,
+                                              aliases: result.links.values.toSet(),
+                                              child: ItemTile(item: result, compact: true),
+                                            );
+                                          },
+                                        ),
+                                      if (showPartial)
+                                        SliverToBoxAdapter(
+                                          child: ContentState(
+                                            key: const Key('search-partial'),
+                                            kind: ContentStateKind.error,
+                                            message: l.partialResults,
+                                            action: TextButton(
+                                              onPressed: view.searching ? null : controller.retry,
+                                              child: Text(l.retry),
+                                            ),
+                                          ),
+                                        ),
+                                      const SliverToBoxAdapter(child: SizedBox(height: BrandSpace.xl)),
+                                    ],
                                   ),
                                 ),
-                            ],
-                          ),
-                        if (items.isNotEmpty)
-                          Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            alignment: WrapAlignment.spaceBetween,
-                            children: [
-                              SortMenu(
-                                key: const Key('search-sort'),
-                                options: options,
-                                selected: selected,
-                                onSelected: (sort) => _chooseSort(sortScope, sort),
                               ),
-                              if (selected != MusicSort.original)
-                                Text(AppLocalizations.of(context)!.sortLoadedOnly,
-                                    style: Theme.of(context).textTheme.bodySmall),
-                            ],
-                          ),
-                        const SizedBox(height: 8),
-                        ProviderStatus(
-                          statuses: view.snapshot?.providers ?? {},
-                        ),
-                        const SizedBox(height: 8),
-                        CatalogProgress(active: view.searching),
-                        Expanded(
-                          child: SortInteraction(
-                            key: ValueKey(scope),
-                            onActivity: _activity,
-                            child: items.isEmpty
-                              ? ListView(
-                                  key: ValueKey(('search-state', scope)),
-                                  children: [
-                                    if (view.searching)
-                                      const CatalogSkeleton(key: Key('search-skeleton'))
-                                    else if (view.error != null || view.hasProviderFailure)
-                                      ContentState(
-                                        kind: ContentStateKind.error,
-                                        message: AppLocalizations.of(context)!.searchFailed,
-                                        action: TextButton(
-                                          onPressed: controller.retry,
-                                          child: Text(AppLocalizations.of(context)!.retry),
-                                        ),
-                                      )
-                                    else
-                                      ContentState(
-                                        kind: ContentStateKind.empty,
-                                        message: view.enabled.isEmpty
-                                            ? AppLocalizations.of(context)!.enableAProviderInSettings
-                                            : AppLocalizations.of(context)!.noMatchingResults,
-                                      ),
-                                  ],
-                                )
-                              : NotificationListener<ScrollUpdateNotification>(
-                                onNotification: (notification) {
-                                  if (notification.metrics.pixels > 0) {
-                                    controller.lockOrder();
-                                  }
-                                  return false;
-                                },
-                                child: ListView.builder(
-                                  controller: _scroll,
-                                  key: PageStorageKey((
-                                    'search-scroll',
-                                    view.query,
-                                    _kind,
-                                    _release,
-                                  )),
-                                  itemCount: items.length + (showPartial ? 1 : 0),
-                                  findChildIndexCallback: (key) => indexes[key],
-                                  itemBuilder: (context, index) {
-                                    if (index == items.length) {
-                                      return ContentState(
-                                        key: const Key('search-partial'),
-                                        kind: ContentStateKind.error,
-                                        message: AppLocalizations.of(context)!.partialResults,
-                                        action: TextButton(
-                                          onPressed: view.searching ? null : controller.retry,
-                                          child: Text(AppLocalizations.of(context)!.retry),
-                                        ),
-                                      );
-                                    }
-                                    final sorted = items[index];
-                                    final result = sorted.item;
-                                    final id = sorted.id;
-                                    return CatalogAnchorRow(
-                                      key: ValueKey(id),
-                                      anchor: _anchor,
-                                      section: ('search', result.kind),
-                                      identity: id,
-                                      aliases: result.links.values.toSet(),
-                                      child: ItemTile(item: result),
-                                    );
-                                  },
-                                ),
-                              ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ],
                   );
                 },
