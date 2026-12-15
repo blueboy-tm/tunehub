@@ -1256,6 +1256,8 @@
   "@homeIntroduction": {"description":"Home introduction."},
   "homeRecentEmpty": "Open an artist, album or track to see it here again.",
   "@homeRecentEmpty": {"description":"Empty recently viewed section, not listening history."},
+  "searchViewMore": "View more",
+  "@searchViewMore": {"description":"Open the full loaded results for a search category."},
   "viewAllRecent": "View all",
   "@viewAllRecent": {"description":"Open the full recently viewed page."},
   "searchSourceStatus": "Source status",

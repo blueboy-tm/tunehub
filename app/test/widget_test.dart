@@ -17,6 +17,7 @@ import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/shared/widgets/sort_menu.dart';
 import 'package:tunehub_app/shared/domain/catalog_sort.dart';
+import 'package:tunehub_app/features/search/presentation/search_result_sections.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 class CountingProvider implements DetailProvider, IdentitySearchProvider {
@@ -356,6 +357,111 @@ void main() {
     expect(find.text('Play'), findsNothing);
     expect(provider.queries, ['Song']);
     expect(provider.lookups, 0);
+  });
+
+  test('grouped search preserves exact row IDs and relative category order', () {
+    MusicItem item(MusicKind kind, String name) => MusicItem(
+      kind: kind, name: name, links: {'Spotify': 'https://example.test/$name'},
+    );
+    final rows = catalogSortRows([
+      item(MusicKind.track, 'Track Z'),
+      item(MusicKind.artist, 'Artist B'),
+      item(MusicKind.album, 'Release A'),
+      item(MusicKind.track, 'Track A'),
+      item(MusicKind.artist, 'Artist A'),
+    ], (item) => item.links.values.single);
+    final grouped = groupSearchResults(rows);
+    expect(grouped.keys, searchSectionOrder);
+    expect(grouped[MusicKind.artist], [rows[1], rows[4]]);
+    expect(grouped[MusicKind.album], [rows[2]]);
+    expect(grouped[MusicKind.track], [rows[0], rows[3]]);
+  });
+
+  testWidgets('search overview previews categories and View more uses loaded results', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final provider = CountingProvider('Spotify');
+    final response = Completer<ProviderResult>();
+    provider.pending['Mix'] = response;
+    final discovery = model([provider]);
+    discovery.updateSettings(active: {'Spotify'}, languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Mix');
+    await tester.pump(const Duration(milliseconds: 60));
+    response.complete(ProviderResult([
+      for (var i = 0; i < 5; i++) ...[
+        Hit(kind: 'artists', platform: 'Spotify', id: 'artist$i',
+          title: 'Artist $i', url: 'https://example.test/artist/$i'),
+        Hit(kind: 'albums', platform: 'Spotify', id: 'release$i',
+          title: 'Release $i', url: 'https://example.test/release/$i',
+          artists: ['Artist $i']),
+        provider.hit('Track $i'),
+      ],
+    ]));
+    await tester.pumpAndSettle();
+    final rows = List.of(discovery.searchRows);
+    final calls = List.of(provider.queries);
+    final artists = find.byKey(const ValueKey(('search-section', MusicKind.artist)));
+    final releases = find.byKey(const ValueKey(('search-section', MusicKind.album)));
+    final tracks = find.byKey(const ValueKey(('search-section', MusicKind.track)));
+    expect(artists, findsOneWidget);
+    expect(releases, findsOneWidget);
+    expect(tracks, findsOneWidget);
+    final artistRows = rows.where((row) => row.kind == MusicKind.artist).toList();
+    expect(artistRows.length, greaterThan(3));
+    final hiddenArtist = artistRows.last.name;
+    final artistRail = find.byKey(const PageStorageKey(('search-rail', MusicKind.artist)));
+    final releaseRail = find.byKey(const PageStorageKey(('search-rail', MusicKind.album)));
+    final vertical = find.descendant(
+      of: find.byKey(const PageStorageKey(('search-scroll', 'Mix', null, null))),
+      matching: find.byWidgetPredicate((widget) =>
+          widget is Scrollable && axisDirectionToAxis(widget.axisDirection) == Axis.vertical),
+    );
+    Finder horizontal(Finder rail) => find.descendant(
+      of: rail, matching: find.byType(Scrollable),
+    );
+    expect(tester.widget<ListView>(artistRail).scrollDirection, Axis.horizontal);
+    expect(find.descendant(of: artists, matching: find.text(hiddenArtist)).hitTestable(),
+        findsNothing);
+    await tester.ensureVisible(artistRail);
+    await tester.pumpAndSettle();
+    final verticalPosition = tester.state<ScrollableState>(vertical).position;
+    final before = verticalPosition.pixels;
+    await tester.drag(artistRail, const Offset(-220, 0));
+    await tester.pumpAndSettle();
+    final artistPosition = tester.state<ScrollableState>(horizontal(artistRail)).position;
+    expect(artistPosition.pixels, greaterThan(0));
+    expect(verticalPosition.pixels, closeTo(before, .1));
+    final releaseRows = rows.where((row) => row.kind == MusicKind.album).toList();
+    expect(releaseRows.length, greaterThan(3));
+    await tester.scrollUntilVisible(releaseRail, 150, scrollable: vertical);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListView>(releaseRail).scrollDirection, Axis.horizontal);
+    final releasePosition = tester.state<ScrollableState>(horizontal(releaseRail)).position;
+    expect(releasePosition.pixels, 0);
+    await tester.drag(releaseRail, const Offset(-220, 0));
+    await tester.pumpAndSettle();
+    expect(releasePosition.pixels, greaterThan(0));
+    expect(provider.queries, calls);
+    final more = find.byKey(const ValueKey(('search-view-more', MusicKind.artist)));
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(artists, findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Artists'), findsOneWidget);
+    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Artists')).selected, isTrue);
+    final scroll = find.byKey(const PageStorageKey(('search-scroll', 'Mix', MusicKind.artist, null)));
+    await tester.scrollUntilVisible(find.widgetWithText(ItemTile, hiddenArtist), 160,
+      scrollable: find.descendant(of: scroll, matching: find.byType(Scrollable)));
+    expect(find.widgetWithText(ItemTile, hiddenArtist), findsOneWidget);
+    expect(find.widgetWithText(ItemTile, 'Release 0'), findsNothing);
+    expect(discovery.searchRows, rows);
+    expect(provider.queries, calls);
+    expect(provider.lookups, 0);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('search sort is local, resets and keeps its choice per category', (tester) async {

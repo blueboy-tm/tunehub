@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:tunehub_app/features/search/presentation/search_home.dart';
+import 'search_result_sections.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/domain/catalog_sort.dart';
@@ -59,6 +60,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.read(sortPreferencesProvider.notifier).select(scope, sort);
   }
 
+  // A category choice is intentional navigation within the same search.
+  // It never submits another query or changes the loaded provider results.
+  void _selectKind(MusicKind? kind) {
+    if (_kind == kind && _release == null) return;
+    _focus.unfocus();
+    if (_scroll.positions.length == 1) _scroll.jumpTo(0);
+    setState(() {
+      _sortProjection.busy = false;
+      _kind = kind;
+      _release = null;
+    });
+  }
+
   @override
   void dispose() {
     _anchor.dispose();
@@ -94,8 +108,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             constraints: BoxConstraints(maxWidth: viewportSize.width.clamp(0.0, 1000.0).toDouble()),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Builder(
-                builder: (context) {
+              child: LayoutBuilder(
+                builder: (context, constraints) {
                   final filtered = view.rows
                       .where((item) => _kind == null || item.kind == _kind)
                       .where(
@@ -120,6 +134,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     for (final (index, row) in items.indexed)
                       ValueKey(row.id): index,
                   };
+                  final overview = _kind == null
+                      ? groupSearchResults(items)
+                      : const <MusicKind, List<CatalogSortRow>>{};
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -237,21 +254,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                 ChoiceChip(
                                                   label: Text(AppLocalizations.of(context)!.all),
                                                   selected: _kind == null,
-                                                  onSelected: (_) => setState(() {
-                                                    _sortProjection.busy = false;
-                                                    _kind = null;
-                                                    _release = null;
-                                                  }),
+                                                  onSelected: (_) => _selectKind(null),
                                                 ),
                                                 for (final kind in MusicKind.values)
                                                   ChoiceChip(
                                                     label: Text(kindName(context, kind)),
                                                     selected: _kind == kind,
-                                                    onSelected: (_) => setState(() {
-                                                      _sortProjection.busy = false;
-                                                      _kind = kind;
-                                                      _release = null;
-                                                    }),
+                                                    onSelected: (_) => _selectKind(kind),
                                                   ),
                                               ],
                                             ),
@@ -338,7 +347,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                           ),
                                           ),
                                         )
-                                      else
+                                      else if (_kind == null) ...[
+                                        for (final kind in searchSectionOrder)
+                                          if (overview[kind]!.isNotEmpty)
+                                            SearchResultSection(
+                                              key: ValueKey(('search-section', kind)),
+                                              kind: kind,
+                                              rows: overview[kind]!,
+                                              width: constraints.maxWidth,
+                                              anchor: _anchor,
+                                              onViewMore: () => _selectKind(kind),
+                                            ),
+                                      ] else
                                         SliverList.builder(
                                           itemCount: items.length,
                                           findChildIndexCallback: (key) => indexes[key],
