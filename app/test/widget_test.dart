@@ -196,6 +196,29 @@ Widget _detailHarness(Discovery discovery, DetailEntry entry) => ProviderScope(
   child: MaterialApp(supportedLocales: AppLocalizations.supportedLocales, localizationsDelegates: AppLocalizations.localizationsDelegates, home: DetailScreen(entry: entry)),
 );
 
+/// Target the outer detail viewport, not the filter's internal Scrollable.
+Finder _detailScrollable() => find.descendant(
+  of: find.byType(CustomScrollView),
+  matching: find.byType(Scrollable),
+).first;
+
+/// Lazy slivers need to build the target before ensureVisible can reveal it.
+/// Start from the top when the target is not mounted (it may be above us).
+Future<void> _revealDetail(WidgetTester tester, Finder target) async {
+  final scrollable = _detailScrollable();
+  if (target.evaluate().isEmpty) {
+    final position = tester.state<ScrollableState>(scrollable).position;
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
+    if (target.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(target, 120, scrollable: scrollable);
+    }
+  }
+  expect(target, findsOneWidget);
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+}
+
 /// Tap the actual interactive menu row, not its non-hit-testable Text child.
 Future<void> _selectSortOption(WidgetTester tester, MusicSort value) async {
   final item = find.byWidgetPredicate(
@@ -370,7 +393,8 @@ void main() {
   });
 
   testWidgets('artist local filter composes with sort without provider operations', (tester) async {
-    final discovery = model([]);
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
     addTearDown(discovery.dispose);
     final entry = discovery.entryFor(MusicItem(kind: MusicKind.artist,
       name: 'Artist', links: {'Spotify': 'https://example.test/artist'}));
@@ -383,22 +407,32 @@ void main() {
     await tester.pumpWidget(_detailHarness(discovery, entry));
     await tester.pumpAndSettle();
     final filter = find.byKey(const Key('artist-catalog-filter'));
-    await tester.ensureVisible(filter);
+    await _revealDetail(tester, filter);
     await tester.enterText(filter, 'Song');
     await tester.pumpAndSettle();
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     final menu = find.byType(SortMenu).first;
-    if (menu.evaluate().isEmpty) {
-      await tester.scrollUntilVisible(menu, 120, scrollable: find.byType(Scrollable).first);
-    }
-    await tester.ensureVisible(menu);
+    await _revealDetail(tester, menu);
     await tester.tap(menu);
     await tester.pumpAndSettle();
     await _selectSortOption(tester, MusicSort.titleAsc);
+    // Selecting a sort intentionally returns to the top of the detail view.
+    // Re-materialize the lazy sort header and rows before checking the result.
+    await _revealDetail(tester, menu);
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    final first = find.widgetWithText(ItemTile, 'Song A');
+    final second = find.widgetWithText(ItemTile, 'Song Z');
+    await _revealDetail(tester, first);
+    await _revealDetail(tester, second);
+    expect(first, findsOneWidget);
+    expect(second, findsOneWidget);
+    expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(second).dy));
     expect(find.widgetWithText(ItemTile, 'Other'), findsNothing);
     expect(entry.rows(MusicKind.track).map((row) => row.name), ['Song Z', 'Other', 'Song A']);
-    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    expect(provider.queries, isEmpty);
+    expect(provider.lookups, 0);
+    expect(provider.identitySearches, 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -681,22 +715,41 @@ void main() {
     await tester.pumpWidget(
       _detailHarness(discovery, entry),
     );
-    final tile = find.text('Alternate versions');
-    if (tile.evaluate().isEmpty) {
-      await tester.scrollUntilVisible(tile, 100, scrollable: find.byType(Scrollable).first);
-    }
-    await tester.ensureVisible(tile);
     await tester.pumpAndSettle();
+    final expansion = find.byKey(PageStorageKey(('detail-versions', entry.key)));
+    final tile = find.descendant(of: expansion, matching: find.text('Alternate versions'));
+    final alternate = find.text('https://example.test/alternate');
+    await _revealDetail(tester, tile);
     await tester.tap(tile);
     await tester.pumpAndSettle();
+    expect(alternate, findsOneWidget);
     await tester.tap(tile);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1800));
+    expect(alternate, findsNothing);
+    await tester.tap(tile);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 2400));
+    expect(alternate, findsOneWidget);
+
+    // Move the outer viewport beyond the lazy header's cache, then return
+    // to its saved pixel offset instead of assuming inverse drag distances.
+    final position = tester.state<ScrollableState>(_detailScrollable()).position;
+    final before = position.pixels;
+    position.jumpTo((before + 1800).clamp(
+        position.minScrollExtent, position.maxScrollExtent).toDouble());
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+    expect(position.pixels, greaterThan(before));
+    expect(tile.hitTestable(), findsNothing);
+    position.jumpTo(before);
+    await tester.pumpAndSettle();
+    expect(position.pixels, closeTo(before, 1));
+    await _revealDetail(tester, tile);
     expect(tile, findsOneWidget);
+    // PageStorage restores the expansion, including its child content.
+    expect(alternate, findsOneWidget);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(alternate, findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
