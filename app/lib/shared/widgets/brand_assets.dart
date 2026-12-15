@@ -72,6 +72,7 @@ class ProviderMark extends StatelessWidget {
     final name = providerNames[provider] ?? provider;
     final asset = BrandAssets.providers[provider];
     final color = BrandAssets.providerColor(provider, Theme.of(context), muted: muted);
+    final twoTone = provider == 'Y' || provider == 'YM';
     Widget fallback() => FittedBox(child: Text(name));
     return Semantics(
       label: name,
@@ -86,12 +87,33 @@ class ProviderMark extends StatelessWidget {
                 fit: BoxFit.contain,
                 excludeFromSemantics: true,
                 matchTextDirection: false,
-                // Brand-family color preserves the existing vector shape.
-                colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+                // Tint only the red region of the two-tone YouTube marks.
+                // A whole-picture filter would turn the white details red.
+                colorMapper: twoTone ? ProviderAccentMapper(color) : null,
+                colorFilter: twoTone ? null : ColorFilter.mode(color, BlendMode.srcIn),
                 placeholderBuilder: (_) => fallback(),
                 errorBuilder: (_, _, _) => fallback(),
               ),
       ),
     );
   }
+}
+
+/// Replace the red asset fill without recoloring its white details. Value
+/// equality allows flutter_svg's cache to reuse the parsed colorway.
+@immutable
+class ProviderAccentMapper extends ColorMapper {
+  const ProviderAccentMapper(this.accent);
+  final Color accent;
+
+  @override
+  Color substitute(String? id, String elementName, String attributeName, Color color) =>
+      color == const Color(0xffff0000) ? accent : color;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ProviderAccentMapper && other.accent == accent;
+
+  @override
+  int get hashCode => accent.hashCode;
 }

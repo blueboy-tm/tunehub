@@ -7,6 +7,7 @@ import 'package:tunehub_app/features/playback/application/quality_preferences.da
 import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
+import 'package:tunehub_app/shared/widgets/brand_dropdown.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/media_extraction/presentation/engine_updates_page.dart';
@@ -40,7 +41,7 @@ class SettingsScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(BrandSpace.lg),
           children: [
             _SettingsGroup(title: l.settingsAppearance, children: [
-              _ChoiceSetting(title: l.theme, child: _SettingDropdown<ThemeMode>(
+              BrandChoiceSetting(title: l.theme, child: BrandDropdown<ThemeMode>(
                 key: const Key('theme-setting'),
                 label: l.theme,
                 value: preferences.theme,
@@ -51,7 +52,7 @@ class SettingsScreen extends ConsumerWidget {
                 ],
                 onChanged: (mode) => prefs.update(theme: mode),
               )),
-              _ChoiceSetting(title: l.language, child: _SettingDropdown<String>(
+              BrandChoiceSetting(title: l.language, child: BrandDropdown<String>(
                 key: const Key('language-setting'),
                 label: l.language,
                 value: localeSelectionValue(preferences.localeTag),
@@ -180,68 +181,6 @@ class _SettingsGroup extends StatelessWidget {
   );
 }
 
-class _ChoiceSetting extends StatelessWidget {
-  const _ChoiceSetting({required this.title, required this.child, this.subtitle});
-  final String title;
-  final String? subtitle;
-  final Widget child;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(BrandSpace.md),
-    child: LayoutBuilder(builder: (context, constraints) {
-      final label = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
-        if (subtitle != null) Text(subtitle!),
-      ]);
-      if (constraints.maxWidth < 480 || MediaQuery.textScalerOf(context).scale(14) > 21) {
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          label, const SizedBox(height: BrandSpace.sm), child,
-        ]);
-      }
-      return Row(children: [Expanded(child: label), const SizedBox(width: BrandSpace.md),
-        SizedBox(width: 220, child: child)]);
-    }),
-  );
-}
-
-class _SettingDropdown<T> extends StatelessWidget {
-  const _SettingDropdown({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.items,
-    required this.onChanged,
-  });
-
-  final String label;
-  final T value;
-  final List<DropdownMenuItem<T>> items;
-  final ValueChanged<T?>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      label: label,
-      child: DropdownButtonFormField<T>(
-        initialValue: value,
-        isExpanded: true,
-        isDense: false,
-        decoration: const InputDecoration(
-          contentPadding: EdgeInsetsDirectional.symmetric(horizontal: BrandSpace.md),
-        ),
-        dropdownColor: theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(BrandRadius.control),
-        icon: const Icon(AppIcons.priorityDown),
-        iconEnabledColor: theme.colorScheme.onSurfaceVariant,
-        style: theme.textTheme.bodyMedium,
-        items: items,
-        onChanged: onChanged,
-      ),
-    );
-  }
-}
-
 final _packageInfoProvider = FutureProvider<PackageInfo>(
   (ref) => PackageInfo.fromPlatform(),
   retry: (_, _) => null,
@@ -279,10 +218,10 @@ class _QualityPreferenceSetting extends ConsumerWidget {
       QualityPreference.balanced => l.qualityBalanced,
       QualityPreference.dataSaver => l.qualityDataSaver,
     };
-    return _ChoiceSetting(
+    return BrandChoiceSetting(
       title: l.defaultPlaybackQuality,
       subtitle: l.qualityPreferenceHint,
-      child: _SettingDropdown<QualityPreference>(
+      child: BrandDropdown<QualityPreference>(
         key: const Key('default-playback-quality'),
         label: l.defaultPlaybackQuality,
         value: preference.value ?? QualityPreference.best,

@@ -8,6 +8,7 @@ import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/brand_dropdown.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 
 double contrast(Color a, Color b) {
@@ -84,6 +85,61 @@ void main() {
           expect(contrast(color, surface), greaterThanOrEqualTo(3), reason: '$brightness $provider');
         }
         expect(BrandAssets.providerColor(provider, theme, muted: true), colors.onSurfaceVariant);
+      }
+    }
+  });
+
+  testWidgets('shared selector keeps settings style and current value', (tester) async {
+    var selected = 'a';
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.dark),
+      home: Scaffold(body: StatefulBuilder(builder: (context, setState) {
+        return BrandChoiceSetting(
+          title: 'Fixture',
+          child: BrandDropdown<String>(
+            label: 'Fixture',
+            value: selected,
+            items: const [
+              DropdownMenuItem(value: 'a', child: Text('Alpha')),
+              DropdownMenuItem(value: 'b', child: Text('Beta')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => selected = value);
+            },
+          ),
+        );
+      })),
+    ));
+    final button = find.byType(DropdownButton<String>);
+    final widget = tester.widget<DropdownButton<String>>(button);
+    expect(widget.isExpanded, isTrue);
+    expect(widget.isDense, isFalse);
+    expect(widget.borderRadius, BorderRadius.circular(BrandRadius.control));
+    expect(widget.icon, isA<Icon>());
+    expect((widget.icon! as Icon).icon, AppIcons.priorityDown);
+    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+    widget.onChanged!('b');
+    await tester.pumpAndSettle();
+    expect(selected, 'b');
+    expect(tester.widget<DropdownButton<String>>(button).value, 'b');
+    expect(tester.takeException(), isNull);
+  });
+
+  test('YouTube colorways retain white details in both themes', () {
+    for (final provider in ['Y', 'YM']) {
+      final svg = File(BrandAssets.providers[provider]!).readAsStringSync();
+      expect(svg, contains('fill="#ff0000"'));
+      expect(svg, contains('fill="#ffffff"'));
+      if (provider == 'YM') expect(svg, contains('stroke="#ffffff"'));
+      for (final brightness in Brightness.values) {
+        final theme = Brand.theme(brightness);
+        for (final muted in [false, true]) {
+          final accent = BrandAssets.providerColor(provider, theme, muted: muted);
+          final mapper = ProviderAccentMapper(accent);
+          expect(mapper.substitute(null, 'path', 'fill', const Color(0xffff0000)), accent);
+          expect(mapper.substitute(null, 'path', 'fill', Colors.white), Colors.white);
+          expect(mapper.substitute(null, 'circle', 'stroke', Colors.white), Colors.white);
+        }
       }
     }
   });

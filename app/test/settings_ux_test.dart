@@ -166,7 +166,13 @@ void main() {
     await tester.pumpAndSettle();
     final scope = find.byKey(const Key('cache-provider-scope'));
     await reveal(tester, scope, page);
-    tester.widget<DropdownButton<String>>(scope).onChanged!('Spotify');
+    final dropdown = find.descendant(
+      of: scope, matching: find.byType(DropdownButton<String>),
+    );
+    expect(find.descendant(
+      of: scope, matching: find.byType(DropdownButtonFormField<String>),
+    ), findsOneWidget);
+    tester.widget<DropdownButton<String>>(dropdown).onChanged!('Spotify');
     await tester.pumpAndSettle();
     final category = find.byKey(const ValueKey(('cache-category', CacheCategory.catalog)));
     await reveal(tester, category, page);
