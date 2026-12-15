@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
-import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/cache/application/cache_controller.dart';
@@ -46,7 +45,13 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
         });
       }
     } catch (_) {
-      if (mounted) setState(() => error = 'inspect');
+      if (mounted) {
+        setState(() {
+          error = 'inspect';
+          usage = {};
+          fileBytes = null;
+        });
+      }
     } finally {
       if (mounted) setState(() => inspecting = false);
     }

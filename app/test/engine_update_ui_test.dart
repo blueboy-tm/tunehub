@@ -57,9 +57,25 @@ void main() {
     expect(find.text('yt-dlp 2026.12.12'), findsOneWidget);
     expect(find.text('→ yt-dlp 2026.12.15'), findsOneWidget);
     expect(find.text('yt-dlp 2026.12.06'), findsNothing);
-    expect(find.text('راه‌اندازی مجدد لازم است'), findsOneWidget);
-    expect(Directionality.of(tester.element(find.text('راه‌اندازی مجدد لازم است'))), TextDirection.rtl);
+    final l = AppLocalizations.of(tester.element(find.byType(EngineUpdateSummary)))!;
+    expect(find.text(l.engineActivationPending), findsOneWidget);
+    expect(Directionality.of(tester.element(find.text(l.engineActivationPending))), TextDirection.rtl);
+    expect(find.text(l.restartRequired), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reloading native engine takes precedence over pending activation and stale offer', (tester) async {
+    await tester.pumpWidget(harness(EngineUpdateSummary(
+      state: state(android: AndroidEngineStatus.fromMap({
+        'standalone': true, 'enabled': true, 'restartRequired': true,
+        'operation': 'reloading', 'pending': '2026.12.15',
+        'updateVersion': '2026.12.15', 'activeYtDlp': '2026.12.12',
+      })), inventory: inventory(), signedDesktop: false,
+    )));
+    final l = AppLocalizations.of(tester.element(find.byType(EngineUpdateSummary)))!;
+    expect(find.text(l.activatingEngineAfterCurrentExtractionFinishes), findsOneWidget);
+    expect(find.text(l.verifiedUpdateAvailable), findsNothing);
+    expect(find.text(l.restartRequired), findsNothing);
   });
 
   testWidgets('store and unconfigured desktop do not promise automatic installs', (tester) async {
