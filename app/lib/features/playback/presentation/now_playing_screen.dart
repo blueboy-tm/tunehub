@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 import '../application/playback_controller.dart';
@@ -22,14 +22,14 @@ class NowPlayingScreen extends ConsumerWidget {
     final artwork = request == null ? null : ref.watch(artworkAccessProvider);
     final theme = Theme.of(context);
     final status = playbackStatus(context, view);
-    final volumeLabel = tr(context, 'Volume', 'صدا');
+    final volumeLabel = AppLocalizations.of(context)!.volume;
     return Scaffold(
-      appBar: AppBar(title: Text(tr(context, 'Now Playing', 'در حال پخش'))),
+      appBar: AppBar(title: Text(AppLocalizations.of(context)!.nowPlaying)),
       body: SafeArea(
         child: request == null
             ? Center(
                 child: Text(
-                  tr(context, 'Nothing playing', 'قطعه‌ای در حال پخش نیست'),
+                  AppLocalizations.of(context)!.nothingPlaying,
                 ),
               )
             : LayoutBuilder(
@@ -100,19 +100,11 @@ class NowPlayingScreen extends ConsumerWidget {
                               Text(status, style: theme.textTheme.bodySmall),
                             if (view.switchingQuality)
                               Text(
-                                tr(
-                                  context,
-                                  'Switching quality…',
-                                  'در حال تغییر کیفیت…',
-                                ),
+                                AppLocalizations.of(context)!.switchingQuality,
                               ),
                             if (view.qualitySwitchFailed)
                               Text(
-                                tr(
-                                  context,
-                                  'Could not switch quality.',
-                                  'تغییر کیفیت ممکن نبود.',
-                                ),
+                                AppLocalizations.of(context)!.couldNotSwitchQuality,
                               ),
                             if (view.loading ||
                                 view.snapshot.buffering ||
@@ -152,7 +144,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                     ),
                                   ),
                                 ),
-                                Text('${view.volume.round()}%'),
+                                Text(AppLocalizations.of(context)!.percentage(MaterialLocalizations.of(context).formatDecimal(view.volume.round()))),
                               ],
                             ),
                           ],
@@ -193,12 +185,12 @@ class _QualityControls extends StatelessWidget {
             segments: [
               ButtonSegment(
                 value: PlaybackMode.audio,
-                label: Text(tr(context, 'Audio', 'صدا')),
+                label: Text(AppLocalizations.of(context)!.audio),
                 icon: const Icon(Icons.headphones),
               ),
               ButtonSegment(
                 value: PlaybackMode.video,
-                label: Text(tr(context, 'Video', 'ویدیو')),
+                label: Text(AppLocalizations.of(context)!.video),
                 icon: const Icon(Icons.videocam_outlined),
               ),
             ],
@@ -216,7 +208,7 @@ class _QualityControls extends StatelessWidget {
           ),
         Row(
           children: [
-            Text(tr(context, 'Quality', 'کیفیت')),
+            Text(AppLocalizations.of(context)!.quality),
             const SizedBox(width: 12),
             Expanded(
               child: DropdownButton<PlaybackQuality>(
@@ -252,7 +244,7 @@ class _QualityControls extends StatelessWidget {
       if (quality.bitrate case final bitrate?) '${bitrate.round()} kbps',
     ];
     return parts.isEmpty
-        ? tr(context, 'Audio stream', 'جریان صوتی')
+        ? AppLocalizations.of(context)!.audioStream
         : parts.join(' · ');
   }
 }

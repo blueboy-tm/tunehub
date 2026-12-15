@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:intl/intl.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
 import '../application/engine_update_providers.dart';
@@ -34,35 +35,35 @@ class EngineUpdateSummary extends StatelessWidget {
     final (IconData icon, String message) = switch ((android, desktop)) {
       (final a?, _) when a.state == 'rollback_required' => (
         Icons.warning_amber_rounded,
-        tr(context, 'Engine recovery required', 'بازیابی موتور لازم است'),
+        AppLocalizations.of(context)!.engineRecoveryRequired,
       ),
       (final a?, _) when a.requiresRestart => (
         Icons.restart_alt,
-        tr(context, 'Restart required', 'راه‌اندازی مجدد لازم است'),
+        AppLocalizations.of(context)!.restartRequired,
       ),
       (final a?, _) when a.state == 'trial_activation' => (
         Icons.hourglass_top,
-        tr(context, 'Verifying engine on startup', 'در حال تأیید موتور هنگام راه‌اندازی'),
+        AppLocalizations.of(context)!.verifyingEngineOnStartup,
       ),
       (final a?, _) when a.operation == 'downloading' => (
         Icons.downloading,
-        tr(context, 'Downloading engine', 'در حال دریافت موتور'),
+        AppLocalizations.of(context)!.downloadingEngine,
       ),
       (final a?, _) when a.operation != null => (
         Icons.sync,
-        tr(context, 'Engine update in progress', 'به‌روزرسانی موتور در حال انجام است'),
+        AppLocalizations.of(context)!.engineUpdateInProgress,
       ),
       (_, final d?) when d.step == DesktopEngineStep.downloading => (
         Icons.downloading,
-        tr(context, 'Downloading engine', 'در حال دریافت موتور'),
+        AppLocalizations.of(context)!.downloadingEngine,
       ),
       (_, final d?) when d.step == DesktopEngineStep.retrying => (
         Icons.schedule,
-        tr(context, 'Waiting to retry', 'در انتظار تلاش دوباره'),
+        AppLocalizations.of(context)!.waitingToRetry,
       ),
       (_, final d?) when d.step == DesktopEngineStep.deferred => (
         Icons.hourglass_top,
-        tr(context, 'Verified download waiting to install', 'دریافت تأییدشده در انتظار نصب است'),
+        AppLocalizations.of(context)!.verifiedDownloadWaitingToInstall,
       ),
       (_, final d?) when const {
         DesktopEngineStep.checking,
@@ -70,76 +71,76 @@ class EngineUpdateSummary extends StatelessWidget {
         DesktopEngineStep.installing,
       }.contains(d.step) => (
         Icons.sync,
-        tr(context, 'Engine update in progress', 'به‌روزرسانی موتور در حال انجام است'),
+        AppLocalizations.of(context)!.engineUpdateInProgress,
       ),
       (final a?, _) when a.failure != null || a.updateFailure != null => (
         Icons.info_outline,
-        tr(context, 'Engine update needs attention', 'به‌روزرسانی موتور نیاز به بررسی دارد'),
+        AppLocalizations.of(context)!.engineUpdateNeedsAttention,
       ),
       (_, final d?) when d.step == DesktopEngineStep.failed => (
         Icons.info_outline,
-        tr(context, 'Engine update needs attention', 'به‌روزرسانی موتور نیاز به بررسی دارد'),
+        AppLocalizations.of(context)!.engineUpdateNeedsAttention,
       ),
       (final a?, _) when a.enabled && a.update != null => (
         Icons.system_update_alt,
-        tr(context, 'Verified update available', 'به‌روزرسانی تأییدشده موجود است'),
+        AppLocalizations.of(context)!.verifiedUpdateAvailable,
       ),
       (_, final d?) when d.step == DesktopEngineStep.available => (
         Icons.system_update_alt,
-        tr(context, 'Verified update available', 'به‌روزرسانی تأییدشده موجود است'),
+        AppLocalizations.of(context)!.verifiedUpdateAvailable,
       ),
       (_, final d?) when d.step == DesktopEngineStep.installed => (
         Icons.check_circle_outline,
-        tr(context, 'Engine installed and active', 'موتور نصب و فعال شده است'),
+        AppLocalizations.of(context)!.engineInstalledAndActive,
       ),
       (_, final d?) when d.step == DesktopEngineStep.current => (
         Icons.verified_outlined,
-        tr(context, 'No newer approved engine', 'موتور تأییدشدهٔ جدیدتری موجود نیست'),
+        AppLocalizations.of(context)!.noNewerApprovedEngine,
       ),
       _ when loadFailed => (
         Icons.info_outline,
-        tr(context, 'Engine status unavailable', 'وضعیت موتور در دسترس نیست'),
+        AppLocalizations.of(context)!.engineStatusUnavailable,
       ),
       _ when state == null || (inventory == null && !standalone) => (
         Icons.hourglass_top,
-        tr(context, 'Loading engine status', 'در حال دریافت وضعیت موتور'),
+        AppLocalizations.of(context)!.loadingEngineStatus,
       ),
       _ when independent => (
         Icons.shield_outlined,
-        tr(context, 'Signed engine updates', 'به‌روزرسانی امضاشدهٔ موتور'),
+        AppLocalizations.of(context)!.signedEngineUpdates,
       ),
       _ when inventory?.strategy == UpdateStrategy.reviewedDesktopBundle => (
         Icons.info_outline,
-        tr(context, 'Signed downloads not configured for this build', 'دریافت امضاشده برای این ساخت تنظیم نشده است'),
+        AppLocalizations.of(context)!.signedDownloadsNotConfiguredForThisBuild,
       ),
       _ => (
         Icons.system_update,
-        tr(context, 'Updates through a signed app release', 'به‌روزرسانی از طریق نسخهٔ امضاشدهٔ برنامه'),
+        AppLocalizations.of(context)!.updatesThroughASignedAppRelease,
       ),
     };
     final pending = android?.pending;
     final automatic = state?.preferences.automatic;
     return ListTile(
       leading: Icon(icon),
-      title: Text(tr(context, 'Engine updates', 'به‌روزرسانی موتور')),
+      title: Text(AppLocalizations.of(context)!.engineUpdates),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (active != null)
             Text('yt-dlp $active', textDirection: TextDirection.ltr)
           else if (state != null && (standalone || inventory != null))
-            Text(tr(context, 'No active engine reported', 'موتور فعالی گزارش نشده است')),
+            Text(AppLocalizations.of(context)!.noActiveEngineReported),
           Text(message),
           if (android?.requiresRestart == true && pending != null)
             Text('→ yt-dlp $pending', textDirection: TextDirection.ltr),
           if (automatic != null)
             Text(independent
                 ? (automatic
-                    ? tr(context, 'Automatic updates on', 'به‌روزرسانی خودکار روشن است')
-                    : tr(context, 'Automatic updates off', 'به‌روزرسانی خودکار خاموش است'))
+                    ? AppLocalizations.of(context)!.automaticUpdatesOn
+                    : AppLocalizations.of(context)!.automaticUpdatesOff)
                 : (automatic
-                    ? tr(context, 'Automatic checks on', 'بررسی خودکار روشن است')
-                    : tr(context, 'Automatic checks off', 'بررسی خودکار خاموش است'))),
+                    ? AppLocalizations.of(context)!.automaticChecksOn
+                    : AppLocalizations.of(context)!.automaticChecksOff)),
         ],
       ),
       trailing: onTap == null ? null : const Icon(Icons.chevron_right),
@@ -151,9 +152,9 @@ class EngineUpdateSummary extends StatelessWidget {
 String engineBytes(BuildContext context, int bytes) {
   // MiB is explicit; it is not the decimal MB unit.
   if (bytes < 1024 * 1024) {
-    return '${MaterialLocalizations.of(context).formatDecimal(bytes)} ${tr(context, 'bytes', 'بایت')}';
+    return AppLocalizations.of(context)!.engineByteCount(bytes);
   }
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
+  return AppLocalizations.of(context)!.mebibytes(NumberFormat.decimalPatternDigits(locale: Localizations.localeOf(context).toLanguageTag(), decimalDigits: 1).format(bytes / (1024 * 1024)));
 }
 
 class EngineTransferProgress extends StatelessWidget {
@@ -177,7 +178,7 @@ class EngineTransferProgress extends StatelessWidget {
     final bytes = received < 0 ? 0 : received;
     final percent = progress == null
         ? null
-        : '${MaterialLocalizations.of(context).formatDecimal((progress * 100).round())}%';
+        : AppLocalizations.of(context)!.percentage(MaterialLocalizations.of(context).formatDecimal((progress * 100).round()));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -205,11 +206,11 @@ Future<bool> confirmEngineRecovery(
   context: context,
   builder: (context) => AlertDialog(
     title: Text(restore
-        ? tr(context, 'Restore bundled engine?', 'موتور همراه برنامه بازگردانده شود؟')
-        : tr(context, 'Roll back engine?', 'نسخهٔ قبلی موتور بازگردانده شود؟')),
+        ? AppLocalizations.of(context)!.restoreBundledEngineConfirmation
+        : AppLocalizations.of(context)!.rollBackEngineConfirmation),
     content: Text(restart
-        ? tr(context, 'TuneHub reloads only the extraction engine when it is idle. Your music library and settings are kept.', 'تیون‌هاب فقط موتور استخراج را پس از پایان کار جاری بازراه‌اندازی می‌کند. کتابخانه و تنظیمات شما حفظ می‌شوند.')
-        : tr(context, 'TuneHub will select a previously verified engine. Your music library and settings are kept.', 'تیون‌هاب یک موتور قبلاً تأییدشده را انتخاب می‌کند. کتابخانه و تنظیمات شما حفظ می‌شوند.')),
+        ? AppLocalizations.of(context)!.reloadEnginePreservesData
+        : AppLocalizations.of(context)!.rollbackEnginePreservesData),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context, false),
@@ -218,7 +219,7 @@ Future<bool> confirmEngineRecovery(
       FilledButton(
         key: const Key('confirm-engine-recovery'),
         onPressed: () => Navigator.pop(context, true),
-        child: Text(tr(context, 'Confirm', 'تأیید')),
+        child: Text(AppLocalizations.of(context)!.confirm),
       ),
     ],
   ),

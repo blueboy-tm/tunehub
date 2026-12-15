@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
@@ -39,7 +40,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: tr(context, 'Search history', 'تاریخچهٔ جستجو'),
+            tooltip: AppLocalizations.of(context)!.searchHistory,
             icon: const Icon(Icons.history),
             onPressed: () async {
               final selected = await showModalBottomSheet<String>(
@@ -51,11 +52,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       if (view.history.isEmpty)
                         ListTile(
                           title: Text(
-                            tr(
-                              context,
-                              'No searches yet',
-                              'هنوز جستجویی انجام نشده',
-                            ),
+                            AppLocalizations.of(context)!.noSearchesYet,
                           ),
                         ),
                       for (final query in view.history)
@@ -75,7 +72,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             },
           ),
           IconButton(
-            tooltip: tr(context, 'Settings', 'تنظیمات'),
+            tooltip: AppLocalizations.of(context)!.settings,
             icon: const Icon(Icons.tune),
             onPressed: () => openAppPage(context, AppPage.settings),
           ),
@@ -117,25 +114,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           if (!view.searching) controller.submit(value);
                         },
                         decoration: InputDecoration(
-                          labelText: tr(
-                            context,
-                            'Search music',
-                            'جستجوی موسیقی',
-                          ),
-                          hintText: tr(
-                            context,
-                            'Artist, album, or track',
-                            'هنرمند، آلبوم یا قطعه',
-                          ),
+                          labelText: AppLocalizations.of(context)!.searchMusic,
+                          hintText: AppLocalizations.of(context)!.artistAlbumOrTrack,
                           prefixIcon: const Icon(Icons.search),
                           suffixIcon: view.query.isEmpty
                               ? null
                               : IconButton(
-                                  tooltip: tr(
-                                    context,
-                                    'Clear search',
-                                    'پاک کردن جستجو',
-                                  ),
+                                  tooltip: AppLocalizations.of(context)!.clearSearch,
                                   icon: const Icon(Icons.close),
                                   onPressed: () {
                                     _input.clear();
@@ -151,7 +136,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           runSpacing: 4,
                           children: [
                             ChoiceChip(
-                              label: Text(tr(context, 'All', 'همه')),
+                              label: Text(AppLocalizations.of(context)!.all),
                               selected: _kind == null,
                               onSelected: (_) => setState(() {
                                 _kind = null;
@@ -194,7 +179,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             title: Text(view.error!),
                             trailing: TextButton(
                               onPressed: () => controller.submit(view.query),
-                              child: Text(tr(context, 'Retry', 'تلاش دوباره')),
+                              child: Text(AppLocalizations.of(context)!.retry),
                             ),
                           ),
                         if (!view.searching &&
@@ -204,16 +189,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             padding: const EdgeInsets.symmetric(vertical: 24),
                             child: Text(
                               view.enabled.isEmpty
-                                  ? tr(
-                                      context,
-                                      'Enable a provider in Settings.',
-                                      'یک سرویس را در تنظیمات فعال کنید.',
-                                    )
-                                  : tr(
-                                      context,
-                                      'No matching results.',
-                                      'نتیجه‌ای پیدا نشد.',
-                                    ),
+                                  ? AppLocalizations.of(context)!.enableAProviderInSettings
+                                  : AppLocalizations.of(context)!.noMatchingResults,
                             ),
                           ),
                         Expanded(

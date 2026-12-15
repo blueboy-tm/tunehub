@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 import '../application/playback_controller.dart';
 import 'playback_controls.dart';
@@ -41,11 +41,7 @@ class MiniPlayer extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Tooltip(
-                      message: tr(
-                        context,
-                        'Open Now Playing',
-                        'باز کردن در حال پخش',
-                      ),
+                      message: AppLocalizations.of(context)!.openNowPlaying,
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
                         leading: const Icon(Icons.music_note),

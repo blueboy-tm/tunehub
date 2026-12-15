@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
@@ -101,11 +101,11 @@ class ItemTile extends ConsumerWidget {
       subtitle: Text(
         [
           if (item.kind == MusicKind.track && !playable)
-            tr(context, 'No playable source', 'منبع قابل پخش موجود نیست'),
+            AppLocalizations.of(context)!.noPlayableSource,
           if (item.source['candidate'] == true)
-            tr(context, 'Unverified candidate', 'نتیجهٔ تأییدنشده'),
+            AppLocalizations.of(context)!.unverifiedCandidate,
           if (item.source['credit_role'] == 'featured')
-            tr(context, 'Featured artist', 'هنرمند مهمان'),
+            AppLocalizations.of(context)!.featuredArtist,
           if (item.artists.isNotEmpty) item.artists.join(', '),
           selection.priority
               .where(item.links.containsKey)

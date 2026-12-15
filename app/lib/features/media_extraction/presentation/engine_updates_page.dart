@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 import '../application/engine_update_providers.dart';
@@ -36,7 +36,7 @@ class EngineUpdatesScreen extends ConsumerWidget {
     final updates = ref.watch(engineUpdatesProvider);
     final inventory = ref.watch(engineInventoryProvider);
     return Scaffold(
-      appBar: AppBar(title: Text(tr(context, 'Engine updates', 'به‌روزرسانی موتور'))),
+      appBar: AppBar(title: Text(AppLocalizations.of(context)!.engineUpdates)),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(

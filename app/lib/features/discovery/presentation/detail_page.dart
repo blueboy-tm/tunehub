@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
@@ -60,7 +61,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                   ? null
                   : controller.refresh,
               icon: const Icon(Icons.refresh),
-              tooltip: tr(context, 'Refresh details', 'به‌روزرسانی جزئیات'),
+              tooltip: AppLocalizations.of(context)!.refreshDetails,
             ),
             ItemActions(item: item, entry: entry),
           ],
@@ -96,16 +97,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                             leading: const Icon(Icons.offline_pin_outlined),
                             title: Text(
                               view.isStale
-                                  ? tr(
-                                      context,
-                                      'Saved details · needs refresh',
-                                      'جزئیات ذخیره‌شده · نیاز به به‌روزرسانی',
-                                    )
-                                  : tr(
-                                      context,
-                                      'Saved details',
-                                      'جزئیات ذخیره‌شده',
-                                    ),
+                                  ? AppLocalizations.of(context)!.savedDetailsNeedsRefresh
+                                  : AppLocalizations.of(context)!.savedDetails,
                             ),
                           ),
                         if (view.error != null)
@@ -114,7 +107,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                             title: Text(view.error!),
                             trailing: TextButton(
                               onPressed: controller.retry,
-                              child: Text(tr(context, 'Retry', 'تلاش دوباره')),
+                              child: Text(AppLocalizations.of(context)!.retry),
                             ),
                           ),
                         for (final provider in view.retryableProviders)
@@ -126,7 +119,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                   ? null
                                   : () => controller.retry(provider: provider),
                               label: Text(
-                                '${tr(context, 'Retry', 'تلاش دوباره')} · ${providerNames[provider]}',
+                                AppLocalizations.of(context)!.retryProvider(providerNames[provider] ?? provider),
                               ),
                             ),
                           ),
@@ -175,8 +168,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                               onPressed: playable ? () => ref.read(playbackControllerProvider.notifier).playTrack(item) : null,
                               icon: const Icon(Icons.play_arrow),
                               label: Text(playable
-                                  ? tr(context, 'Play', 'پخش')
-                                  : tr(context, 'No playable source', 'منبع قابل پخش موجود نیست')),
+                                  ? AppLocalizations.of(context)!.play
+                                  : AppLocalizations.of(context)!.noPlayableSource),
                             ),
                           ),
                         _links(context, item.links, view),
@@ -188,22 +181,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                 (view.snapshot?['tracks'] as List? ?? [])
                                     .length)
                           Text(
-                            tr(
-                              context,
-                              'Tracklist partially available on enabled providers',
-                              'فهرست قطعه‌ها در سرویس‌های فعال ناقص است',
-                            ),
+                            AppLocalizations.of(context)!.partialTracklist,
                           ),
                         if (item.source['alternatives']
                             case final Map alternatives)
                           ExpansionTile(
                             key: PageStorageKey(('detail-versions', entry.key)),
                             title: Text(
-                              tr(
-                                context,
-                                'Alternate versions',
-                                'نسخه‌های دیگر',
-                              ),
+                              AppLocalizations.of(context)!.alternateVersions,
                             ),
                             children: [
                               for (final provider in view.priority)
@@ -294,11 +279,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         context,
                         MusicKind.track,
                         view.alternateTracks,
-                        title: tr(
-                          context,
-                          'Other edition tracks',
-                          'قطعه‌های نسخه‌های دیگر',
-                        ),
+                        title: AppLocalizations.of(context)!.otherEditionTracks,
                       ),
                     ),
                   SliverPadding(
@@ -316,7 +297,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                     ? null
                                     : controller.loadMore,
                                 child: Text(
-                                  tr(context, 'Load more', 'نمایش بیشتر'),
+                                  AppLocalizations.of(context)!.loadMore,
                                 ),
                               ),
                             )
@@ -405,21 +386,15 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
 
   Widget _possibleSources(BuildContext context, DetailViewState view) {
     String? classification(String? videoType) => switch (videoType) {
-      'MUSIC_VIDEO_TYPE_ATV' => tr(context, 'Audio', 'صوتی'),
+      'MUSIC_VIDEO_TYPE_ATV' => AppLocalizations.of(context)!.audioFormat,
       'MUSIC_VIDEO_TYPE_OMV' || 'MUSIC_VIDEO_TYPE_UGC' =>
-        tr(context, 'Video', 'ویدیو'),
+        AppLocalizations.of(context)!.video,
       _ => null,
     };
     String reasonLabel(String reason) => switch (reason) {
-      'multiple_proven_candidates' => tr(
-        context, 'Multiple compatible editions.', 'چند نسخهٔ سازگار پیدا شد.',
-      ),
-      'incomplete_candidate_verification' => tr(
-        context,
-        'Another eligible source could not be checked.',
-        'بررسی یک منبع احتمالی دیگر ممکن نبود.',
-      ),
-      _ => tr(context, 'Recording identity is unconfirmed.', 'هویت این ضبط تأیید نشده است.'),
+      'multiple_proven_candidates' => AppLocalizations.of(context)!.multipleCompatibleEditions,
+      'incomplete_candidate_verification' => AppLocalizations.of(context)!.eligibleSourceCheckFailed,
+      _ => AppLocalizations.of(context)!.recordingIdentityUnconfirmed,
     };
 
     return Padding(
@@ -428,7 +403,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            tr(context, 'Possible Sources', 'منابع احتمالی'),
+            AppLocalizations.of(context)!.possibleSources,
             style: Theme.of(context).textTheme.titleLarge,
           ),
           for (final source in view.possibleSources)
@@ -462,7 +437,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                       )
                   : null,
               trailing: IconButton(
-                tooltip: tr(context, 'Open in browser', 'باز کردن در مرورگر'),
+                tooltip: AppLocalizations.of(context)!.openInBrowser,
                 onPressed: () {
                   if (entry.discovery.enabled.contains(source.provider)) {
                     _open(context, source.url);
@@ -517,11 +492,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            tr(
-              context,
-              'Could not open this link.',
-              'باز کردن پیوند ممکن نبود.',
-            ),
+            AppLocalizations.of(context)!.couldNotOpenThisLink,
           ),
         ),
       );

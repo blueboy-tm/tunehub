@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/cache/application/cache_controller.dart';
 import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 
 class StorageScreen extends ConsumerStatefulWidget {
@@ -49,22 +49,18 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       final yes = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text(tr(c, 'Clear all cache?', 'تمام حافظهٔ موقت پاک شود؟')),
+          title: Text(AppLocalizations.of(c)!.clearAllCacheConfirmation),
           content: Text(
-            tr(
-              c,
-              'Your settings and history will be kept.',
-              'تنظیمات و تاریخچه حفظ می‌شوند.',
-            ),
+            AppLocalizations.of(c)!.cacheClearPreservesSettings,
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
-              child: Text(tr(c, 'Cancel', 'لغو')),
+              child: Text(AppLocalizations.of(c)!.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(c, true),
-              child: Text(tr(c, 'Clear', 'پاک کردن')),
+              child: Text(AppLocalizations.of(c)!.clear),
             ),
           ],
         ),
@@ -98,20 +94,20 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     final controller = ref.read(cacheControllerProvider);
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr(context, 'Storage & Cache', 'فضای ذخیره‌سازی و حافظه')),
+        title: Text(AppLocalizations.of(context)!.storageAndCache),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (fileBytes != null)
             Text(
-              '${tr(context, "Cache files", "فایل‌های حافظه")}: $fileBytes B',
+              AppLocalizations.of(context)!.cacheFileBytes(fileBytes!),
             ),
           Text(
-            '${tr(context, "Decoded images", "تصاویر در حافظه")}: ${images.currentSize} · ${images.currentSizeBytes} B',
+            AppLocalizations.of(context)!.decodedImagesUsage(images.currentSize, images.currentSizeBytes),
           ),
           ListTile(
-            title: Text(tr(context, 'Search cache limit', 'سقف حافظهٔ جستجو')),
+            title: Text(AppLocalizations.of(context)!.searchCacheLimit),
             trailing: DropdownButton<int>(
               value: limits.search,
               items: [
@@ -122,7 +118,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   256,
                   limits.search,
                 }.toList()..sort())
-                  DropdownMenuItem(value: count, child: Text('$count')),
+                  DropdownMenuItem(value: count, child: Text(MaterialLocalizations.of(context).formatDecimal(count))),
               ],
               onChanged: busy
                   ? null
@@ -134,7 +130,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             ),
           ),
           ListTile(
-            title: Text(tr(context, 'Image memory limit', 'سقف حافظهٔ تصاویر')),
+            title: Text(AppLocalizations.of(context)!.imageMemoryLimit),
             trailing: DropdownButton<int>(
               value: limits.artworkMiB,
               items: [
@@ -145,7 +141,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   128,
                   limits.artworkMiB,
                 }.toList()..sort())
-                  DropdownMenuItem(value: size, child: Text('$size MiB')),
+                  DropdownMenuItem(value: size, child: Text(AppLocalizations.of(context)!.mebibytes(MaterialLocalizations.of(context).formatDecimal(size)))),
               ],
               onChanged: busy
                   ? null
@@ -157,13 +153,13 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             ),
           ),
           ListTile(
-            title: Text(tr(context, 'Provider', 'سرویس')),
+            title: Text(AppLocalizations.of(context)!.provider),
             trailing: DropdownButton<String>(
               value: provider ?? 'all',
               items: [
                 DropdownMenuItem(
                   value: 'all',
-                  child: Text(tr(context, 'All providers', 'همهٔ سرویس‌ها')),
+                  child: Text(AppLocalizations.of(context)!.allProviders),
                 ),
                 for (final p in providerNames.entries)
                   DropdownMenuItem(value: p.key, child: Text(p.value)),
@@ -176,30 +172,20 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
           for (final c in CacheCategory.values)
             CheckboxListTile(
               title: Text(switch (c) {
-                CacheCategory.search => tr(context, 'Search', 'جستجو'),
-                CacheCategory.identity => tr(context, 'Identities', 'هویت‌ها'),
-                CacheCategory.catalog => tr(context, 'Catalogs', 'فهرست آثار'),
-                CacheCategory.metadata => tr(context, 'Metadata', 'فراداده'),
-                CacheCategory.negative => tr(
-                  context,
-                  'Negative lookups',
-                  'جستجوهای بدون نتیجه',
-                ),
-                CacheCategory.decodedArtwork => tr(
-                  context,
-                  'Decoded artwork',
-                  'تصاویر در حافظه',
-                ),
-                CacheCategory.artwork => tr(
-                  context,
-                  'Artwork files',
-                  'فایل‌های تصویر',
-                ),
+                CacheCategory.search => AppLocalizations.of(context)!.search,
+                CacheCategory.identity => AppLocalizations.of(context)!.identities,
+                CacheCategory.catalog => AppLocalizations.of(context)!.catalogs,
+                CacheCategory.metadata => AppLocalizations.of(context)!.metadata,
+                CacheCategory.negative => AppLocalizations.of(context)!.negativeLookups,
+                CacheCategory.decodedArtwork => AppLocalizations.of(context)!.decodedArtwork,
+                CacheCategory.artwork => AppLocalizations.of(context)!.artworkFiles,
               }),
               subtitle: Text(
                 usage[c] == null
                     ? '…'
-                    : '${usage[c]!.entries} ${tr(context, "entries", "مورد")}${c == CacheCategory.search ? '' : ' · ${usage[c]!.bytes} B'}',
+                    : c == CacheCategory.search
+                        ? AppLocalizations.of(context)!.cacheEntries(usage[c]!.entries)
+                        : AppLocalizations.of(context)!.cacheEntriesAndBytes(usage[c]!.entries, usage[c]!.bytes),
               ),
               value: selected.contains(c),
               onChanged: busy
@@ -219,21 +205,21 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 ? null
                 : () => _clear({...selected}),
             child: Text(
-              tr(context, 'Clear selected', 'پاک کردن انتخاب‌شده‌ها'),
+              AppLocalizations.of(context)!.clearSelected,
             ),
           ),
           TextButton(
             onPressed: busy
                 ? null
                 : () => _clear(CacheCategory.values.toSet(), expired: true),
-            child: Text(tr(context, 'Clear expired', 'پاک کردن منقضی‌ها')),
+            child: Text(AppLocalizations.of(context)!.clearExpired),
           ),
           TextButton(
             onPressed: busy
                 ? null
                 : () => _clear(CacheCategory.values.toSet(), all: true),
             child: Text(
-              tr(context, 'Clear all cache', 'پاک کردن تمام حافظهٔ موقت'),
+              AppLocalizations.of(context)!.clearAllCache,
             ),
           ),
         ],

@@ -5,7 +5,7 @@ import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/features/discovery/application/item_actions_controller.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 class ItemActions extends ConsumerWidget {
@@ -23,23 +23,19 @@ class ItemActions extends ConsumerWidget {
     final controller = ref.read(itemActionsControllerProvider);
     final labels = {
       if (entry == null && item.kind == MusicKind.track)
-        'details': tr(context, 'View details', 'مشاهدهٔ جزئیات'),
-      'refresh': tr(context, 'Refresh details', 'به‌روزرسانی جزئیات'),
-      'missing': tr(context, 'Resolve missing sources', 'یافتن منابع ناشناخته'),
-      'scratch': tr(
-        context,
-        'Search again from scratch',
-        'جستجوی دوباره از ابتدا',
-      ),
+        'details': AppLocalizations.of(context)!.viewDetails,
+      'refresh': AppLocalizations.of(context)!.refreshDetails,
+      'missing': AppLocalizations.of(context)!.resolveMissingSources,
+      'scratch': AppLocalizations.of(context)!.searchAgainFromScratch,
       for (final p in selection.priority.where(
         (p) => selection.enabled.contains(p) && item.links.containsKey(p),
       ))
-        p: '${tr(context, "Refresh", "به‌روزرسانی")} ${providerNames[p]}',
-      'clear': tr(context, 'Clear item cache', 'پاک کردن حافظهٔ این مورد'),
-      'inspect': tr(context, 'View diagnostics', 'مشاهدهٔ عیب‌یابی'),
+        p: AppLocalizations.of(context)!.refreshProvider(providerNames[p] ?? p),
+      'clear': AppLocalizations.of(context)!.clearItemCache,
+      'inspect': AppLocalizations.of(context)!.viewDiagnostics,
     };
     return PopupMenuButton<String>(
-      tooltip: tr(context, 'Item actions', 'عملیات مورد'),
+      tooltip: AppLocalizations.of(context)!.itemActions,
       itemBuilder: (_) => [
         for (final e in labels.entries)
           PopupMenuItem(value: e.key, child: Text(e.value)),
@@ -57,7 +53,7 @@ class ItemActions extends ConsumerWidget {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
-                    tr(context, 'Item cache cleared', 'حافظهٔ مورد پاک شد'),
+                    AppLocalizations.of(context)!.itemCacheCleared,
                   ),
                 ),
               );

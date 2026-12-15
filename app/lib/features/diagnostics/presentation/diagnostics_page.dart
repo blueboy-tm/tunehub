@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/diagnostics/application/diagnostics_controller.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 class DiagnosticsScreen extends ConsumerWidget {
   const DiagnosticsScreen({super.key});
@@ -14,12 +14,12 @@ class DiagnosticsScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          tr(context, 'Developer diagnostics', 'عیب‌یابی توسعه‌دهنده'),
+          AppLocalizations.of(context)!.developerDiagnostics,
         ),
         actions: [
           if (view.saveReport case final save?)
             IconButton(
-              tooltip: tr(context, 'Save JSON report', 'ذخیرهٔ گزارش JSON'),
+              tooltip: AppLocalizations.of(context)!.saveJsonReport,
               icon: const Icon(Icons.save_alt),
               onPressed: () async {
                 try {
@@ -34,11 +34,7 @@ class DiagnosticsScreen extends ConsumerWidget {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
                         content: Text(
-                          tr(
-                            context,
-                            'Could not save the report.',
-                            'ذخیرهٔ گزارش ممکن نبود.',
-                          ),
+                          AppLocalizations.of(context)!.couldNotSaveTheReport,
                         ),
                       ),
                     );
@@ -48,14 +44,14 @@ class DiagnosticsScreen extends ConsumerWidget {
             ),
 
           IconButton(
-            tooltip: tr(context, 'Copy JSON report', 'کپی گزارش JSON'),
+            tooltip: AppLocalizations.of(context)!.copyJsonReport,
             icon: const Icon(Icons.copy),
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: report));
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
-                    content: Text(tr(context, 'Report copied', 'گزارش کپی شد')),
+                    content: Text(AppLocalizations.of(context)!.reportCopied),
                   ),
                 );
               }

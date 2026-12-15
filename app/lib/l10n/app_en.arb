@@ -43,5 +43,887 @@
   "developerDiagnostics": "Developer diagnostics",
   "@developerDiagnostics": {
     "description": "Navigation label for advanced diagnostic tools."
+  },
+  "retryProvider": "Retry · {provider}",
+  "@retryProvider": {
+    "description": "Retry one provider.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "refreshProvider": "Refresh {provider}",
+  "@refreshProvider": {
+    "description": "Refresh one provider.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "cacheFileBytes": "Cache files: {bytes} B",
+  "@cacheFileBytes": {
+    "description": "Total cache file size in bytes.",
+    "placeholders": {
+      "bytes": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "decodedImagesUsage": "Decoded images: {count} · {bytes} B",
+  "@decodedImagesUsage": {
+    "description": "Decoded image count and bytes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "bytes": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "cacheEntries": "{count, plural, one{{count} entry} other{{count} entries}}",
+  "@cacheEntries": {
+    "description": "Number of cache entries.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "cacheEntriesAndBytes": "{count, plural, one{{count} entry} other{{count} entries}} · {bytes} B",
+  "@cacheEntriesAndBytes": {
+    "description": "Cache entry count and bytes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "bytes": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "engineByteCount": "{count, plural, one{{count} byte} other{{count} bytes}}",
+  "@engineByteCount": {
+    "description": "Engine transfer byte count.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "engineHours": "{count, plural, one{{count} hour} other{{count} hours}}",
+  "@engineHours": {
+    "description": "Engine update interval in hours.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "upstreamVersion": "Upstream yt-dlp {version}",
+  "@upstreamVersion": {
+    "description": "Upstream yt-dlp version.",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "engineLastCheckedAt": "Last checked {date} {time}",
+  "@engineLastCheckedAt": {
+    "description": "Last engine check, localized date and time.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "appBuildVersion": "App build {build}",
+  "@appBuildVersion": {
+    "description": "Application build identifier.",
+    "placeholders": {
+      "build": {
+        "type": "String"
+      }
+    }
+  },
+  "mebibytes": "{value} MiB",
+  "@mebibytes": {
+    "description": "Binary megabytes (MiB), formatted value.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "percentage": "{value}%",
+  "@percentage": {
+    "description": "Localized percentage value.",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "clearAllCacheConfirmation": "Clear all cache?",
+  "@clearAllCacheConfirmation": {
+    "description": "cache screens: Clear all cache?"
+  },
+  "cacheClearPreservesSettings": "Your settings and history will be kept.",
+  "@cacheClearPreservesSettings": {
+    "description": "cache screens: Your settings and history will be kept."
+  },
+  "cancel": "Cancel",
+  "@cancel": {
+    "description": "cache screens: Cancel"
+  },
+  "clear": "Clear",
+  "@clear": {
+    "description": "cache screens: Clear"
+  },
+  "searchCacheLimit": "Search cache limit",
+  "@searchCacheLimit": {
+    "description": "cache screens: Search cache limit"
+  },
+  "imageMemoryLimit": "Image memory limit",
+  "@imageMemoryLimit": {
+    "description": "cache screens: Image memory limit"
+  },
+  "provider": "Provider",
+  "@provider": {
+    "description": "cache screens: Provider"
+  },
+  "allProviders": "All providers",
+  "@allProviders": {
+    "description": "cache screens: All providers"
+  },
+  "search": "Search",
+  "@search": {
+    "description": "cache screens: Search"
+  },
+  "identities": "Identities",
+  "@identities": {
+    "description": "cache screens: Identities"
+  },
+  "catalogs": "Catalogs",
+  "@catalogs": {
+    "description": "cache screens: Catalogs"
+  },
+  "metadata": "Metadata",
+  "@metadata": {
+    "description": "cache screens: Metadata"
+  },
+  "negativeLookups": "Negative lookups",
+  "@negativeLookups": {
+    "description": "cache screens: Negative lookups"
+  },
+  "decodedArtwork": "Decoded artwork",
+  "@decodedArtwork": {
+    "description": "cache screens: Decoded artwork"
+  },
+  "artworkFiles": "Artwork files",
+  "@artworkFiles": {
+    "description": "cache screens: Artwork files"
+  },
+  "clearSelected": "Clear selected",
+  "@clearSelected": {
+    "description": "cache screens: Clear selected"
+  },
+  "clearExpired": "Clear expired",
+  "@clearExpired": {
+    "description": "cache screens: Clear expired"
+  },
+  "clearAllCache": "Clear all cache",
+  "@clearAllCache": {
+    "description": "cache screens: Clear all cache"
+  },
+  "saveJsonReport": "Save JSON report",
+  "@saveJsonReport": {
+    "description": "diagnostics page: Save JSON report"
+  },
+  "couldNotSaveTheReport": "Could not save the report.",
+  "@couldNotSaveTheReport": {
+    "description": "diagnostics page: Could not save the report."
+  },
+  "copyJsonReport": "Copy JSON report",
+  "@copyJsonReport": {
+    "description": "diagnostics page: Copy JSON report"
+  },
+  "reportCopied": "Report copied",
+  "@reportCopied": {
+    "description": "diagnostics page: Report copied"
+  },
+  "refreshDetails": "Refresh details",
+  "@refreshDetails": {
+    "description": "detail page: Refresh details"
+  },
+  "savedDetailsNeedsRefresh": "Saved details · needs refresh",
+  "@savedDetailsNeedsRefresh": {
+    "description": "detail page: Saved details · needs refresh"
+  },
+  "savedDetails": "Saved details",
+  "@savedDetails": {
+    "description": "detail page: Saved details"
+  },
+  "retry": "Retry",
+  "@retry": {
+    "description": "detail page: Retry"
+  },
+  "play": "Play",
+  "@play": {
+    "description": "detail page: Play"
+  },
+  "noPlayableSource": "No playable source",
+  "@noPlayableSource": {
+    "description": "detail page: No playable source"
+  },
+  "partialTracklist": "Tracklist partially available on enabled providers",
+  "@partialTracklist": {
+    "description": "detail page: Tracklist partially available on enabled providers"
+  },
+  "alternateVersions": "Alternate versions",
+  "@alternateVersions": {
+    "description": "detail page: Alternate versions"
+  },
+  "otherEditionTracks": "Other edition tracks",
+  "@otherEditionTracks": {
+    "description": "detail page: Other edition tracks"
+  },
+  "loadMore": "Load more",
+  "@loadMore": {
+    "description": "detail page: Load more"
+  },
+  "audioFormat": "Audio",
+  "@audioFormat": {
+    "description": "detail page: Audio"
+  },
+  "video": "Video",
+  "@video": {
+    "description": "detail page: Video"
+  },
+  "multipleCompatibleEditions": "Multiple compatible editions.",
+  "@multipleCompatibleEditions": {
+    "description": "detail page: Multiple compatible editions."
+  },
+  "eligibleSourceCheckFailed": "Another eligible source could not be checked.",
+  "@eligibleSourceCheckFailed": {
+    "description": "detail page: Another eligible source could not be checked."
+  },
+  "recordingIdentityUnconfirmed": "Recording identity is unconfirmed.",
+  "@recordingIdentityUnconfirmed": {
+    "description": "detail page: Recording identity is unconfirmed."
+  },
+  "possibleSources": "Possible Sources",
+  "@possibleSources": {
+    "description": "detail page: Possible Sources"
+  },
+  "openInBrowser": "Open in browser",
+  "@openInBrowser": {
+    "description": "detail page: Open in browser"
+  },
+  "couldNotOpenThisLink": "Could not open this link.",
+  "@couldNotOpenThisLink": {
+    "description": "detail page: Could not open this link."
+  },
+  "couldNotReadHistory": "Could not read history.",
+  "@couldNotReadHistory": {
+    "description": "recently viewed page: Could not read history."
+  },
+  "noRecentlyViewedItems": "No recently viewed items",
+  "@noRecentlyViewedItems": {
+    "description": "recently viewed page: No recently viewed items"
+  },
+  "verifyingTheNewExtractionEngine": "Verifying the new extraction engine",
+  "@verifyingTheNewExtractionEngine": {
+    "description": "android engine settings: Verifying the new extraction engine"
+  },
+  "engineRecoveryRequired": "Engine recovery required",
+  "@engineRecoveryRequired": {
+    "description": "android engine settings: Engine recovery required"
+  },
+  "activeModularEngineVerified": "Active modular engine verified",
+  "@activeModularEngineVerified": {
+    "description": "android engine settings: Active modular engine verified"
+  },
+  "bundledEngine": "Bundled engine",
+  "@bundledEngine": {
+    "description": "android engine settings: Bundled engine"
+  },
+  "checkingApprovedReleases": "Checking approved releases",
+  "@checkingApprovedReleases": {
+    "description": "android engine settings: Checking approved releases"
+  },
+  "downloadingEngine": "Downloading engine",
+  "@downloadingEngine": {
+    "description": "android engine settings: Downloading engine"
+  },
+  "activatingEngineAfterCurrentExtractionFinishes": "Activating engine after current extraction finishes",
+  "@activatingEngineAfterCurrentExtractionFinishes": {
+    "description": "android engine settings: Activating engine after current extraction finishes"
+  },
+  "verifyingAndPreparingEngine": "Verifying and preparing engine",
+  "@verifyingAndPreparingEngine": {
+    "description": "android engine settings: Verifying and preparing engine"
+  },
+  "activeEngine": "Active engine",
+  "@activeEngine": {
+    "description": "android engine settings: Active engine"
+  },
+  "standaloneEngineUpdates": "Standalone engine updates",
+  "@standaloneEngineUpdates": {
+    "description": "android engine settings: Standalone engine updates"
+  },
+  "androidSignedAppUpdates": "This build or Android version uses signed app updates",
+  "@androidSignedAppUpdates": {
+    "description": "android engine settings: This build or Android version uses signed app updates"
+  },
+  "engineActivationPending": "Engine activation pending",
+  "@engineActivationPending": {
+    "description": "android engine settings: Engine activation pending"
+  },
+  "reloadEngineExplanation": "Reload only the extraction engine when it is idle. Your app and current playback do not need to restart.",
+  "@reloadEngineExplanation": {
+    "description": "android engine settings: Reload only the extraction engine when it is idle. Your app and current playback do not need to restart."
+  },
+  "reloadEngine": "Reload engine",
+  "@reloadEngine": {
+    "description": "android engine settings: Reload engine"
+  },
+  "downloadVerifiedEngine": "Download verified engine",
+  "@downloadVerifiedEngine": {
+    "description": "android engine settings: Download verified engine"
+  },
+  "rollBackToPreviousVerifiedEngine": "Roll back to previous verified engine",
+  "@rollBackToPreviousVerifiedEngine": {
+    "description": "android engine settings: Roll back to previous verified engine"
+  },
+  "restoreBundledEngine": "Restore bundled engine",
+  "@restoreBundledEngine": {
+    "description": "android engine settings: Restore bundled engine"
+  },
+  "engineStartupFailedTunehubWillUseA": "Engine startup failed. TuneHub will use a verified fallback.",
+  "@engineStartupFailedTunehubWillUseA": {
+    "description": "android engine settings: Engine startup failed. TuneHub will use a verified fallback."
+  },
+  "theEnginePackageFailedVerification": "The engine package failed verification",
+  "@theEnginePackageFailedVerification": {
+    "description": "android engine settings: The engine package failed verification"
+  },
+  "theEngineIsIncompatibleWithThisApp": "The engine is incompatible with this app version",
+  "@theEngineIsIncompatibleWithThisApp": {
+    "description": "android engine settings: The engine is incompatible with this app version"
+  },
+  "downloadCancelled": "Download cancelled",
+  "@downloadCancelled": {
+    "description": "android engine settings: Download cancelled"
+  },
+  "temporaryNetworkRetry": "Temporary network problem. Automatic updates may retry; you can also check again later.",
+  "@temporaryNetworkRetry": {
+    "description": "android engine settings: Temporary network problem. Automatic updates may retry; you can also check again later."
+  },
+  "approvedFeedUnavailable": "The approved release feed is unavailable. Try again later.",
+  "@approvedFeedUnavailable": {
+    "description": "android engine settings: The approved release feed is unavailable. Try again later."
+  },
+  "engineUpdateStorageIsUnavailable": "Engine update storage is unavailable",
+  "@engineUpdateStorageIsUnavailable": {
+    "description": "android engine settings: Engine update storage is unavailable"
+  },
+  "engineUpdateCouldNotBeCompleted": "Engine update could not be completed",
+  "@engineUpdateCouldNotBeCompleted": {
+    "description": "android engine settings: Engine update could not be completed"
+  },
+  "releaseStatusUnknown": "Release status unknown",
+  "@releaseStatusUnknown": {
+    "description": "engine settings: Release status unknown"
+  },
+  "noNewerUpstreamYtDlpVersionFound": "No newer upstream yt-dlp version found",
+  "@noNewerUpstreamYtDlpVersionFound": {
+    "description": "engine settings: No newer upstream yt-dlp version found"
+  },
+  "engineIsUpToDate": "Engine is up to date",
+  "@engineIsUpToDate": {
+    "description": "engine settings: Engine is up to date"
+  },
+  "newUpstreamVersionAwaitingCompatibilityReview": "New upstream version awaiting compatibility review",
+  "@newUpstreamVersionAwaitingCompatibilityReview": {
+    "description": "engine settings: New upstream version awaiting compatibility review"
+  },
+  "anApprovedDesktopRuntimeIsAvailable": "An approved desktop runtime is available",
+  "@anApprovedDesktopRuntimeIsAvailable": {
+    "description": "engine settings: An approved desktop runtime is available"
+  },
+  "aNewerUpstreamVersionRequiresASigned": "A newer upstream version requires a signed app update",
+  "@aNewerUpstreamVersionRequiresASigned": {
+    "description": "engine settings: A newer upstream version requires a signed app update"
+  },
+  "engineCheckFailed": "The last update check failed. Try again later.",
+  "@engineCheckFailed": {
+    "description": "engine settings: The last update check failed. Try again later."
+  },
+  "couldNotLoadUpdateSettings": "Could not load update settings.",
+  "@couldNotLoadUpdateSettings": {
+    "description": "engine settings: Could not load update settings."
+  },
+  "extractionEngine": "Extraction engine",
+  "@extractionEngine": {
+    "description": "engine settings: Extraction engine"
+  },
+  "engineStatusUnavailable": "Engine status unavailable",
+  "@engineStatusUnavailable": {
+    "description": "engine settings: Engine status unavailable"
+  },
+  "refreshEngineStatus": "Refresh engine status",
+  "@refreshEngineStatus": {
+    "description": "engine settings: Refresh engine status"
+  },
+  "checkForEngineUpdates": "Check for engine updates",
+  "@checkForEngineUpdates": {
+    "description": "engine settings: Check for engine updates"
+  },
+  "installApprovedRuntime": "Install approved runtime",
+  "@installApprovedRuntime": {
+    "description": "engine settings: Install approved runtime"
+  },
+  "rollBackRuntime": "Roll back runtime",
+  "@rollBackRuntime": {
+    "description": "engine settings: Roll back runtime"
+  },
+  "updateTheEngineAutomatically": "Update the engine automatically",
+  "@updateTheEngineAutomatically": {
+    "description": "engine settings: Update the engine automatically"
+  },
+  "checkAutomatically": "Check automatically",
+  "@checkAutomatically": {
+    "description": "engine settings: Check automatically"
+  },
+  "approvedUpdatesDownloadAndActivateAutomaticallyWhen": "Approved updates download and activate automatically when the extraction engine is idle",
+  "@approvedUpdatesDownloadAndActivateAutomaticallyWhen": {
+    "description": "engine settings: Approved updates download and activate automatically when the extraction engine is idle"
+  },
+  "approvedUpdatesInstallWhileTunehubIsOpen": "Approved updates install while TuneHub is open",
+  "@approvedUpdatesInstallWhileTunehubIsOpen": {
+    "description": "engine settings: Approved updates install while TuneHub is open"
+  },
+  "checksUseGithubWhileTunehubIsOpen": "Checks use GitHub while TuneHub is open",
+  "@checksUseGithubWhileTunehubIsOpen": {
+    "description": "engine settings: Checks use GitHub while TuneHub is open"
+  },
+  "checkInterval": "Check interval",
+  "@checkInterval": {
+    "description": "engine settings: Check interval"
+  },
+  "changeCheckInterval": "Change check interval",
+  "@changeCheckInterval": {
+    "description": "engine settings: Change check interval"
+  },
+  "couldNotSaveUpdateSettings": "Could not save update settings.",
+  "@couldNotSaveUpdateSettings": {
+    "description": "engine settings: Could not save update settings."
+  },
+  "engineBusyRetry": "The engine is in use. Try again after extraction finishes.",
+  "@engineBusyRetry": {
+    "description": "engine settings: The engine is in use. Try again after extraction finishes."
+  },
+  "enterTheFullPathToThePrepared": "Enter the full path to the prepared runtime folder.",
+  "@enterTheFullPathToThePrepared": {
+    "description": "engine settings: Enter the full path to the prepared runtime folder."
+  },
+  "thisRuntimeFailedVerificationUseTheApproved": "This runtime failed verification. Use the approved build for this platform.",
+  "@thisRuntimeFailedVerificationUseTheApproved": {
+    "description": "engine settings: This runtime failed verification. Use the approved build for this platform."
+  },
+  "couldNotChangeTheActiveRuntime": "Could not change the active runtime.",
+  "@couldNotChangeTheActiveRuntime": {
+    "description": "engine settings: Could not change the active runtime."
+  },
+  "checkingTunehubApprovals": "Checking TuneHub approvals",
+  "@checkingTunehubApprovals": {
+    "description": "engine settings: Checking TuneHub approvals"
+  },
+  "noNewerApprovedTunehubEngine": "No newer approved TuneHub engine",
+  "@noNewerApprovedTunehubEngine": {
+    "description": "engine settings: No newer approved TuneHub engine"
+  },
+  "approvedTunehubEngineAvailable": "Approved TuneHub engine available",
+  "@approvedTunehubEngineAvailable": {
+    "description": "engine settings: Approved TuneHub engine available"
+  },
+  "downloadingApprovedEngine": "Downloading approved engine",
+  "@downloadingApprovedEngine": {
+    "description": "engine settings: Downloading approved engine"
+  },
+  "verifyingDownloadedEngine": "Verifying downloaded engine",
+  "@verifyingDownloadedEngine": {
+    "description": "engine settings: Verifying downloaded engine"
+  },
+  "installingApprovedEngine": "Installing approved engine",
+  "@installingApprovedEngine": {
+    "description": "engine settings: Installing approved engine"
+  },
+  "downloadVerifiedFinishExtractionToInstall": "Download verified. Finish extraction to install.",
+  "@downloadVerifiedFinishExtractionToInstall": {
+    "description": "engine settings: Download verified. Finish extraction to install."
+  },
+  "waitingToRetryTheEngineUpdate": "Waiting to retry the engine update",
+  "@waitingToRetryTheEngineUpdate": {
+    "description": "engine settings: Waiting to retry the engine update"
+  },
+  "approvedEngineInstalledAndActive": "Approved engine installed and active",
+  "@approvedEngineInstalledAndActive": {
+    "description": "engine settings: Approved engine installed and active"
+  },
+  "couldNotCheckOrInstallTheApproved": "Could not check or install the approved engine",
+  "@couldNotCheckOrInstallTheApproved": {
+    "description": "engine settings: Could not check or install the approved engine"
+  },
+  "finishExtractionAndTryAgain": "Finish extraction and try again.",
+  "@finishExtractionAndTryAgain": {
+    "description": "engine settings: Finish extraction and try again."
+  },
+  "engineDownloadTimedOut": "The download timed out. Check again to retry.",
+  "@engineDownloadTimedOut": {
+    "description": "engine settings: The download timed out. Check again to retry."
+  },
+  "installVerifiedDownload": "Install verified download",
+  "@installVerifiedDownload": {
+    "description": "engine settings: Install verified download"
+  },
+  "downloadAndInstallEngine": "Download and install engine",
+  "@downloadAndInstallEngine": {
+    "description": "engine settings: Download and install engine"
+  },
+  "cancelEngineUpdate": "Cancel engine update",
+  "@cancelEngineUpdate": {
+    "description": "engine settings: Cancel engine update"
+  },
+  "fullPathToPreparedRuntimeFolder": "Full path to prepared runtime folder",
+  "@fullPathToPreparedRuntimeFolder": {
+    "description": "engine settings: Full path to prepared runtime folder"
+  },
+  "install": "Install",
+  "@install": {
+    "description": "engine settings: Install"
+  },
+  "runtimeIntegrityVerified": "Runtime integrity verified",
+  "@runtimeIntegrityVerified": {
+    "description": "engine settings: Runtime integrity verified"
+  },
+  "recoveredUsingAVerifiedFallback": "Recovered using a verified fallback",
+  "@recoveredUsingAVerifiedFallback": {
+    "description": "engine settings: Recovered using a verified fallback"
+  },
+  "runtimeIncludedInTheSignedApp": "Runtime included in the signed app",
+  "@runtimeIncludedInTheSignedApp": {
+    "description": "engine settings: Runtime included in the signed app"
+  },
+  "noVerifiedRuntimeIsAvailable": "No verified runtime is available",
+  "@noVerifiedRuntimeIsAvailable": {
+    "description": "engine settings: No verified runtime is available"
+  },
+  "updatesUseApprovedDesktopRuntimeBundles": "Updates use approved desktop runtime bundles",
+  "@updatesUseApprovedDesktopRuntimeBundles": {
+    "description": "engine settings: Updates use approved desktop runtime bundles"
+  },
+  "updateThroughYourAppDistributor": "Update through your app distributor",
+  "@updateThroughYourAppDistributor": {
+    "description": "engine settings: Update through your app distributor"
+  },
+  "bundledRuntime": "Bundled runtime",
+  "@bundledRuntime": {
+    "description": "engine settings: Bundled runtime"
+  },
+  "activeRuntime": "Active runtime",
+  "@activeRuntime": {
+    "description": "engine settings: Active runtime"
+  },
+  "restartRequired": "Restart required",
+  "@restartRequired": {
+    "description": "engine update ui: Restart required"
+  },
+  "verifyingEngineOnStartup": "Verifying engine on startup",
+  "@verifyingEngineOnStartup": {
+    "description": "engine update ui: Verifying engine on startup"
+  },
+  "engineUpdateInProgress": "Engine update in progress",
+  "@engineUpdateInProgress": {
+    "description": "engine update ui: Engine update in progress"
+  },
+  "waitingToRetry": "Waiting to retry",
+  "@waitingToRetry": {
+    "description": "engine update ui: Waiting to retry"
+  },
+  "verifiedDownloadWaitingToInstall": "Verified download waiting to install",
+  "@verifiedDownloadWaitingToInstall": {
+    "description": "engine update ui: Verified download waiting to install"
+  },
+  "engineUpdateNeedsAttention": "Engine update needs attention",
+  "@engineUpdateNeedsAttention": {
+    "description": "engine update ui: Engine update needs attention"
+  },
+  "verifiedUpdateAvailable": "Verified update available",
+  "@verifiedUpdateAvailable": {
+    "description": "engine update ui: Verified update available"
+  },
+  "engineInstalledAndActive": "Engine installed and active",
+  "@engineInstalledAndActive": {
+    "description": "engine update ui: Engine installed and active"
+  },
+  "noNewerApprovedEngine": "No newer approved engine",
+  "@noNewerApprovedEngine": {
+    "description": "engine update ui: No newer approved engine"
+  },
+  "loadingEngineStatus": "Loading engine status",
+  "@loadingEngineStatus": {
+    "description": "engine update ui: Loading engine status"
+  },
+  "signedEngineUpdates": "Signed engine updates",
+  "@signedEngineUpdates": {
+    "description": "engine update ui: Signed engine updates"
+  },
+  "signedDownloadsNotConfiguredForThisBuild": "Signed downloads not configured for this build",
+  "@signedDownloadsNotConfiguredForThisBuild": {
+    "description": "engine update ui: Signed downloads not configured for this build"
+  },
+  "updatesThroughASignedAppRelease": "Updates through a signed app release",
+  "@updatesThroughASignedAppRelease": {
+    "description": "engine update ui: Updates through a signed app release"
+  },
+  "engineUpdates": "Engine updates",
+  "@engineUpdates": {
+    "description": "engine update ui: Engine updates"
+  },
+  "noActiveEngineReported": "No active engine reported",
+  "@noActiveEngineReported": {
+    "description": "engine update ui: No active engine reported"
+  },
+  "automaticUpdatesOn": "Automatic updates on",
+  "@automaticUpdatesOn": {
+    "description": "engine update ui: Automatic updates on"
+  },
+  "automaticUpdatesOff": "Automatic updates off",
+  "@automaticUpdatesOff": {
+    "description": "engine update ui: Automatic updates off"
+  },
+  "automaticChecksOn": "Automatic checks on",
+  "@automaticChecksOn": {
+    "description": "engine update ui: Automatic checks on"
+  },
+  "automaticChecksOff": "Automatic checks off",
+  "@automaticChecksOff": {
+    "description": "engine update ui: Automatic checks off"
+  },
+  "restoreBundledEngineConfirmation": "Restore bundled engine?",
+  "@restoreBundledEngineConfirmation": {
+    "description": "engine update ui: Restore bundled engine?"
+  },
+  "rollBackEngineConfirmation": "Roll back engine?",
+  "@rollBackEngineConfirmation": {
+    "description": "engine update ui: Roll back engine?"
+  },
+  "reloadEnginePreservesData": "TuneHub reloads only the extraction engine when it is idle. Your music library and settings are kept.",
+  "@reloadEnginePreservesData": {
+    "description": "engine update ui: TuneHub reloads only the extraction engine when it is idle. Your music library and settings are kept."
+  },
+  "rollbackEnginePreservesData": "TuneHub will select a previously verified engine. Your music library and settings are kept.",
+  "@rollbackEnginePreservesData": {
+    "description": "engine update ui: TuneHub will select a previously verified engine. Your music library and settings are kept."
+  },
+  "confirm": "Confirm",
+  "@confirm": {
+    "description": "engine update ui: Confirm"
+  },
+  "openNowPlaying": "Open Now Playing",
+  "@openNowPlaying": {
+    "description": "mini player: Open Now Playing"
+  },
+  "volume": "Volume",
+  "@volume": {
+    "description": "now playing screen: Volume"
+  },
+  "nowPlaying": "Now Playing",
+  "@nowPlaying": {
+    "description": "now playing screen: Now Playing"
+  },
+  "nothingPlaying": "Nothing playing",
+  "@nothingPlaying": {
+    "description": "now playing screen: Nothing playing"
+  },
+  "switchingQuality": "Switching quality…",
+  "@switchingQuality": {
+    "description": "now playing screen: Switching quality…"
+  },
+  "couldNotSwitchQuality": "Could not switch quality.",
+  "@couldNotSwitchQuality": {
+    "description": "now playing screen: Could not switch quality."
+  },
+  "audio": "Audio",
+  "@audio": {
+    "description": "now playing screen: Audio"
+  },
+  "quality": "Quality",
+  "@quality": {
+    "description": "now playing screen: Quality"
+  },
+  "audioStream": "Audio stream",
+  "@audioStream": {
+    "description": "now playing screen: Audio stream"
+  },
+  "unverifiedSource": "Unverified source",
+  "@unverifiedSource": {
+    "description": "playback controls: Unverified source"
+  },
+  "resolvingAudio": "Resolving audio…",
+  "@resolvingAudio": {
+    "description": "playback controls: Resolving audio…"
+  },
+  "openingStream": "Opening stream…",
+  "@openingStream": {
+    "description": "playback controls: Opening stream…"
+  },
+  "finished": "Finished",
+  "@finished": {
+    "description": "playback controls: Finished"
+  },
+  "playbackFailed": "Could not play this stream.",
+  "@playbackFailed": {
+    "description": "playback controls: Could not play this stream."
+  },
+  "buffering": "Buffering…",
+  "@buffering": {
+    "description": "playback controls: Buffering…"
+  },
+  "replay": "Replay",
+  "@replay": {
+    "description": "playback controls: Replay"
+  },
+  "pause": "Pause",
+  "@pause": {
+    "description": "playback controls: Pause"
+  },
+  "stop": "Stop",
+  "@stop": {
+    "description": "playback controls: Stop"
+  },
+  "playbackPosition": "Playback position",
+  "@playbackPosition": {
+    "description": "playback controls: Playback position"
+  },
+  "searchHistory": "Search history",
+  "@searchHistory": {
+    "description": "search page: Search history"
+  },
+  "noSearchesYet": "No searches yet",
+  "@noSearchesYet": {
+    "description": "search page: No searches yet"
+  },
+  "searchMusic": "Search music",
+  "@searchMusic": {
+    "description": "search page: Search music"
+  },
+  "artistAlbumOrTrack": "Artist, album, or track",
+  "@artistAlbumOrTrack": {
+    "description": "search page: Artist, album, or track"
+  },
+  "clearSearch": "Clear search",
+  "@clearSearch": {
+    "description": "search page: Clear search"
+  },
+  "all": "All",
+  "@all": {
+    "description": "search page: All"
+  },
+  "enableAProviderInSettings": "Enable a provider in Settings.",
+  "@enableAProviderInSettings": {
+    "description": "search page: Enable a provider in Settings."
+  },
+  "noMatchingResults": "No matching results.",
+  "@noMatchingResults": {
+    "description": "search page: No matching results."
+  },
+  "artists": "Artists",
+  "@artists": {
+    "description": "music labels: Artists"
+  },
+  "releases": "Releases",
+  "@releases": {
+    "description": "music labels: Releases"
+  },
+  "tracks": "Tracks",
+  "@tracks": {
+    "description": "music labels: Tracks"
+  },
+  "albums": "Albums",
+  "@albums": {
+    "description": "music labels: Albums"
+  },
+  "eps": "EPs",
+  "@eps": {
+    "description": "music labels: EPs"
+  },
+  "singles": "Singles",
+  "@singles": {
+    "description": "music labels: Singles"
+  },
+  "compilations": "Compilations",
+  "@compilations": {
+    "description": "music labels: Compilations"
+  },
+  "playlists": "Playlists",
+  "@playlists": {
+    "description": "music labels: Playlists"
+  },
+  "unclassifiedReleases": "Unclassified releases",
+  "@unclassifiedReleases": {
+    "description": "music labels: Unclassified releases"
+  },
+  "viewDetails": "View details",
+  "@viewDetails": {
+    "description": "item actions: View details"
+  },
+  "resolveMissingSources": "Resolve missing sources",
+  "@resolveMissingSources": {
+    "description": "item actions: Resolve missing sources"
+  },
+  "searchAgainFromScratch": "Search again from scratch",
+  "@searchAgainFromScratch": {
+    "description": "item actions: Search again from scratch"
+  },
+  "clearItemCache": "Clear item cache",
+  "@clearItemCache": {
+    "description": "item actions: Clear item cache"
+  },
+  "viewDiagnostics": "View diagnostics",
+  "@viewDiagnostics": {
+    "description": "item actions: View diagnostics"
+  },
+  "itemActions": "Item actions",
+  "@itemActions": {
+    "description": "item actions: Item actions"
+  },
+  "itemCacheCleared": "Item cache cleared",
+  "@itemCacheCleared": {
+    "description": "item actions: Item cache cleared"
+  },
+  "unverifiedCandidate": "Unverified candidate",
+  "@unverifiedCandidate": {
+    "description": "music tiles: Unverified candidate"
+  },
+  "featuredArtist": "Featured artist",
+  "@featuredArtist": {
+    "description": "music tiles: Featured artist"
   }
 }

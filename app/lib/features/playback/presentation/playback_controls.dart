@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 import '../../media_extraction/application/media_extractor.dart';
 import '../application/playback_controller.dart';
@@ -8,35 +8,19 @@ import '../domain/playback_backend.dart';
 
 String playbackProvider(BuildContext context, PlaybackRequest request) => [
   providerNames[request.source.provider] ?? request.source.provider,
-  if (request.possible) tr(context, 'Unverified source', 'منبع تأییدنشده'),
+  if (request.possible) AppLocalizations.of(context)!.unverifiedSource,
 ].join(' · ');
 
 String? playbackStatus(BuildContext context, PlaybackView view) =>
     switch (view.phase) {
-      PlaybackPhase.extracting => tr(
-        context,
-        'Resolving audio…',
-        'در حال استخراج صدا…',
-      ),
-      PlaybackPhase.opening => tr(
-        context,
-        'Opening stream…',
-        'در حال باز کردن جریان…',
-      ),
-      PlaybackPhase.completed => tr(context, 'Finished', 'پخش پایان یافت'),
+      PlaybackPhase.extracting => AppLocalizations.of(context)!.resolvingAudio,
+      PlaybackPhase.opening => AppLocalizations.of(context)!.openingStream,
+      PlaybackPhase.completed => AppLocalizations.of(context)!.finished,
       PlaybackPhase.failed =>
         view.error == 'playback_failed'
-            ? tr(
-                context,
-                'Could not play this stream.',
-                'پخش این جریان ممکن نبود.',
-              )
+            ? AppLocalizations.of(context)!.playbackFailed
             : ExtractionException(view.error ?? 'unknown').message,
-      PlaybackPhase.active when view.snapshot.buffering => tr(
-        context,
-        'Buffering…',
-        'در حال بافر…',
-      ),
+      PlaybackPhase.active when view.snapshot.buffering => AppLocalizations.of(context)!.buffering,
       _ => null,
     };
 
@@ -56,10 +40,10 @@ class PlaybackTransport extends StatelessWidget {
     final finished = view.phase == PlaybackPhase.completed;
     final playing = view.snapshot.playing;
     final (icon, label) = switch ((failed, finished, playing)) {
-      (true, _, _) => (Icons.refresh, tr(context, 'Retry', 'تلاش دوباره')),
-      (_, true, _) => (Icons.replay, tr(context, 'Replay', 'پخش دوباره')),
-      (_, _, true) => (Icons.pause, tr(context, 'Pause', 'مکث')),
-      _ => (Icons.play_arrow, tr(context, 'Play', 'پخش')),
+      (true, _, _) => (Icons.refresh, AppLocalizations.of(context)!.retry),
+      (_, true, _) => (Icons.replay, AppLocalizations.of(context)!.replay),
+      (_, _, true) => (Icons.pause, AppLocalizations.of(context)!.pause),
+      _ => (Icons.play_arrow, AppLocalizations.of(context)!.play),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -73,7 +57,7 @@ class PlaybackTransport extends StatelessWidget {
         ),
         IconButton(
           icon: const Icon(Icons.stop),
-          tooltip: tr(context, 'Stop', 'توقف'),
+          tooltip: AppLocalizations.of(context)!.stop,
           onPressed: controller.stop,
         ),
       ],
@@ -126,7 +110,7 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
         Text(_time(position)),
         Expanded(
           child: Semantics(
-            label: tr(context, 'Playback position', 'موقعیت پخش'),
+            label: AppLocalizations.of(context)!.playbackPosition,
             child: Slider(
               value: duration > 0 ? position.inMilliseconds.toDouble() : 0,
               max: max,
