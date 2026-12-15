@@ -10,6 +10,9 @@ old phase proposals. Read AGENTS.md at repository root before implementing.
 - [Goals 7–9](goals/07-09.md)
 - [Visual direction](design/visual-direction.md) and [brand assets/provenance](design/assets.md)
 
+## Build and release operations
+- [Build, update and release guide](BUILD-AND-UPDATE.md): fresh checkout, platform builds, manual engine publication and troubleshooting.
+
 ## Current architecture and operational contracts
 - [Architecture overview](architecture/OVERVIEW.md)
 - [Playback](architecture/PLAYBACK-V1.md), [mobile background audio](architecture/MOBILE-BACKGROUND-AUDIO.md), [extraction errors](architecture/EXTRACTION-ERRORS.md)

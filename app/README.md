@@ -16,6 +16,9 @@ Resolve the committed dependency constraints; review generated lockfile/plugin
 changes. Do not commit generated runtime payloads, personal signing settings,
 local user data or raw provider captures.
 
+For the complete fresh-checkout, build and engine-update procedure, see the
+[build, update and release guide](../docs/BUILD-AND-UPDATE.md).
+
 ## Native development
 
 Desktop: install the host toolchain and follow

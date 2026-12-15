@@ -33,6 +33,7 @@ Do not claim all devices, codecs or distribution paths are verified.
 - `bin/`, `example/`, `test/`: CLI, API examples and core tests.
 - [AGENTS.md](AGENTS.md): AI/developer working rules.
 - [Documentation index](docs/README.md): active contracts, historical evidence and implementation plans.
+- [Build, update and release guide](docs/BUILD-AND-UPDATE.md): fresh checkout, native builds and engine publication.
 
 ## Getting started
 
