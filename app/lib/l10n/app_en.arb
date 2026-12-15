@@ -1089,5 +1089,121 @@
   "extractionUnknown": "The extraction engine failed for an unknown reason.",
   "@extractionUnknown": {
     "description": "Fallback for unknown extraction failures."
+  },
+  "openArtistArtwork": "Open artist artwork",
+  "@openArtistArtwork": {
+    "description": "Accessibility label to open the artist image gallery."
+  },
+  "previousImage": "Previous image",
+  "@previousImage": {
+    "description": "Previous artwork gallery image."
+  },
+  "nextImage": "Next image",
+  "@nextImage": {
+    "description": "Next artwork gallery image."
+  },
+  "galleryPosition": "{index} / {total}",
+  "@galleryPosition": {
+    "description": "Current artwork index and total gallery images.",
+    "placeholders": {
+      "index": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "providerStatusLabel": "{provider} · {status}",
+  "@providerStatusLabel": {
+    "description": "Provider name and localized discovery status.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "providerStatusOk": "OK",
+  "@providerStatusOk": {
+    "description": "Provider discovery status: ok"
+  },
+  "providerStatusResolved": "Resolved",
+  "@providerStatusResolved": {
+    "description": "Provider discovery status: resolved"
+  },
+  "providerStatusPending": "Pending",
+  "@providerStatusPending": {
+    "description": "Provider discovery status: pending"
+  },
+  "providerStatusDisabled": "Disabled",
+  "@providerStatusDisabled": {
+    "description": "Provider discovery status: disabled"
+  },
+  "providerStatusPartial": "Partial",
+  "@providerStatusPartial": {
+    "description": "Provider discovery status: partial"
+  },
+  "providerStatusError": "Error",
+  "@providerStatusError": {
+    "description": "Provider discovery status: error"
+  },
+  "providerStatusUnsupported": "Unsupported",
+  "@providerStatusUnsupported": {
+    "description": "Provider discovery status: unsupported"
+  },
+  "providerStatusNotRequested": "Not requested",
+  "@providerStatusNotRequested": {
+    "description": "Provider discovery status: not_requested"
+  },
+  "providerStatusNotFound": "Not found",
+  "@providerStatusNotFound": {
+    "description": "Provider discovery status: not_found"
+  },
+  "providerStatusUnresolved": "Unresolved",
+  "@providerStatusUnresolved": {
+    "description": "Provider discovery status: unresolved"
+  },
+  "providerStatusSharedResource": "Shared resource",
+  "@providerStatusSharedResource": {
+    "description": "Provider discovery status: shared_resource"
+  },
+  "providerStatusNoAnchor": "No known reference",
+  "@providerStatusNoAnchor": {
+    "description": "Provider discovery status: no_anchor"
+  },
+  "providerStatusMatched": "Matched",
+  "@providerStatusMatched": {
+    "description": "Provider discovery status: matched"
+  },
+  "providerStatusUnknown": "Unknown",
+  "@providerStatusUnknown": {
+    "description": "Provider discovery status: unknown"
+  },
+  "numberedTrack": "{position}. {title}",
+  "@numberedTrack": {
+    "description": "Track number followed by the original track title.",
+    "placeholders": {
+      "position": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "title": {
+        "type": "String"
+      }
+    }
+  },
+  "unverifiedPlaybackProvider": "{provider} · Unverified source",
+  "@unverifiedPlaybackProvider": {
+    "description": "Selected provider for an explicitly chosen unverified recording.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
   }
 }

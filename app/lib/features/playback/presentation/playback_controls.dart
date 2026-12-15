@@ -6,10 +6,12 @@ import 'playback_error_labels.dart';
 import '../application/playback_controller.dart';
 import '../domain/playback_backend.dart';
 
-String playbackProvider(BuildContext context, PlaybackRequest request) => [
-  providerNames[request.source.provider] ?? request.source.provider,
-  if (request.possible) AppLocalizations.of(context)!.unverifiedSource,
-].join(' · ');
+String playbackProvider(BuildContext context, PlaybackRequest request) {
+  final provider = providerNames[request.source.provider] ?? request.source.provider;
+  return request.possible
+      ? AppLocalizations.of(context)!.unverifiedPlaybackProvider(provider)
+      : provider;
+}
 
 String? playbackStatus(BuildContext context, PlaybackView view) =>
     switch (view.phase) {

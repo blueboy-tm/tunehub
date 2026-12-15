@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 import 'package:tunehub_app/features/media_extraction/data/android_engine_updates.dart';
@@ -32,10 +32,10 @@ RuntimeInventory inventory({String platform = 'android', UpdateStrategy strategy
   strategy: strategy,
 );
 
-Widget harness(Widget child, {bool persian = false}) => MaterialApp(
-  locale: Locale(persian ? 'fa' : 'en'),
-  supportedLocales: const [Locale('en'), Locale('fa')],
-  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+Widget harness(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(
+  locale: locale,
+  supportedLocales: AppLocalizations.supportedLocales,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
   home: Scaffold(body: ListView(children: [child])),
 );
 
@@ -52,7 +52,7 @@ void main() {
     });
     await tester.pumpWidget(harness(EngineUpdateSummary(
       state: state(android: android), inventory: inventory(), signedDesktop: false,
-    ), persian: true));
+    ), locale: const Locale('fa')));
     await tester.pumpAndSettle();
     expect(find.text('yt-dlp 2026.12.12'), findsOneWidget);
     expect(find.text('→ yt-dlp 2026.12.15'), findsOneWidget);

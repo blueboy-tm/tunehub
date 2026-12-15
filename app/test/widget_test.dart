@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -188,7 +189,7 @@ Widget _detailHarness(Discovery discovery, DetailEntry entry) => ProviderScope(
     discoveryProvider.overrideWithValue(discovery),
     navigationProvider.overrideWithValue(const TuneHubRouter()),
   ],
-  child: MaterialApp(home: DetailScreen(entry: entry)),
+  child: MaterialApp(supportedLocales: AppLocalizations.supportedLocales, localizationsDelegates: AppLocalizations.localizationsDelegates, home: DetailScreen(entry: entry)),
 );
 
 void main() {
@@ -525,7 +526,7 @@ void main() {
       final pending = Completer<ProviderResult>();
       slow.pending['آهنگ'] = pending;
       final discovery = model([fast, slow]);
-      discovery.updateSettings(usePersian: true);
+      discovery.updateSettings(languageTag: 'fa');
       await tester.pumpWidget(MusicApp(discovery: discovery));
       final field = find.byKey(const Key('search-field'));
       expect(Directionality.of(tester.element(field)), TextDirection.rtl);
@@ -538,6 +539,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, 'آهنگ'), findsOneWidget);
       expect(discovery.search?.providers['SC']?['status'], 'error');
+      final fastQueries = fast.queries.length;
+      final slowQueries = slow.queries.length;
+      discovery.updateSettings(languageTag: 'en');
+      await tester.pumpAndSettle();
+      expect(Directionality.of(tester.element(field)), TextDirection.ltr);
+      expect(tester.widget<TextField>(field).controller!.text, 'آهنگ');
+      expect(find.widgetWithText(ListTile, 'آهنگ'), findsOneWidget);
+      expect(fast.queries.length, fastQueries);
+      expect(slow.queries.length, slowQueries);
     },
   );
 
@@ -765,7 +775,7 @@ void main() {
       order: ['Spotify', 'YM', 'Y', 'SC'],
       active: {'Spotify', 'YM'},
       mode: ThemeMode.dark,
-      usePersian: true,
+      languageTag: 'fa',
     );
     await repo.write(Collection.settings, 'barrier', {});
     first.dispose();
@@ -776,7 +786,7 @@ void main() {
     expect(second.priority, ['Spotify', 'YM', 'Y', 'SC']);
     expect(second.enabled, {'Spotify', 'YM'});
     expect(second.theme, ThemeMode.dark);
-    expect(second.persian, true);
+    expect(second.localeTag, 'fa');
   });
 
   test(

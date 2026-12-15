@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -120,7 +121,7 @@ Widget _detail(_Fixture fixture) => ProviderScope(
     discoveryProvider.overrideWithValue(fixture.session),
     navigationProvider.overrideWithValue(const TuneHubRouter()),
   ],
-  child: MaterialApp(home: DetailScreen(entry: fixture.entry)),
+  child: MaterialApp(supportedLocales: AppLocalizations.supportedLocales, localizationsDelegates: AppLocalizations.localizationsDelegates, home: DetailScreen(entry: fixture.entry)),
 );
 
 Finder _row(Hit hit) =>

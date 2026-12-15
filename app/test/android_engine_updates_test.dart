@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/features/media_extraction/data/android_engine_updates.dart';
 import 'package:tunehub_app/features/media_extraction/presentation/android_engine_settings.dart';
@@ -53,8 +53,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           locale: const Locale('fa'),
-          supportedLocales: const [Locale('en'), Locale('fa')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: Scaffold(
             body: AndroidEngineSettings(
               status: AndroidEngineStatus.fromMap({
@@ -91,7 +91,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
+        supportedLocales: AppLocalizations.supportedLocales, localizationsDelegates: AppLocalizations.localizationsDelegates, home: Scaffold(
           body: AndroidEngineSettings(
             status: AndroidEngineStatus.fromMap({
               'standalone': true,

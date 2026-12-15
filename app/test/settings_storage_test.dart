@@ -16,7 +16,7 @@ void main() {
       expect(await settings.readSearchLimit(), 128);
       expect(await settings.readArtworkLimit(), 64);
       final policy = ProviderSelection(order: ['SC', 'YM'], active: {'SC'});
-      await settings.writePreferences(policy, themeName: 'dark', persian: true);
+      await settings.writePreferences(policy, themeName: 'dark', localeTag: 'fa');
       await settings.writeSearchLimit(999);
       await settings.writeArtworkLimit(1);
       final restored = SettingsStorage(
@@ -26,8 +26,8 @@ void main() {
       expect(record.providers.priority, policy.priority);
       expect(record.providers.enabled, {'SC'});
       expect(record.themeName, 'dark');
-      expect(record.persian, isTrue);
       expect(record.localeTag, 'fa');
+      expect((await repository.read(Collection.settings, 'providers'))?['persian'], isTrue);
       expect(await restored.readSearchLimit(), 256);
       expect(await restored.readArtworkLimit(), 8);
       expect(await cache.read('v1:settings:providers'), isNull);

@@ -75,4 +75,10 @@ From app/, run `flutter pub get` and `flutter gen-l10n` before `flutter analyze`
 and `flutter test`. The UTF-8 ARB files in lib/l10n are authoritative;
 generated sources in lib/l10n/generated are ignored. See
 [Goal 6.1A](../docs/goals/06/6.1A-localization.md). Only English and Persian
-are exposed until remaining messages and additional translations are complete.
+are exposed until additional translations are complete and reviewed.
+Use generated `AppLocalizations` getters and methods for labels and entire
+parameterized messages, never raw exceptions or inline bilingual strings.
+For a new locale, copy the English message schema, translate every message
+without changing ICU placeholders, and run `flutter gen-l10n` and the
+localization foundation tests. Add native locale declarations and complete
+script/accessibility review before exposing it (6.1A.3).

@@ -28,9 +28,9 @@ void main() {
     });
     expect(container.read(preferencesControllerProvider).theme, ThemeMode.system);
     container.read(preferencesControllerProvider.notifier)
-        .update(theme: ThemeMode.dark, persian: true);
+        .update(theme: ThemeMode.dark, localeTag: 'fa');
     expect(container.read(preferencesControllerProvider).theme, ThemeMode.dark);
-    expect(container.read(preferencesControllerProvider).persian, isTrue);
+    expect(container.read(preferencesControllerProvider).localeTag, 'fa');
     final search = container.read(searchControllerProvider.notifier);
     search.submit('');
     search.lockOrder();

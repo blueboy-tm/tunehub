@@ -139,7 +139,7 @@ class NowPlayingScreen extends ConsumerWidget {
                                       max: 100,
                                       divisions: 100,
                                       semanticFormatterCallback: (value) =>
-                                          '${value.round()}%',
+                                          AppLocalizations.of(context)!.percentage(MaterialLocalizations.of(context).formatDecimal(value.round())),
                                       onChanged: controller.setVolume,
                                     ),
                                   ),

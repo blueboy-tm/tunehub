@@ -38,9 +38,25 @@ class ProviderStatus extends ConsumerWidget {
               'disabled' => Icons.remove_circle_outline,
               _ => Icons.info_outline,
             };
+            final l10n = AppLocalizations.of(context)!;
+            final statusLabel = switch (status) {
+              'ok' => l10n.providerStatusOk,
+              'resolved' => l10n.providerStatusResolved,
+              'pending' => l10n.providerStatusPending,
+              'disabled' => l10n.providerStatusDisabled,
+              'partial' => l10n.providerStatusPartial,
+              'error' => l10n.providerStatusError,
+              'unsupported' => l10n.providerStatusUnsupported,
+              'not_requested' => l10n.providerStatusNotRequested,
+              'not_found' => l10n.providerStatusNotFound,
+              'unresolved' => l10n.providerStatusUnresolved,
+              'shared_resource' => l10n.providerStatusSharedResource,
+              'no_anchor' => l10n.providerStatusNoAnchor,
+              'matched' => l10n.providerStatusMatched,
+              _ => l10n.providerStatusUnknown,
+            };
             return Tooltip(
-              message:
-                  '${providerNames[provider]} · ${status.replaceAll('_', ' ')}',
+              message: l10n.providerStatusLabel(providerNames[provider] ?? provider, statusLabel),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -91,11 +107,11 @@ class ItemTile extends ConsumerWidget {
           ? Artwork(access: access, item: item, size: 44)
           : SizedBox(
               width: 32,
-              child: Text('$position', textAlign: TextAlign.center),
+              child: Text(MaterialLocalizations.of(context).formatDecimal(position!), textAlign: TextAlign.center),
             ),
       title: Text(
         position != null && image != null
-            ? '$position. ${item.name}'
+            ? AppLocalizations.of(context)!.numberedTrack(position!, item.name)
             : item.name,
       ),
       subtitle: Text(

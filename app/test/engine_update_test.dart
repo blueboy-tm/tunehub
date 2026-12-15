@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/app/dependencies.dart';
@@ -129,8 +129,8 @@ void main() {
         ],
         child: const MaterialApp(
           locale: Locale('fa'),
-          supportedLocales: [Locale('en'), Locale('fa')],
-          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
           home: Scaffold(body: EngineSettings()),
         ),
       ),
@@ -377,7 +377,7 @@ void main() {
           discoveryProvider.overrideWithValue(discovery),
           engineUpdateServiceProvider.overrideWithValue(service),
         ],
-        child: const MaterialApp(home: Scaffold(body: EngineSettings())),
+        child: const MaterialApp(supportedLocales: AppLocalizations.supportedLocales, localizationsDelegates: AppLocalizations.localizationsDelegates, home: Scaffold(body: EngineSettings())),
       ),
     );
     await tester.pumpAndSettle();
