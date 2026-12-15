@@ -3,6 +3,8 @@ import 'package:phosphor_icons/phosphor_icons.dart';
 
 /// Central icon vocabulary; constants preserve release icon tree shaking.
 abstract final class AppIcons {
+  static const IconData fullscreen = Icons.fullscreen;
+  static const IconData fullscreenExit = Icons.fullscreen_exit;
   static const IconData imageBroken = PhosphorIconsRegular.imageBroken;
   static const IconData caretLeft = PhosphorIconsRegular.caretLeft;
   static const IconData caretRight = PhosphorIconsRegular.caretRight;

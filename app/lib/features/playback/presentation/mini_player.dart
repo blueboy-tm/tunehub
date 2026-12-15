@@ -40,6 +40,11 @@ class MiniPlayer extends ConsumerWidget {
         displayItem.artists.join(', '),
     ].join(' · ');
     final artwork = ref.watch(artworkAccessProvider);
+    final theme = Theme.of(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final snapshot = view.snapshot;
+    final duration = snapshot.duration.inMilliseconds;
+    final progress = duration > 0 ? (snapshot.position.inMilliseconds / duration).clamp(0.0, 1.0).toDouble() : null;
     return Material(
       elevation: 0,
       color: Theme.of(context).colorScheme.surfaceContainerHigh,
@@ -58,22 +63,29 @@ class MiniPlayer extends ConsumerWidget {
                 if (discovery.finding || discovery.exhausted)
                   SourceDiscoveryPanel(discovery: discovery, playback: view,
                       controller: controller, compact: true, onOpen: onOpen),
-                if (view.loading || view.snapshot.buffering || view.switchingSource || view.recovering)
-                  const LinearProgressIndicator(),
+                if (view.loading || snapshot.buffering || view.switchingSource || view.recovering || view.switchingQuality)
+                  LinearProgressIndicator(value: reduceMotion ? 0 : null, minHeight: 2)
+                else if (progress != null)
+                  Directionality(textDirection: TextDirection.ltr, child: LinearProgressIndicator(
+                    key: const Key('mini-player-progress'), value: progress, minHeight: 2,
+                    semanticsLabel: AppLocalizations.of(context)!.playbackPosition,
+                  )),
                 Row(
                   children: [
                     Expanded(
                       child: Tooltip(
                         message: AppLocalizations.of(context)!.openNowPlaying,
-                        child: ListTile(
+                        child: GestureDetector(
+                          onVerticalDragEnd: (details) {
+                            if ((details.primaryVelocity ?? 0) < -150) onOpen();
+                          },
+                          child: ListTile(
                           contentPadding: EdgeInsets.zero,
-                          leading: Artwork(
-                            access: artwork,
-                            item: displayItem,
-                            size: 44,
-                            // Explicit alternate recordings retain their own art.
-                            presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail,
-                          ),
+                          leading: SizedBox.square(dimension: 48, child: AnimatedSwitcher(
+                            duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
+                            child: Artwork(key: ObjectKey(request), access: artwork, item: displayItem, size: 48,
+                                presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail),
+                          )),
                           trailing: const Icon(AppIcons.arrowsOutSimple, size: 16),
                           title: Text(
                             displayItem.name,
@@ -84,21 +96,21 @@ class MiniPlayer extends ConsumerWidget {
                             subtitle,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall,
                           ),
                           onTap: onOpen,
+                        ),
                         ),
                       ),
                     ),
                     PlaybackTransport(view: view, controller: controller),
                   ],
                 ),
-                if (view.canSeek)
-                  PlaybackProgress(
-                    key: ObjectKey(request),
-                    snapshot: view.snapshot,
-                    enabled: view.canSeek,
-                    onSeek: controller.seek,
-                  ),
+                if (duration > 0)
+                  Directionality(textDirection: TextDirection.ltr, child: Align(
+                    alignment: Alignment.centerRight,
+                    child: Text(playbackTime(snapshot.position), style: theme.textTheme.labelSmall),
+                  )),
               ],
             ),
           ),

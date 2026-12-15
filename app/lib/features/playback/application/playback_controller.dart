@@ -557,6 +557,35 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
 
+  /// Explicit source picker action. The selected link must belong to this
+  /// exact recording and pass the current provider policy again.
+  Future<void> playVerifiedSource(MusicItem item, String provider, String url) async {
+    final policy = ref.read(providerPolicyControllerProvider);
+    final request = state.request;
+    final activeItem = request == null || request.possible ? null : _switchItem(request);
+    final active = activeItem != null && samePlaybackRecording(item, activeItem, policy);
+    final selectedItem = active && activeItem != null ? activeItem : item;
+    final source = verifiedPlaybackSources(selectedItem, policy)
+        .where((s) => s.provider == provider && s.url == url).firstOrNull;
+    if (source == null) return;
+    if (active && request != null && (state.phase == PlaybackPhase.active || state.phase == PlaybackPhase.failed)) {
+      if (_sameSource(request.source, source)) {
+        if (state.phase == PlaybackPhase.failed) await retry();
+        return;
+      }
+      await switchSource(provider, url);
+      return;
+    }
+    _detachDiscovery();
+    final start = _start(PlaybackRequest(selectedItem, source),
+        sourceMode: SourceSelectionMode.manual);
+    if (canResolvePlaybackMetadata(selectedItem, policy) &&
+        ref.read(playbackDiscoveryEntryProvider) != null) {
+      unawaited(_discover(selectedItem, finding: false, retry: false));
+    }
+    await start;
+  }
+
   Future<void> playTrack(MusicItem item) => _playTrack(item);
 
   Future<void> _playTrack(MusicItem item, {bool retryDiscovery = false}) async {
@@ -968,7 +997,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     final request = view.request!;
     final generation = _generation;
     final cancel = _qualityCancel = Completer<void>();
-    state = view.copyWith(switchingQuality: true, qualitySwitchFailed: false);
+    state = view.copyWith(switchingQuality: true, qualitySwitchFailed: false, pendingQuality: quality);
     return _enqueue(() async {
       bool current() => _current(generation) && !cancel.isCompleted &&
           identical(playing, _backend) && state.phase == PlaybackPhase.active;

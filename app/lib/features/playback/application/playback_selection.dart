@@ -44,6 +44,16 @@ List<PlaybackSource> verifiedPlaybackSources(MusicItem item, ProviderSelection p
         if (item.links[provider] case final String url)
           if (canPlaySource(provider, url, policy.enabled)) PlaybackSource(provider, url)];
 
+/// Exact enabled primary URL overlap, not title or artwork. Used by the
+/// source picker to scope a session to a selected item.
+bool samePlaybackRecording(MusicItem first, MusicItem second, ProviderSelection policy) =>
+    first.kind == MusicKind.track && second.kind == MusicKind.track &&
+    first.source['candidate'] != true && second.source['candidate'] != true &&
+    !(first.matchStatus?.startsWith('possible') ?? false) &&
+    !(second.matchStatus?.startsWith('possible') ?? false) &&
+    first.links.entries.any((link) => policy.enabled.contains(link.key) &&
+        second.links[link.key] == link.value);
+
 /// Duration agreement is necessary, not proof of recording identity.
 /// Unknown or materially different timelines require an explicit restart.
 bool compatiblePlaybackTimeline(PlaybackSnapshot previous, PlaybackSnapshot next) =>

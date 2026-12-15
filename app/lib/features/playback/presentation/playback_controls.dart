@@ -29,13 +29,23 @@ String? playbackStatus(BuildContext context, PlaybackView view) =>
       _ => null,
     };
 
+String playbackTime(Duration value) {
+  String pad(int part) => part.toString().padLeft(2, '0');
+  final seconds = pad(value.inSeconds % 60);
+  if (value.inHours == 0) return '${value.inMinutes}:$seconds';
+  return '${value.inHours}:${pad(value.inMinutes % 60)}:$seconds';
+}
+
 class PlaybackTransport extends StatelessWidget {
   const PlaybackTransport({
     super.key,
     required this.view,
     required this.controller,
+    this.large = false,
+    this.showStop = true,
   });
 
+  final bool large, showStop;
   final PlaybackView view;
   final PlaybackController controller;
 
@@ -55,12 +65,14 @@ class PlaybackTransport extends StatelessWidget {
       children: [
         IconButton.filled(
           icon: Icon(icon),
+          iconSize: large ? 32 : 24,
+          style: large ? IconButton.styleFrom(minimumSize: const Size(72, 72)) : null,
           tooltip: label,
           onPressed: view.loading || view.switchingQuality
               ? null
               : (failed ? controller.retry : controller.toggle),
         ),
-        IconButton(
+        if (showStop) IconButton(
           icon: const Icon(AppIcons.stop),
           tooltip: AppLocalizations.of(context)!.stop,
           onPressed: controller.stop,
@@ -89,13 +101,6 @@ class PlaybackProgress extends StatefulWidget {
 class _PlaybackProgressState extends State<PlaybackProgress> {
   double? _drag;
 
-  String _time(Duration value) {
-    String pad(int part) => part.toString().padLeft(2, '0');
-    final seconds = pad(value.inSeconds % 60);
-    if (value.inHours == 0) return '${value.inMinutes}:$seconds';
-    return '${value.inHours}:${pad(value.inMinutes % 60)}:$seconds';
-  }
-
   @override
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
@@ -114,7 +119,7 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
       textDirection: TextDirection.ltr,
       child: Row(
       children: [
-        Text(_time(position)),
+        Text(playbackTime(position)),
         Expanded(
           child: Semantics(
             label: AppLocalizations.of(context)!.playbackPosition,
@@ -125,7 +130,7 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
                   ? buffered.toDouble()
                   : null,
               semanticFormatterCallback: (value) =>
-                  _time(Duration(milliseconds: value.round())),
+                  playbackTime(Duration(milliseconds: value.round())),
               onChanged: canSeek
                   ? (value) => setState(() => _drag = value)
                   : null,
@@ -145,7 +150,7 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
             ),
           ),
         ),
-        Text(duration > 0 ? _time(snapshot.duration) : '–:––'),
+        Text(duration > 0 ? playbackTime(snapshot.duration) : '–:––'),
       ],
       ),
     );

@@ -107,6 +107,7 @@ class PlaybackView {
   final List<PlaybackQuality> qualities;
   final PlaybackQuality? quality;
   final bool switchingQuality, qualitySwitchFailed;
+  final PlaybackQuality? pendingQuality;
   final SourceSelectionMode sourceMode;
   final PlaybackSource? pendingSource, rejectedSource;
   final SourceSwitchIssue? sourceIssue;
@@ -122,6 +123,7 @@ class PlaybackView {
     this.quality,
     this.switchingQuality = false,
     this.qualitySwitchFailed = false,
+    this.pendingQuality,
     this.sourceMode = SourceSelectionMode.automatic,
     this.pendingSource,
     this.rejectedSource,
@@ -145,6 +147,7 @@ class PlaybackView {
     PlaybackQuality? quality,
     bool? switchingQuality,
     bool? qualitySwitchFailed,
+    PlaybackQuality? pendingQuality,
     SourceSelectionMode? sourceMode,
     PlaybackSource? pendingSource,
     PlaybackSource? rejectedSource,
@@ -161,6 +164,7 @@ class PlaybackView {
     quality: quality ?? this.quality,
     switchingQuality: switchingQuality ?? this.switchingQuality,
     qualitySwitchFailed: qualitySwitchFailed ?? this.qualitySwitchFailed,
+    pendingQuality: switchingQuality == false ? null : pendingQuality ?? this.pendingQuality,
     sourceMode: sourceMode ?? this.sourceMode,
     pendingSource: clearSourceTransition ? null : pendingSource ?? this.pendingSource,
     rejectedSource: clearSourceTransition ? null : rejectedSource ?? this.rejectedSource,

@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import '../features/playback/application/playback_controller.dart';
 import '../features/playback/application/playback_discovery.dart';
+import '../features/playback/presentation/player_sheets.dart';
 import '../features/playback/application/quality_preferences.dart';
 import '../features/settings/data/settings_storage.dart';
 import '../features/playback/application/background_playback.dart';
@@ -63,6 +64,7 @@ class _MusicAppState extends State<MusicApp> {
       if (widget.backgroundPlayback != null)
         backgroundPlaybackProvider.overrideWithValue(widget.backgroundPlayback),
       navigationProvider.overrideWithValue(const TuneHubRouter()),
+      sourcePickerOpenerProvider.overrideWithValue((context, item) => openSourcePicker(context, item: item)),
     ],
     child: const _AppView(),
   );
