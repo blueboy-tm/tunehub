@@ -45,7 +45,7 @@ class SortMenu extends StatelessWidget {
           ),
       ],
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+        constraints: const BoxConstraints(minHeight: 48, maxWidth: 200),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           const Icon(AppIcons.sortAscending, size: 20),
           const SizedBox(width: 8),

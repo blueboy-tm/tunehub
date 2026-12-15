@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/domain/catalog_sort.dart';
+import 'package:tunehub_app/shared/application/sort_preferences.dart';
+import 'package:tunehub_app/shared/widgets/sort_menu.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -22,10 +25,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   MusicKind? _kind;
   ReleaseType? _release;
   final _anchor = CatalogAnchor();
+  final _sortProjection = CatalogSortProjection();
+  final _scroll = ScrollController();
+  String? _lastQuery;
+
+  void _activity(bool active) {
+    _sortProjection.busy = active;
+    if (!active && _sortProjection.pending && mounted) {
+      setState(() => _sortProjection.pending = false);
+    }
+  }
+
+  void _chooseSort(Object scope, MusicSort sort) {
+    if (_scroll.positions.length == 1) _scroll.jumpTo(0);
+    ref.read(sortPreferencesProvider.notifier).select(scope, sort);
+  }
 
   @override
   void dispose() {
     _anchor.dispose();
+    _scroll.dispose();
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -37,6 +56,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final viewportSize = MediaQuery.sizeOf(context);
     final view = ref.watch(searchControllerProvider);
     final controller = ref.read(searchControllerProvider.notifier);
+    final preferences = ref.watch(sortPreferencesProvider);
+    if (_lastQuery != view.query) {
+      _sortProjection.clear();
+      _lastQuery = view.query;
+    }
+    final fields = switch (_kind) {
+      MusicKind.artist => {SortField.title},
+      MusicKind.album => {SortField.title, SortField.artist, SortField.releaseDate},
+      MusicKind.track => {SortField.title, SortField.artist, SortField.releaseDate, SortField.duration},
+      null => {SortField.title},
+    };
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -46,21 +76,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Builder(
                 builder: (context) {
-                  final items = view.rows
+                  final filtered = view.rows
                       .where((item) => _kind == null || item.kind == _kind)
                       .where(
                         (item) =>
                             _release == null || item.releaseType == _release,
                       )
                       .toList();
+                  final sortScope = ('search', _kind, _release);
+                  final options = availableMusicSorts(filtered, fields);
+                  final requested = preferences[sortScope] ?? MusicSort.original;
+                  final selected = options.contains(requested) ? requested : MusicSort.original;
                   final scope = (view.query, _kind, _release);
                   _anchor.capture(scope);
+                  final items = _sortProjection.project(scope,
+                    catalogSortRows(filtered, (item) =>
+                        item.source['presentation_id'] ?? controller.keyFor(item)),
+                    selected,
+                  );
                   final showPartial = items.isNotEmpty &&
                       (view.error != null || (!view.searching && view.hasProviderFailure));
                   final indexes = {
                     for (final (index, row) in items.indexed)
-                      ValueKey(row.source['presentation_id'] ?? controller.keyFor(row)):
-                          index,
+                      ValueKey(row.id): index,
                   };
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -103,17 +141,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             onPressed: () async {
                               final selected = await showModalBottomSheet<String>(
                                 context: context,
-                                builder: (context) => SafeArea(
+                                builder: (context) => Consumer(
+                                  builder: (context, ref, _) {
+                                    final historySort = ref.watch(sortPreferencesProvider)['search-history'] ?? MusicSort.original;
+                                    final history = sortHistoryQueries(view.history, historySort);
+                                    return SafeArea(
                                   child: ListView(
                                     shrinkWrap: true,
                                     children: [
+                                      if (history.isNotEmpty)
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                                          child: SortMenu(
+                                            options: const [MusicSort.original, MusicSort.titleAsc, MusicSort.titleDesc],
+                                            selected: historySort,
+                                            defaultLabel: AppLocalizations.of(context)!.sortRecent,
+                                            onSelected: (sort) => ref.read(sortPreferencesProvider.notifier).select('search-history', sort),
+                                          ),
+                                        ),
                                       if (view.history.isEmpty)
                                         ListTile(
                                           title: Text(
                                             AppLocalizations.of(context)!.noSearchesYet,
                                           ),
                                         ),
-                                      for (final query in view.history)
+                                      for (final query in history)
                                         ListTile(
                                           leading: const Icon(AppIcons.history),
                                           title: Text(query),
@@ -121,6 +173,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         ),
                                     ],
                                   ),
+                                );
+                                  },
                                 ),
                               );
                               if (selected != null && mounted) {
@@ -170,6 +224,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                             ],
                           ),
+                        if (items.isNotEmpty)
+                          Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            alignment: WrapAlignment.spaceBetween,
+                            children: [
+                              SortMenu(
+                                key: const Key('search-sort'),
+                                options: options,
+                                selected: selected,
+                                onSelected: (sort) => _chooseSort(sortScope, sort),
+                              ),
+                              if (selected != MusicSort.original)
+                                Text(AppLocalizations.of(context)!.sortLoadedOnly,
+                                    style: Theme.of(context).textTheme.bodySmall),
+                            ],
+                          ),
                         const SizedBox(height: 8),
                         ProviderStatus(
                           statuses: view.snapshot?.providers ?? {},
@@ -177,7 +247,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         const SizedBox(height: 8),
                         CatalogProgress(active: view.searching),
                         Expanded(
-                          child: items.isEmpty
+                          child: SortInteraction(
+                            onActivity: _activity,
+                            child: items.isEmpty
                               ? ListView(
                                   key: ValueKey(('search-state', scope)),
                                   children: [
@@ -209,6 +281,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   return false;
                                 },
                                 child: ListView.builder(
+                                  controller: _scroll,
                                   key: PageStorageKey((
                                     'search-scroll',
                                     view.query,
@@ -229,9 +302,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         ),
                                       );
                                     }
-                                    final result = items[index];
-                                    final id = result.source['presentation_id'] ??
-                                        controller.keyFor(result);
+                                    final sorted = items[index];
+                                    final result = sorted.item;
+                                    final id = sorted.id;
                                     return CatalogAnchorRow(
                                       key: ValueKey(id),
                                       anchor: _anchor,
@@ -243,6 +316,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   },
                                 ),
                               ),
+                          ),
                         ),
                       ],
                     ],

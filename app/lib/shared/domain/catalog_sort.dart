@@ -111,13 +111,13 @@ class CatalogSortRow {
 List<CatalogSortRow> catalogSortRows(
     List<MusicItem> rows, Object Function(MusicItem) identity) {
   final occurrences = <Object, int>{};
-  return [
-    for (final (index, item) in rows.indexed)
-      CatalogSortRow(item,
-          (item.kind, identity(item),
-              occurrences.update((item.kind, identity(item)), (n) => n + 1,
-                  ifAbsent: () => 0)), index),
-  ];
+  final result = <CatalogSortRow>[];
+  for (final (index, item) in rows.indexed) {
+    final key = (item.kind, identity(item));
+    final occurrence = occurrences.update(key, (n) => n + 1, ifAbsent: () => 0);
+    result.add(CatalogSortRow(item, (key, occurrence), index));
+  }
+  return result;
 }
 
 List<CatalogSortRow> sortCatalog(List<CatalogSortRow> rows, MusicSort sort) {

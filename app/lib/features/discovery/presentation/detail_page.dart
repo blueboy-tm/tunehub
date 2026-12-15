@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/domain/catalog_sort.dart';
+import 'package:tunehub_app/shared/application/sort_preferences.dart';
+import 'package:tunehub_app/shared/widgets/sort_menu.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
@@ -32,10 +35,28 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   ReleaseType _catalogType = ReleaseType.track;
   DetailEntry get entry => widget.entry;
   final _anchor = CatalogAnchor();
+  final _sortProjection = CatalogSortProjection();
+  final _scroll = ScrollController();
+  String _catalogQuery = '';
+  final _catalogInput = TextEditingController();
+
+  void _activity(bool active) {
+    _sortProjection.busy = active;
+    if (!active && _sortProjection.pending && mounted) {
+      setState(() => _sortProjection.pending = false);
+    }
+  }
+
+  void _chooseSort(Object scope, MusicSort sort) {
+    if (_scroll.positions.length == 1) _scroll.jumpTo(0);
+    ref.read(sortPreferencesProvider.notifier).select(scope, sort);
+  }
 
   @override
   void dispose() {
     _anchor.dispose();
+    _scroll.dispose();
+    _catalogInput.dispose();
     super.dispose();
   }
 
@@ -43,6 +64,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   Widget build(BuildContext context) {
       final viewportSize = MediaQuery.sizeOf(context);
       final view = ref.watch(detailControllerProvider(entry));
+      final preferences = ref.watch(sortPreferencesProvider);
       final controller = ref.read(detailControllerProvider(entry).notifier);
       final item = view.item;
       final policy = ref.watch(providerPolicyControllerProvider);
@@ -59,6 +81,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           ? view
                 .rows(artistKind)
                 .where((row) => row.releaseType == _catalogType)
+                .where((row) => _catalogQuery.isEmpty ||
+                    sortText([row.name, ...row.artists].join(' ')).contains(sortText(_catalogQuery)))
                 .toList()
           : const <MusicItem>[];
       final statuses = {
@@ -83,7 +107,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: viewportSize.width.clamp(0.0, 1000.0).toDouble()),
-              child: CustomScrollView(
+              child: SortInteraction(
+                onActivity: _activity,
+                child: CustomScrollView(
+                controller: _scroll,
                 key: PageStorageKey((
                   'detail-scroll',
                   entry.key,
@@ -253,6 +280,29 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         ),
                       ),
                     ),
+                  if (isArtist && (view.rows(artistKind).isNotEmpty || _catalogQuery.isNotEmpty))
+                    SliverPadding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 4),
+                      sliver: SliverToBoxAdapter(
+                        child: TextField(
+                          key: const Key('artist-catalog-filter'),
+                          controller: _catalogInput,
+                          onChanged: (value) => setState(() {
+                            _catalogQuery = value;
+                            _sortProjection.clear();
+                          }),
+                          decoration: InputDecoration(
+                            labelText: AppLocalizations.of(context)!.filterArtistCatalog,
+                            prefixIcon: const Icon(AppIcons.search),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (isArtist && _catalogQuery.isNotEmpty && artistRows.isEmpty && !view.loading)
+                    SliverToBoxAdapter(child: ContentState(
+                      kind: ContentStateKind.empty,
+                      message: AppLocalizations.of(context)!.sortNoLocalMatches,
+                    )),
                   if (view.loading && view.snapshot == null &&
                       item.kind != MusicKind.track)
                     const SliverToBoxAdapter(child: CatalogSkeleton()),
@@ -271,6 +321,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         artistRows,
                         title: releaseName(context, _catalogType),
                         showHeading: false,
+                        preferences: preferences,
                       ),
                     ),
                   for (final section in sections.entries)
@@ -283,7 +334,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                           20,
                           0,
                         ),
-                        sliver: _section(context, section.key, section.value),
+                        sliver: _section(context, section.key, section.value,
+                            preferences: preferences),
                       ),
                   if (view.alternateTracks.isNotEmpty)
                     SliverPadding(
@@ -300,6 +352,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         view.alternateTracks,
                         title: AppLocalizations.of(context)!.otherEditionTracks,
                         alternate: true,
+                        preferences: preferences,
                       ),
                     ),
                   SliverPadding(
@@ -326,6 +379,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                   ),
                 ],
               ),
+              ),
             ),
           ),
         ),
@@ -339,44 +393,73 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     String? title,
     bool showHeading = true,
     bool alternate = false,
+    required Map<Object, MusicSort> preferences,
   }) {
     final orderedTracks =
         title == null &&
         entry.item.kind == MusicKind.album &&
         kind == MusicKind.track;
-    final heading = showHeading ? 1 : 0;
-    final indexes = <Key, int>{};
-    // Repeated album occurrences keep distinct keys without coupling identity
-    // to their absolute position in the album.
-    final occurrences = <Object, int>{};
-    final keys = <ValueKey>[];
-    for (final row in rows) {
-      final id = row.source['presentation_id'] ??
-          ref.read(itemActionsControllerProvider).keyFor(row);
-      final occurrence = occurrences.update(id, (n) => n + 1, ifAbsent: () => 0);
-      keys.add(ValueKey((id, occurrence)));
-    }
+    const heading = 1;
     final sectionId = (kind, alternate, showHeading ? null : _catalogType);
-    for (final (index, key) in keys.indexed) {
-      indexes[key] = index + heading;
-    }
+    final sortScope = ('detail', entry.key, sectionId);
+    final fields = switch (kind) {
+      MusicKind.artist => {SortField.title},
+      MusicKind.album => {SortField.title, SortField.releaseDate, SortField.trackCount},
+      MusicKind.track => {
+        SortField.title, SortField.duration,
+        if (orderedTracks) SortField.artist,
+        if (!orderedTracks) SortField.releaseDate,
+        if (entry.item.kind == MusicKind.artist) SortField.album,
+      },
+    };
+    final options = availableMusicSorts(rows, fields);
+    final requested = preferences[sortScope] ?? MusicSort.original;
+    final selected = options.contains(requested) ? requested : MusicSort.original;
+    final sorted = _sortProjection.project(
+      (sortScope, _catalogQuery),
+      catalogSortRows(rows, (row) =>
+          row.source['presentation_id'] ?? ref.read(itemActionsControllerProvider).keyFor(row)),
+      selected,
+    );
+    final keys = [for (final row in sorted) ValueKey(row.id)];
+    final indexes = <Key, int>{
+      for (final (index, key) in keys.indexed) key: index + heading,
+    };
+    final menu = SortMenu(
+      key: ValueKey(('catalog-sort', sectionId)),
+      options: options,
+      selected: selected,
+      defaultLabel: orderedTracks ? AppLocalizations.of(context)!.sortOriginalTracks : null,
+      onSelected: (sort) => _chooseSort(sortScope, sort),
+    );
     return SliverMainAxisGroup(
       key: ValueKey(sectionId),
       slivers: [
         SliverList.builder(
-          itemCount: rows.length + heading,
+          itemCount: sorted.length + heading,
           findChildIndexCallback: (key) => indexes[key],
-          itemBuilder: (context, index) => showHeading && index == 0
-              ? SectionHeading(title: title ?? kindName(context, kind))
+          itemBuilder: (context, index) => index == 0
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showHeading)
+                      SectionHeading(title: title ?? kindName(context, kind), action: menu)
+                    else
+                      Align(alignment: AlignmentDirectional.centerEnd, child: menu),
+                    if (selected != MusicSort.original)
+                      Text(AppLocalizations.of(context)!.sortLoadedOnly,
+                          style: Theme.of(context).textTheme.bodySmall),
+                  ],
+                )
               : CatalogAnchorRow(
                   key: keys[index - heading],
                   anchor: _anchor,
                   section: sectionId,
                   identity: keys[index - heading].value,
-                  aliases: rows[index - heading].links.values.toSet(),
+                  aliases: sorted[index - heading].item.links.values.toSet(),
                   child: ItemTile(
-                    item: rows[index - heading],
-                    position: orderedTracks ? index : null,
+                    item: sorted[index - heading].item,
+                    position: orderedTracks ? sorted[index - heading].nativeIndex + 1 : null,
                   ),
                 ),
         ),

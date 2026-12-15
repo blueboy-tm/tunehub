@@ -22,7 +22,8 @@ class CatalogSortProjection {
   bool pending = false;
 
   List<CatalogSortRow> project(Object scope, List<CatalogSortRow> rows, MusicSort sort) {
-    final previous = _published[scope];
+    final previous = _published.remove(scope);
+    if (_published.length >= 24) _published.remove(_published.keys.first);
     final target = sortCatalog(rows, sort);
     if (busy && previous != null && previous.$1 == sort &&
         sort != MusicSort.original) {
