@@ -86,7 +86,8 @@ Preserve system/light/dark preference.
   typeface. Start with Flutter platform fonts and tested script fallback;
   evaluate a licensed bundled family only if needed, document license and
   font file/coverage before adding. Cover English/Persian and approved
-  Turkish/Arabic/Spanish/French/German/Russian locales per 6.1A; preserve
+  Turkish/Arabic/Spanish/French/German/Russian locales (proposed for deferred
+  6.1A.3 before release); preserve
   joined Arabic/Persian glyphs, diacritics, Cyrillic, mixed-direction titles.
   Suggested logical sizes 28–32 display, 22–24 page, 18 section, 14–16 body,
   12–13 secondary. Support text scaling, line wrapping and long names;
@@ -138,7 +139,7 @@ introduce fake screens or change playback lifecycle to implement layout.
 ## Implementation and verification
 
 6.2 creates shared tokens, components, logo/provider presentation and
-responsive shell after 6.1A. Do not install arbitrary fonts or new UI
+responsive shell after 6.1A.1–2; additional locale files are deferred to Goal 9. Do not install arbitrary fonts or new UI
 libraries before inspecting existing dependencies. Use local assets; choose
 a compatible pinned SVG renderer if needed, test it on targets, review lock
 and licenses. Include actual loading/partial/error/empty/disabled/focus/

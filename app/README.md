@@ -82,3 +82,14 @@ For a new locale, copy the English message schema, translate every message
 without changing ICU placeholders, and run `flutter gen-l10n` and the
 localization foundation tests. Add native locale declarations and complete
 script/accessibility review before exposing it (6.1A.3).
+
+## Design system development (6.2)
+
+Owner deferred additional language files to the Goal 9 release gate; use
+English and Persian generated resources for every new UI string until then.
+The adaptive shell uses existing Search, Recently Viewed and Settings.
+The pinned flutter_svg renderer needs `flutter pub get` and the resolved
+`pubspec.lock` reviewed/committed before merging. Run
+`flutter test test/design_system_shell_test.dart test/widget_test.dart test/playback_test.dart`
+then the full suite. Visual review on narrow/wide physical targets and
+light/dark/RTL is required; static contrast is not native evidence.

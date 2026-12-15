@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
@@ -49,6 +50,18 @@ void main() {
       expect(pubspec.contains('    - $path'), isTrue, reason: path);
       expect(File(path).readAsStringSync().contains('<svg'), isTrue, reason: path);
     }
+  });
+
+  testWidgets('local brand SVG masters decode', (tester) async {
+    await tester.runAsync(() async {
+      for (final path in [BrandAssets.mark, BrandAssets.darkLogo, BrandAssets.lightLogo,
+          ...BrandAssets.providers.values]) {
+        final info = await vg.loadPicture(SvgStringLoader(File(path).readAsStringSync()), null);
+        expect(info.size.width, greaterThan(0), reason: path);
+        expect(info.size.height, greaterThan(0), reason: path);
+        info.picture.dispose();
+      }
+    });
   });
 
   testWidgets('shell retains independent navigation, text and player across breakpoints', (tester) async {
@@ -111,6 +124,47 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<NavigationRail>(rail).extended, isFalse);
     expect(find.text('retained query'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('long list remains mounted and retains its offset across tab and width changes', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 840);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.light),
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: AdaptiveShell(
+        search: (_) => Scaffold(body: ListView.builder(
+          key: const Key('long-list-fixture'),
+          itemCount: 500, itemExtent: 56,
+          itemBuilder: (_, index) => Text('Fixture $index'),
+        )),
+        recent: (_) => const Scaffold(body: SizedBox()),
+        settings: (_) => const Scaffold(body: SizedBox()),
+        player: const SizedBox.shrink(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final scroll = find.descendant(
+      of: find.byKey(const Key('long-list-fixture')),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scroll).position;
+    position.jumpTo(12000);
+    await tester.pumpAndSettle();
+    tester.widget<NavigationRail>(find.byType(NavigationRail)).onDestinationSelected!(2);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(0);
+    await tester.pumpAndSettle();
+    expect(tester.state<ScrollableState>(scroll).position, same(position));
+    expect(position.pixels, 12000);
+    expect(find.text('Fixture 215').hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

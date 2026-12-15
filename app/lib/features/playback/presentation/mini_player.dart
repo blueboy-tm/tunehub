@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
@@ -48,7 +49,13 @@ class MiniPlayer extends ConsumerWidget {
                       message: AppLocalizations.of(context)!.openNowPlaying,
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: Artwork(access: artwork, item: request.item, size: 44),
+                        leading: Artwork(
+                          access: artwork,
+                          item: request.item,
+                          size: 44,
+                          // Explicit alternate recordings retain their own art.
+                          presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail,
+                        ),
                         trailing: const Icon(Icons.open_in_full, size: 16),
                         title: Text(
                           request.item.name,

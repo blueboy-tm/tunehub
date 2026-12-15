@@ -7,7 +7,6 @@ import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/features/search/application/search_controller.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
-import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -68,11 +67,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 controller.submit(selected);
               }
             },
-          ),
-          IconButton(
-            tooltip: AppLocalizations.of(context)!.settings,
-            icon: const Icon(Icons.tune),
-            onPressed: () => openAppPage(context, AppPage.settings),
           ),
           const SizedBox(width: 8),
         ],

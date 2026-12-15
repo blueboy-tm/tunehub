@@ -76,6 +76,8 @@ class ProviderStatus extends ConsumerWidget {
                   children: [
                     ProviderMark(provider: provider),
                     const SizedBox(width: BrandSpace.xs),
+                    Text(providerNames[provider] ?? provider, style: theme.textTheme.labelSmall),
+                    const SizedBox(width: BrandSpace.xs),
                     Icon(icon, size: 16, color: statusColor),
                   ],
                 ),
