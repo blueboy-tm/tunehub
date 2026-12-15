@@ -164,9 +164,10 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             title: Text(l.settingsAdvanced),
             children: [
               Padding(padding: const EdgeInsets.all(BrandSpace.md), child: Text(l.cacheCategoryScopeHint)),
-          ListTile(
-            title: Text(AppLocalizations.of(context)!.searchCacheLimit),
-            trailing: DropdownButton<int>(
+          _CacheChoice(
+            title: AppLocalizations.of(context)!.searchCacheLimit,
+            child: DropdownButton<int>(
+              isExpanded: true,
               value: limits.search,
               items: [
                 for (final count in {
@@ -187,9 +188,10 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                     },
             ),
           ),
-          ListTile(
-            title: Text(AppLocalizations.of(context)!.imageMemoryLimit),
-            trailing: DropdownButton<int>(
+          _CacheChoice(
+            title: AppLocalizations.of(context)!.imageMemoryLimit,
+            child: DropdownButton<int>(
+              isExpanded: true,
               value: limits.artworkMiB,
               items: [
                 for (final size in {
@@ -210,9 +212,11 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                     },
             ),
           ),
-          ListTile(
-            title: Text(AppLocalizations.of(context)!.provider),
-            trailing: DropdownButton<String>(
+          _CacheChoice(
+            title: AppLocalizations.of(context)!.provider,
+            child: DropdownButton<String>(
+              key: const Key('cache-provider-scope'),
+              isExpanded: true,
               value: provider ?? 'all',
               items: [
                 DropdownMenuItem(
@@ -229,6 +233,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
           ),
           for (final c in CacheCategory.values)
             CheckboxListTile(
+              key: ValueKey(('cache-category', c)),
               title: Text(switch (c) {
                 CacheCategory.search => AppLocalizations.of(context)!.search,
                 CacheCategory.identity => AppLocalizations.of(context)!.identities,
@@ -273,7 +278,9 @@ String cacheBytes(BuildContext context, int bytes) {
   final l = AppLocalizations.of(context)!;
   final format = NumberFormat.decimalPatternDigits(
       locale: Localizations.localeOf(context).toLanguageTag(), decimalDigits: 1);
-  if (value >= 1024 * 1024 * 1024) return l.gibibytes(format.format(value / (1024 * 1024 * 1024)));
+  if (value >= 1024 * 1024 * 1024) {
+    return l.gibibytes(format.format(value / (1024 * 1024 * 1024)));
+  }
   if (value >= 1024 * 1024) return l.mebibytes(format.format(value / (1024 * 1024)));
   if (value >= 1024) return l.kibibytes(format.format(value / 1024));
   return l.engineByteCount(value);
@@ -288,5 +295,23 @@ class _UsageLine extends StatelessWidget {
     child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: BrandSpace.md,
         runSpacing: BrandSpace.xs, children: [Text(label),
           Text(value, style: Theme.of(context).textTheme.titleMedium)]),
+  );
+}
+
+class _CacheChoice extends StatelessWidget {
+  const _CacheChoice({required this.title, required this.child});
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: BrandSpace.md, vertical: BrandSpace.xs),
+    child: LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth < 480 || MediaQuery.textScalerOf(context).scale(14) > 21) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(title), child]);
+      }
+      return Row(children: [Expanded(child: Text(title)),
+        const SizedBox(width: BrandSpace.md), SizedBox(width: 220, child: child)]);
+    }),
   );
 }

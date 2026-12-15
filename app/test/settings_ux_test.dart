@@ -5,7 +5,6 @@ import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/cache/application/cache_controller.dart';
 import 'package:tunehub_app/features/cache/presentation/cache_screens.dart';
-import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
@@ -149,6 +148,29 @@ void main() {
     expect(fixture.clears.last.expiredOnly, isFalse);
     expect(fixture.clears.last.categories, CacheCategory.values.toSet());
     expect(fixture.clears.last.provider, isNull);
+    const page = PageStorageKey('storage-scroll');
+    final advanced = find.byKey(const PageStorageKey('storage-advanced'));
+    await reveal(tester, advanced, page);
+    await tester.tap(find.descendant(of: advanced, matching: find.text(l.settingsAdvanced)));
+    await tester.pumpAndSettle();
+    final scope = find.byKey(const Key('cache-provider-scope'));
+    await reveal(tester, scope, page);
+    tester.widget<DropdownButton<String>>(scope).onChanged!('Spotify');
+    await tester.pumpAndSettle();
+    final category = find.byKey(const ValueKey(('cache-category', CacheCategory.catalog)));
+    await reveal(tester, category, page);
+    await tester.tap(category);
+    await tester.pumpAndSettle();
+    final selected = find.widgetWithText(FilledButton, l.clearSelected);
+    await reveal(tester, selected, page);
+    await tester.tap(selected);
+    await tester.pumpAndSettle();
+    expect(fixture.clears, hasLength(2));
+    expect(find.textContaining(l.cacheClearScope('Spotify')), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, l.clear));
+    await tester.pumpAndSettle();
+    expect(fixture.clears.last.provider, 'Spotify');
+    expect(fixture.clears.last.categories, {CacheCategory.catalog});
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -159,7 +181,7 @@ void main() {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       home: Builder(builder: (c) { context = c; return const SizedBox(); })));
-    expect(cacheBytes(context, 0), '0 B');
+    expect(cacheBytes(context, 0), '0 bytes');
     expect(cacheBytes(context, 1024), '1.0 KiB');
     expect(cacheBytes(context, 1024 * 1024), '1.0 MiB');
     expect(cacheBytes(context, 1024 * 1024 * 1024), '1.0 GiB');

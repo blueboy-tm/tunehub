@@ -68,6 +68,7 @@ class SettingsScreen extends ConsumerWidget {
                 child: Text(l.providerPriorityHint)),
               ReorderableListView(
                 shrinkWrap: true,
+                primary: false,
                 physics: const NeverScrollableScrollPhysics(),
                 buildDefaultDragHandles: false,
                 onReorderItem: commands.reorder,

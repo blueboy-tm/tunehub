@@ -109,7 +109,7 @@ class EngineSettings extends ConsumerWidget {
           ),
         if (desktop != null)
           _DesktopUpdateDetails(status: desktop, controller: controller),
-        if (approved != null && inventory.value?.strategy == UpdateStrategy.reviewedDesktopBundle && !inventory.isLoading)
+        if (approved != null && inventory.value?.strategy == UpdateStrategy.reviewedDesktopBundle && !inventory.isLoading && !inventory.hasError)
           ListTile(
             title: Text(
               AppLocalizations.of(context)!.installApprovedRuntime,
