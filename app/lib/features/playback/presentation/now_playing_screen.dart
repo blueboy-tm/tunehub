@@ -18,11 +18,31 @@ import 'playback_controls.dart';
 import 'player_sheets.dart';
 import 'source_discovery_panel.dart';
 
-class NowPlayingScreen extends ConsumerWidget {
+class NowPlayingScreen extends ConsumerStatefulWidget {
   const NowPlayingScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<NowPlayingScreen> createState() => _NowPlayingScreenState();
+}
+
+class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // Avoid a rubber-band excursion at the iOS content boundary while
+  // playback snapshots rebuild the screen.
+  ScrollPhysics? _physics(BuildContext context) =>
+      Theme.of(context).platform == TargetPlatform.iOS
+          ? const ClampingScrollPhysics()
+          : null;
+
+  @override
+  Widget build(BuildContext context) {
     final view = ref.watch(playbackControllerProvider);
     final controller = ref.read(playbackControllerProvider.notifier);
     final request = view.request;
@@ -35,7 +55,10 @@ class NowPlayingScreen extends ConsumerWidget {
         appBar: AppBar(title: Text(l.nowPlaying)),
         body: SafeArea(child: discovery.item == null
             ? Center(child: Text(l.nothingPlaying))
-            : SingleChildScrollView(padding: const EdgeInsets.all(BrandSpace.lg),
+            : SingleChildScrollView(
+                key: const PageStorageKey('now-playing-discovery-scroll'),
+                controller: _scroll, primary: false, physics: _physics(context),
+                padding: const EdgeInsets.all(BrandSpace.lg),
                 child: SourceDiscoveryPanel(discovery: discovery, playback: view,
                     controller: controller))),
       );
@@ -67,7 +90,10 @@ class NowPlayingScreen extends ConsumerWidget {
                       size: size, presentation: ArtworkContext.detail)
                   : AspectRatio(aspectRatio: 16 / 9, child: Video(
                       key: ObjectKey(video), controller: video,
-                      controls: (state) => _VideoSessionControls(videoState: state),
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
+                      fill: Colors.black,
+                      controls: _buildVideoSessionControls,
                       wakelock: false, pauseUponEnteringBackgroundMode: false,
                       resumeUponEnteringForegroundMode: false,
                     )),
@@ -169,6 +195,9 @@ class NowPlayingScreen extends ConsumerWidget {
           );
           return SingleChildScrollView(
             key: const PageStorageKey('now-playing-scroll'),
+            controller: _scroll,
+            primary: false,
+            physics: _physics(context),
             padding: const EdgeInsets.all(BrandSpace.lg),
             child: Center(child: Flex(
               direction: wide ? Axis.horizontal : Axis.vertical,
@@ -188,50 +217,118 @@ class NowPlayingScreen extends ConsumerWidget {
   }
 }
 
-/// All fullscreen transport uses the existing application session, not the
-/// plugin's direct Player controls. The plugin owns fullscreen navigation
-/// and restoration; no additional VideoController or Player is created.
+// Keep the controls builder stable across position/buffering updates. The
+// plugin shares its video view parameters with the fullscreen route.
+Widget _buildVideoSessionControls(VideoState state) =>
+    _VideoSessionControls(videoState: state);
+
+/// Fullscreen transport uses the existing application session. media_kit
+/// still owns native fullscreen entry/exit and the shared VideoController.
 class _VideoSessionControls extends ConsumerWidget {
   const _VideoSessionControls({required this.videoState});
   final VideoState videoState;
-  static final _theme = Brand.theme(Brightness.dark);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l = AppLocalizations.of(context)!;
     final view = ref.watch(playbackControllerProvider);
     final controller = ref.read(playbackControllerProvider.notifier);
-    final fullscreen = videoState.isFullscreen();
-    return SafeArea(
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Theme(
-          data: _theme,
-          child: Material(
-          color: Brand.night,
-          child: Row(children: [
-            if (fullscreen)
-              IconButton(
-                color: Colors.white,
-                tooltip: view.snapshot.playing ? l.pause : l.play,
-                onPressed: canToggleTransport(view) ? controller.toggle : null,
-                icon: Icon(view.snapshot.playing ? AppIcons.pause : AppIcons.play),
+    return VideoSessionControlOverlay(
+      // Read the fullscreen state from this route, not the shared notifier.
+      fullscreen: isFullscreen(context),
+      snapshot: view.snapshot,
+      canToggle: canToggleTransport(view),
+      canSeek: view.canSeek,
+      onToggle: controller.toggle,
+      onSeek: controller.seek,
+      onFullscreen: videoState.toggleFullscreen,
+    );
+  }
+}
+
+/// Only the bottom strip paints a background; the rest of the video
+/// surface stays visible and is not covered by Material.
+class VideoSessionControlOverlay extends StatelessWidget {
+  const VideoSessionControlOverlay({
+    super.key,
+    required this.fullscreen,
+    required this.snapshot,
+    required this.canToggle,
+    required this.canSeek,
+    required this.onToggle,
+    required this.onSeek,
+    required this.onFullscreen,
+  });
+
+  final bool fullscreen, canToggle, canSeek;
+  final PlaybackSnapshot snapshot;
+  final VoidCallback onToggle, onFullscreen;
+  final Future<void> Function(Duration) onSeek;
+  static final _theme = Brand.theme(Brightness.dark);
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context)!;
+    final fullscreenButton = IconButton(
+      color: Colors.white,
+      tooltip: fullscreen ? l.exitVideoFullscreen : l.videoFullscreen,
+      onPressed: onFullscreen,
+      icon: Icon(fullscreen ? AppIcons.fullscreenExit : AppIcons.fullscreen),
+    );
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (fullscreen)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: Theme(
+              data: _theme,
+              child: Material(
+                key: const Key('video-fullscreen-control-bar'),
+                color: Brand.night.withValues(alpha: .86),
+                child: SafeArea(
+                  top: false,
+                  minimum: const EdgeInsets.symmetric(horizontal: BrandSpace.sm),
+                  child: SizedBox(
+                    height: 56,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          color: Colors.white,
+                          tooltip: snapshot.playing ? l.pause : l.play,
+                          onPressed: canToggle ? onToggle : null,
+                          icon: Icon(snapshot.playing ? AppIcons.pause : AppIcons.play),
+                        ),
+                        Expanded(
+                          child: PlaybackProgress(
+                            snapshot: snapshot,
+                            enabled: canSeek,
+                            onSeek: onSeek,
+                          ),
+                        ),
+                        fullscreenButton,
+                      ],
+                    ),
+                  ),
+                ),
               ),
-            if (fullscreen)
-              Expanded(child: PlaybackProgress(snapshot: view.snapshot,
-                  enabled: view.canSeek, onSeek: controller.seek))
-            else
-              const Spacer(),
-            IconButton(
-              color: Colors.white,
-              tooltip: fullscreen ? l.exitVideoFullscreen : l.videoFullscreen,
-              onPressed: videoState.toggleFullscreen,
-              icon: Icon(fullscreen ? AppIcons.fullscreenExit : AppIcons.fullscreen),
             ),
-          ]),
+          )
+        else
+          PositionedDirectional(
+            end: BrandSpace.xs,
+            bottom: BrandSpace.xs,
+            child: Theme(
+              data: _theme,
+              child: Material(
+                color: Brand.night.withValues(alpha: .8),
+                shape: const CircleBorder(),
+                child: fullscreenButton,
+              ),
+            ),
           ),
-        ),
-      ),
+      ],
     );
   }
 }

@@ -53,7 +53,7 @@ bundled icon.
 ## Provider vectors
 
 Path: app/assets/branding/providers/<provider>/icon.svg
-Four recognizable, unmodified monochrome vectors copied from Simple Icons
+Four recognizable vectors based on Simple Icons
 tag 15.0.0, with upstream CC0 license in
 [LICENSE-simple-icons.md](../../app/assets/branding/providers/LICENSE-simple-icons.md).
 These are third-party vector representations, not downloads certified by
@@ -63,7 +63,7 @@ Record official replacements, variants, applicable rights and review before
 shipping where required. No provider asset may imply endorsement, API
 partnership or account connection.
 
-| Provider key | Directory | Upstream vector | Git blob |
+| Provider key | Directory | Upstream vector | Original monochrome Git blob |
 | --- | --- | --- | --- |
 | Y | youtube | [youtube.svg](https://github.com/simple-icons/simple-icons/blob/15.0.0/icons/youtube.svg) | 0492366a2be42c6f0372a64b8c6f4f6b2cb660f7 |
 | YM | youtube_music | [youtubemusic.svg](https://github.com/simple-icons/simple-icons/blob/15.0.0/icons/youtubemusic.svg) | d3225210bb4693afb06f42dc611c30d1373757f4 |
@@ -91,7 +91,11 @@ These references guide asset use; they do not establish permission for
 TuneHub's unofficial provider access or authorize media redistribution.
 Owner requests recognizable red YouTube/YM, green Spotify and orange SoundCloud
 candidate colorways with contrast-adjusted light/dark variants. Disabled marks
-are muted and separately labeled. Official-brand approval remains a release gate.
+are muted and separately labeled. YouTube and YouTube Music retain the original
+vector geometry with opaque white play triangles and a white YouTube Music
+ring; only the red region is mapped to the existing theme or disabled tint.
+The original monochrome source blobs are listed above for provenance.
+Official-brand approval remains a release gate.
 No generated approximation of a service logo, no distortion, stretching,
 rotation, arbitrary gradient recoloring, busy artwork overlay or logo
 as part of TuneHub's own brand. Use permitted colorway and adequate

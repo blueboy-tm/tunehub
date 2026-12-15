@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/widgets/brand_dropdown.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -156,22 +157,27 @@ class EngineSettings extends ConsumerWidget {
             )),
           ),
         if (state?.preferences.automatic == true)
-          ListTile(
-            title: Text(AppLocalizations.of(context)!.checkInterval),
-            trailing: PopupMenuButton<int>(
-              tooltip: AppLocalizations.of(context)!.changeCheckInterval,
-              onSelected: (hours) => _save(context, controller, (
-                automatic: true,
-                interval: Duration(hours: hours),
-              )),
-              itemBuilder: (context) => [
-                for (final hours in [6, 12, 24, 72, 168])
-                  PopupMenuItem(
+          BrandChoiceSetting(
+            title: AppLocalizations.of(context)!.checkInterval,
+            child: BrandDropdown<int>(
+              label: AppLocalizations.of(context)!.changeCheckInterval,
+              value: state!.preferences.interval.inHours,
+              items: [
+                for (final hours in {
+                  6, 12, 24, 72, 168, state.preferences.interval.inHours,
+                }.toList()..sort())
+                  DropdownMenuItem(
                     value: hours,
                     child: Text(_hours(context, hours)),
                   ),
               ],
-              child: Text(_hours(context, state!.preferences.interval.inHours)),
+              onChanged: (hours) {
+                if (hours == null) return;
+                _save(context, controller, (
+                  automatic: true,
+                  interval: Duration(hours: hours),
+                ));
+              },
             ),
           ),
       ],

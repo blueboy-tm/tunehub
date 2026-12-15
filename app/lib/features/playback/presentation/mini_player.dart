@@ -88,7 +88,12 @@ class MiniPlayer extends ConsumerWidget {
                             child: Artwork(key: ObjectKey(request), access: artwork, item: displayItem, size: 48,
                                 presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail),
                           )),
-                          trailing: narrow ? null : const Icon(AppIcons.arrowsOutSimple, size: 16),
+                          trailing: narrow ? null : Icon(
+                            AppIcons.arrowsOutSimple,
+                            key: const Key('mini-player-expand'),
+                            color: theme.colorScheme.onSurfaceVariant,
+                            size: 18,
+                          ),
                           title: Text(
                             displayItem.name,
                             style: theme.textTheme.titleMedium,
@@ -106,7 +111,10 @@ class MiniPlayer extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    PlaybackTransport(view: view, controller: controller, showStop: !narrow),
+                    const SizedBox(width: BrandSpace.md),
+                    PlaybackTransport(
+                      view: view, controller: controller, showStop: !narrow,
+                    ),
                   ],
                 ),
                 if (duration > 0)

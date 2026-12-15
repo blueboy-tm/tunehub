@@ -196,6 +196,24 @@ abstract final class Brand {
         unselectedIconTheme: IconThemeData(color: muted, size: 24),
         unselectedLabelTextStyle: TextStyle(color: muted),
       ),
+      scrollbarTheme: ScrollbarThemeData(
+        thumbVisibility: const WidgetStatePropertyAll(false),
+        trackVisibility: const WidgetStatePropertyAll(false),
+        radius: const Radius.circular(8),
+        crossAxisMargin: 2,
+        mainAxisMargin: 4,
+        minThumbLength: 36,
+        thickness: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.hovered) ||
+                    states.contains(WidgetState.dragged)
+                ? 8.0
+                : 5.0),
+        thumbColor: WidgetStateProperty.resolveWith((states) =>
+            states.contains(WidgetState.hovered) ||
+                    states.contains(WidgetState.dragged)
+                ? accent
+                : muted.withValues(alpha: .65)),
+      ),
       sliderTheme: base.sliderTheme.copyWith(
         trackHeight: 3,
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
@@ -218,6 +236,37 @@ abstract final class Brand {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(BrandRadius.panel)),
       ),
       popupMenuTheme: PopupMenuThemeData(color: raised, shape: rounded),
+    );
+  }
+}
+
+/// Retain interactive desktop scrollbars and add a slim, fading indicator
+/// on mobile without changing platform scroll physics.
+class BrandScrollBehavior extends MaterialScrollBehavior {
+  const BrandScrollBehavior();
+
+  @override
+  Widget buildScrollbar(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) {
+    final platform = getPlatform(context);
+    if (platform != TargetPlatform.android && platform != TargetPlatform.iOS) {
+      return super.buildScrollbar(context, child, details);
+    }
+    if (axisDirectionToAxis(details.direction) != Axis.vertical) return child;
+    return RawScrollbar(
+      controller: details.controller,
+      interactive: false,
+      thumbColor: Theme.of(context).colorScheme.onSurfaceVariant
+          .withValues(alpha: .65),
+      radius: const Radius.circular(8),
+      thickness: 4,
+      crossAxisMargin: 2,
+      mainAxisMargin: 4,
+      minThumbLength: 36,
+      child: child,
     );
   }
 }

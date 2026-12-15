@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/widgets/brand_dropdown.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
@@ -164,10 +165,10 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             title: Text(l.settingsAdvanced),
             children: [
               Padding(padding: const EdgeInsets.all(BrandSpace.md), child: Text(l.cacheCategoryScopeHint)),
-          _CacheChoice(
+          BrandChoiceSetting(
             title: AppLocalizations.of(context)!.searchCacheLimit,
-            child: DropdownButton<int>(
-              isExpanded: true,
+            child: BrandDropdown<int>(
+              label: AppLocalizations.of(context)!.searchCacheLimit,
               value: limits.search,
               items: [
                 for (final count in {
@@ -188,10 +189,10 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                     },
             ),
           ),
-          _CacheChoice(
+          BrandChoiceSetting(
             title: AppLocalizations.of(context)!.imageMemoryLimit,
-            child: DropdownButton<int>(
-              isExpanded: true,
+            child: BrandDropdown<int>(
+              label: AppLocalizations.of(context)!.imageMemoryLimit,
               value: limits.artworkMiB,
               items: [
                 for (final size in {
@@ -212,11 +213,11 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                     },
             ),
           ),
-          _CacheChoice(
+          BrandChoiceSetting(
             title: AppLocalizations.of(context)!.provider,
-            child: DropdownButton<String>(
+            child: BrandDropdown<String>(
               key: const Key('cache-provider-scope'),
-              isExpanded: true,
+              label: AppLocalizations.of(context)!.provider,
               value: provider ?? 'all',
               items: [
                 DropdownMenuItem(
@@ -295,23 +296,5 @@ class _UsageLine extends StatelessWidget {
     child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: BrandSpace.md,
         runSpacing: BrandSpace.xs, children: [Text(label),
           Text(value, style: Theme.of(context).textTheme.titleMedium)]),
-  );
-}
-
-class _CacheChoice extends StatelessWidget {
-  const _CacheChoice({required this.title, required this.child});
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: BrandSpace.md, vertical: BrandSpace.xs),
-    child: LayoutBuilder(builder: (context, constraints) {
-      if (constraints.maxWidth < 480 || MediaQuery.textScalerOf(context).scale(14) > 21) {
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Text(title), child]);
-      }
-      return Row(children: [Expanded(child: Text(title)),
-        const SizedBox(width: BrandSpace.md), SizedBox(width: 220, child: child)]);
-    }),
   );
 }

@@ -8,6 +8,7 @@ import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/brand_dropdown.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 
 double contrast(Color a, Color b) {
@@ -48,6 +49,30 @@ void main() {
     }
   });
 
+  testWidgets('mobile scroll indicator uses the slim Wave style', (tester) async {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: Brand.theme(Brightness.dark).copyWith(platform: platform),
+        scrollBehavior: const BrandScrollBehavior(),
+        home: Scaffold(body: ListView.builder(
+          itemCount: 100,
+          itemExtent: 48,
+          itemBuilder: (_, index) => Text('Fixture $index'),
+        )),
+      ));
+      final scrollbars = find.byType(RawScrollbar);
+      expect(scrollbars, findsOneWidget);
+      final scrollbar = tester.widget<RawScrollbar>(scrollbars);
+      expect(scrollbar.thickness, 4);
+      expect(scrollbar.radius, const Radius.circular(8));
+      expect(scrollbar.interactive, isFalse);
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   test('provider colors are distinct from status and meet icon contrast', () {
     for (final brightness in Brightness.values) {
       final theme = Brand.theme(brightness);
@@ -60,6 +85,61 @@ void main() {
           expect(contrast(color, surface), greaterThanOrEqualTo(3), reason: '$brightness $provider');
         }
         expect(BrandAssets.providerColor(provider, theme, muted: true), colors.onSurfaceVariant);
+      }
+    }
+  });
+
+  testWidgets('shared selector keeps settings style and current value', (tester) async {
+    var selected = 'a';
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.dark),
+      home: Scaffold(body: StatefulBuilder(builder: (context, setState) {
+        return BrandChoiceSetting(
+          title: 'Fixture',
+          child: BrandDropdown<String>(
+            label: 'Fixture',
+            value: selected,
+            items: const [
+              DropdownMenuItem(value: 'a', child: Text('Alpha')),
+              DropdownMenuItem(value: 'b', child: Text('Beta')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => selected = value);
+            },
+          ),
+        );
+      })),
+    ));
+    final button = find.byType(DropdownButton<String>);
+    final widget = tester.widget<DropdownButton<String>>(button);
+    expect(widget.isExpanded, isTrue);
+    expect(widget.isDense, isFalse);
+    expect(widget.borderRadius, BorderRadius.circular(BrandRadius.control));
+    expect(widget.icon, isA<Icon>());
+    expect((widget.icon! as Icon).icon, AppIcons.priorityDown);
+    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+    widget.onChanged!('b');
+    await tester.pumpAndSettle();
+    expect(selected, 'b');
+    expect(tester.widget<DropdownButton<String>>(button).value, 'b');
+    expect(tester.takeException(), isNull);
+  });
+
+  test('YouTube colorways retain white details in both themes', () {
+    for (final provider in ['Y', 'YM']) {
+      final svg = File(BrandAssets.providers[provider]!).readAsStringSync();
+      expect(svg, contains('fill="#ff0000"'));
+      expect(svg, contains('fill="#ffffff"'));
+      if (provider == 'YM') expect(svg, contains('stroke="#ffffff"'));
+      for (final brightness in Brightness.values) {
+        final theme = Brand.theme(brightness);
+        for (final muted in [false, true]) {
+          final accent = BrandAssets.providerColor(provider, theme, muted: muted);
+          final mapper = ProviderAccentMapper(accent);
+          expect(mapper.substitute(null, 'path', 'fill', const Color(0xffff0000)), accent);
+          expect(mapper.substitute(null, 'path', 'fill', Colors.white), Colors.white);
+          expect(mapper.substitute(null, 'circle', 'stroke', Colors.white), Colors.white);
+        }
       }
     }
   });
@@ -173,6 +253,67 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(tester.getTopLeft(searchLabel).dx, closeTo(labelX, .01));
     expect(tester.getCenter(activeIcon).dx, closeTo(iconX, .01));
+    expect(find.text('retained query'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('keyboard inset is applied once and bottom chrome stays mounted', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewInsets);
+    const query = Key('keyboard-query');
+    const results = Key('keyboard-results');
+    const player = Key('keyboard-player');
+    double? innerInset;
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.dark).copyWith(platform: TargetPlatform.iOS),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: AdaptiveShell(
+        search: (_) => Scaffold(body: Column(children: [
+          const TextField(key: query),
+          Expanded(child: Builder(builder: (context) {
+            innerInset = MediaQuery.viewInsetsOf(context).bottom;
+            return ListView.builder(
+              key: results,
+              itemExtent: 48,
+              itemCount: 100,
+              itemBuilder: (_, index) => Text('Result $index'),
+            );
+          })),
+        ])),
+        recent: (_) => const Scaffold(body: SizedBox()),
+        settings: (_) => const Scaffold(body: SizedBox()),
+        player: const SizedBox(key: player, height: 80, child: Text('Player fixture')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final playerElement = tester.element(find.byKey(player));
+    final listElement = tester.element(find.byKey(results));
+    await tester.enterText(find.byKey(query), 'retained query');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(innerInset, 0);
+    expect(find.byKey(const Key('shell-bottom-navigation')), findsNothing);
+    expect(find.byKey(player), findsNothing);
+    expect(tester.element(find.byKey(player, skipOffstage: false)), same(playerElement));
+    expect(tester.element(find.byKey(results)), same(listElement));
+    expect(tester.getBottomRight(find.byKey(results)).dy, closeTo(524, .1));
+    expect(tester.getSize(find.byKey(results)).height, greaterThan(400));
+    await tester.drag(find.byKey(results), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    final scrollable = find.descendant(
+      of: find.byKey(results), matching: find.byType(Scrollable),
+    );
+    expect(tester.state<ScrollableState>(scrollable).position.pixels,
+        greaterThan(0));
+    tester.view.viewInsets = const FakeViewPadding();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('shell-bottom-navigation')), findsOneWidget);
+    expect(tester.element(find.byKey(player)), same(playerElement));
+    expect(tester.element(find.byKey(results)), same(listElement));
     expect(find.text('retained query'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

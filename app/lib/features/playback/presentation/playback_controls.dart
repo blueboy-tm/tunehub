@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
@@ -76,22 +77,51 @@ class PlaybackTransport extends StatelessWidget {
       (_, _, true) => (AppIcons.pause, AppLocalizations.of(context)!.pause),
       _ => (AppIcons.play, AppLocalizations.of(context)!.play),
     };
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    // Use the same Wave action color as the app's filled buttons. The
+    // white foreground remains explicit rather than inheriting icon tints.
+    final filledStyle = theme.filledButtonTheme.style;
+    final fill = filledStyle?.backgroundColor?.resolve({}) ?? colors.primary;
+    final foreground = filledStyle?.foregroundColor?.resolve({}) ?? colors.onPrimary;
+    final playSize = large ? 72.0 : 48.0;
+    final stopSize = large ? 56.0 : 48.0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton.filled(
+          key: const Key('playback-toggle'),
           icon: Icon(icon),
           iconSize: large ? 32 : 24,
-          style: large ? IconButton.styleFrom(minimumSize: const Size(72, 72)) : null,
+          style: IconButton.styleFrom(
+            backgroundColor: fill,
+            foregroundColor: foreground,
+            minimumSize: Size.square(playSize),
+            fixedSize: Size.square(playSize),
+            shape: const CircleBorder(),
+          ),
           tooltip: label,
           onPressed: failed ? controller.retry
               : canToggleTransport(view) ? controller.toggle : null,
         ),
-        if (showStop) IconButton(
-          icon: const Icon(AppIcons.stop),
-          tooltip: AppLocalizations.of(context)!.stop,
-          onPressed: controller.stop,
-        ),
+        if (showStop) ...[
+          SizedBox(width: large ? BrandSpace.lg : BrandSpace.sm),
+          IconButton.outlined(
+            key: const Key('playback-stop'),
+            icon: const Icon(AppIcons.stop),
+            iconSize: large ? 24 : 22,
+            style: IconButton.styleFrom(
+              foregroundColor: colors.primary,
+              backgroundColor: colors.surfaceContainerHighest,
+              side: BorderSide(color: colors.outline),
+              minimumSize: Size.square(stopSize),
+              fixedSize: Size.square(stopSize),
+              shape: const CircleBorder(),
+            ),
+            tooltip: AppLocalizations.of(context)!.stop,
+            onPressed: controller.stop,
+          ),
+        ],
       ],
     );
   }
