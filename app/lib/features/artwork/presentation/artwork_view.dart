@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
@@ -355,7 +356,7 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
           child: Scaffold(
             appBar: AppBar(title: Text(widget.item.name)),
             body: pages.isEmpty
-                ? const Center(child: Icon(Icons.image_not_supported_outlined))
+                ? const Center(child: Icon(AppIcons.imageBroken))
                 : Column(
                     children: [
                       Expanded(
@@ -398,7 +399,7 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
                             onPressed: index > 0
                                 ? () => _move(-1, pages.length)
                                 : null,
-                            icon: const Icon(Icons.chevron_left),
+                            icon: const Icon(AppIcons.caretLeft),
                           ),
                           Text(AppLocalizations.of(context)!.galleryPosition(index + 1, pages.length)),
                           IconButton(
@@ -406,7 +407,7 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
                             onPressed: index + 1 < pages.length
                                 ? () => _move(1, pages.length)
                                 : null,
-                            icon: const Icon(Icons.chevron_right),
+                            icon: const Icon(AppIcons.caretRight),
                           ),
                         ],
                       ),

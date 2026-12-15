@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
@@ -61,7 +63,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               onPressed: view.loading
                   ? null
                   : controller.refresh,
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(AppIcons.arrowClockwise),
               tooltip: AppLocalizations.of(context)!.refreshDetails,
             ),
             ItemActions(item: item, entry: entry),
@@ -95,7 +97,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         ),
                         if (view.cached)
                           ListTile(
-                            leading: const Icon(Icons.offline_pin_outlined),
+                            leading: const Icon(AppIcons.checkCircle),
                             title: Text(
                               view.isStale
                                   ? AppLocalizations.of(context)!.savedDetailsNeedsRefresh
@@ -104,7 +106,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                           ),
                         if (view.error != null)
                           ListTile(
-                            leading: const Icon(Icons.info_outline),
+                            leading: const Icon(AppIcons.info),
                             title: Text(switch (view.error) {
                               'detail_provider_required' => AppLocalizations.of(context)!.detailProviderRequired,
                               'detail_unavailable' => AppLocalizations.of(context)!.detailUnavailable,
@@ -119,7 +121,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: TextButton.icon(
-                              icon: const Icon(Icons.refresh),
+                              icon: const Icon(AppIcons.arrowClockwise),
                               onPressed: view.loading
                                   ? null
                                   : () => controller.retry(provider: provider),
@@ -171,7 +173,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                             alignment: AlignmentDirectional.centerStart,
                             child: FilledButton.icon(
                               onPressed: playable ? () => ref.read(playbackControllerProvider.notifier).playTrack(item) : null,
-                              icon: const Icon(Icons.play_arrow),
+                              icon: const Icon(AppIcons.play),
                               label: Text(playable
                                   ? AppLocalizations.of(context)!.play
                                   : AppLocalizations.of(context)!.noPlayableSource),
@@ -201,6 +203,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                     in (alternatives[provider] as List? ?? [])
                                         .whereType<String>())
                                   ListTile(
+                                    leading: ProviderMark(provider: provider, muted: !view.enabled.contains(provider)),
                                     title: Text(providerNames[provider]!),
                                     subtitle: Text(
                                       url,
@@ -412,6 +415,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             ListTile(
               key: ValueKey(('possible-source', source.provider, source.id)),
               contentPadding: EdgeInsets.zero,
+              leading: ProviderMark(provider: source.provider, muted: !view.enabled.contains(source.provider)),
               title: Text(source.title),
               subtitle: Text([
                 [
@@ -445,7 +449,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     _open(context, source.url);
                   }
                 },
-                icon: const Icon(Icons.open_in_new, size: 16),
+                icon: const Icon(AppIcons.arrowSquareOut, size: 16),
               ),
             ),
         ],
@@ -462,7 +466,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           onPressed: view.enabled.contains(provider)
               ? () => _open(context, links[provider]!)
               : null,
-          icon: const Icon(Icons.open_in_new, size: 16),
+          icon: ProviderMark(provider: provider, muted: !view.enabled.contains(provider)),
           label: Text(providerNames[provider]!),
         ),
     ],

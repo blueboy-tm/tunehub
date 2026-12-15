@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
@@ -73,7 +74,7 @@ class EngineSettings extends ConsumerWidget {
             trailing: IconButton(
               tooltip: AppLocalizations.of(context)!.refreshEngineStatus,
               onPressed: () => ref.invalidate(engineInventoryProvider),
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(AppIcons.arrowClockwise),
             ),
           ),
         ListTile(
@@ -98,7 +99,7 @@ class EngineSettings extends ConsumerWidget {
                   dimension: 20,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.system_update_alt),
+              : const Icon(AppIcons.downloadSimple),
         ),
         if (android?.standalone == true)
           AndroidEngineSettings(

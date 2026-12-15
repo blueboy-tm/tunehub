@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -56,7 +57,7 @@ class MiniPlayer extends ConsumerWidget {
                           // Explicit alternate recordings retain their own art.
                           presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail,
                         ),
-                        trailing: const Icon(Icons.open_in_full, size: 16),
+                        trailing: const Icon(AppIcons.arrowsOutSimple, size: 16),
                         title: Text(
                           request.item.name,
                           maxLines: 1,

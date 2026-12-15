@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_core/tunehub_core.dart';
@@ -35,10 +36,10 @@ class ProviderStatus extends ConsumerWidget {
                 : (statuses[provider] as Map?)?['status'] as String? ??
                       'pending';
             final icon = switch (status) {
-              'ok' || 'resolved' => Icons.check_circle_outline,
-              'pending' => Icons.more_horiz,
-              'disabled' => Icons.remove_circle_outline,
-              _ => Icons.info_outline,
+              'ok' || 'resolved' => AppIcons.checkCircle,
+              'pending' => AppIcons.dotsThree,
+              'disabled' => AppIcons.minusCircle,
+              _ => AppIcons.info,
             };
             final l10n = AppLocalizations.of(context)!;
             final statusLabel = switch (status) {
@@ -74,7 +75,7 @@ class ProviderStatus extends ConsumerWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    ProviderMark(provider: provider),
+                    ProviderMark(provider: provider, muted: status == 'disabled'),
                     const SizedBox(width: BrandSpace.xs),
                     Text(providerNames[provider] ?? provider, style: theme.textTheme.labelSmall),
                     const SizedBox(width: BrandSpace.xs),

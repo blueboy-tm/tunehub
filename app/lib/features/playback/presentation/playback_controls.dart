@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
@@ -42,15 +43,15 @@ class PlaybackTransport extends StatelessWidget {
     final finished = view.phase == PlaybackPhase.completed;
     final playing = view.snapshot.playing;
     final (icon, label) = switch ((failed, finished, playing)) {
-      (true, _, _) => (Icons.refresh, AppLocalizations.of(context)!.retry),
-      (_, true, _) => (Icons.replay, AppLocalizations.of(context)!.replay),
-      (_, _, true) => (Icons.pause, AppLocalizations.of(context)!.pause),
-      _ => (Icons.play_arrow, AppLocalizations.of(context)!.play),
+      (true, _, _) => (AppIcons.arrowClockwise, AppLocalizations.of(context)!.retry),
+      (_, true, _) => (AppIcons.arrowCounterClockwise, AppLocalizations.of(context)!.replay),
+      (_, _, true) => (AppIcons.pause, AppLocalizations.of(context)!.pause),
+      _ => (AppIcons.play, AppLocalizations.of(context)!.play),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
+        IconButton.filled(
           icon: Icon(icon),
           tooltip: label,
           onPressed: view.loading || view.switchingQuality
@@ -58,7 +59,7 @@ class PlaybackTransport extends StatelessWidget {
               : (failed ? controller.retry : controller.toggle),
         ),
         IconButton(
-          icon: const Icon(Icons.stop),
+          icon: const Icon(AppIcons.stop),
           tooltip: AppLocalizations.of(context)!.stop,
           onPressed: controller.stop,
         ),

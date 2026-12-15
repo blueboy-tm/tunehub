@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
@@ -43,7 +44,7 @@ class SettingsScreen extends ConsumerWidget {
                           start: 12,
                           end: 44,
                         ),
-                        secondary: ProviderMark(provider: provider),
+                        secondary: ProviderMark(provider: provider, muted: !policy.enabled.contains(provider)),
                         title: Text(providerNames[provider]!),
                         value: policy.enabled.contains(provider),
                         onChanged: (value) =>
@@ -53,7 +54,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 const Divider(),
                 ListTile(
-                  leading: const Icon(Icons.storage),
+                  leading: const Icon(AppIcons.database),
                   title: Text(
                     l10n.storageAndCache,
                   ),
@@ -107,16 +108,16 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.bookmark_outline),
+                  leading: const Icon(AppIcons.bookmark),
                   title: Text(l10n.recentlyViewed),
                   onTap: () => openAppPage(context, AppPage.recentlyViewed),
                 ),
                 ListTile(
-                  leading: const Icon(Icons.monitor_heart_outlined),
+                  leading: const Icon(AppIcons.heartbeat),
                   title: Text(
                     l10n.developerDiagnostics,
                   ),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Icon(AppIcons.forward(context)),
                   onTap: () => openAppPage(context, AppPage.diagnostics),
                 ),
               ],

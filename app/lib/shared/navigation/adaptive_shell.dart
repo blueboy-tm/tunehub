@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
@@ -68,9 +69,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final destinations = [
-      (Icons.search_outlined, Icons.search, l10n.search),
-      (Icons.history_outlined, Icons.history, l10n.recentlyViewed),
-      (Icons.settings_outlined, Icons.settings, l10n.settings),
+      (AppIcons.search, AppIcons.searchActive, l10n.search),
+      (AppIcons.history, AppIcons.historyActive, l10n.recentlyViewed),
+      (AppIcons.settings, AppIcons.settingsActive, l10n.settings),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -90,12 +91,18 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     if (compact)
                       const SizedBox.shrink()
                     else
-                      SafeArea(
+                      // Replace only the rail at a breakpoint, not the content stack.
+                      KeyedSubtree(
+                        key: ValueKey(extended),
+                        child: SizedBox(
+                          width: extended ? 232 : 80,
+                          child: SafeArea(
                         bottom: false,
                         child: NavigationRail(
                           key: const Key('shell-rail'),
                           extended: extended,
-                          minExtendedWidth: 208,
+                          minWidth: 80,
+                          minExtendedWidth: 232,
                           labelType: NavigationRailLabelType.none,
                           scrollable: true,
                           selectedIndex: _selected,
@@ -112,6 +119,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                                 label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
                               ),
                           ],
+                        ),
+                      ),
                         ),
                       ),
                     SizedBox(

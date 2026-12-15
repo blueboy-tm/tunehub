@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/diagnostics/application/diagnostics_controller.dart';
@@ -20,7 +21,7 @@ class DiagnosticsScreen extends ConsumerWidget {
           if (view.saveReport case final save?)
             IconButton(
               tooltip: AppLocalizations.of(context)!.saveJsonReport,
-              icon: const Icon(Icons.save_alt),
+              icon: const Icon(AppIcons.downloadSimple),
               onPressed: () async {
                 try {
                   final path = await save(report);
@@ -45,7 +46,7 @@ class DiagnosticsScreen extends ConsumerWidget {
 
           IconButton(
             tooltip: AppLocalizations.of(context)!.copyJsonReport,
-            icon: const Icon(Icons.copy),
+            icon: const Icon(AppIcons.copy),
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: report));
               if (context.mounted) {

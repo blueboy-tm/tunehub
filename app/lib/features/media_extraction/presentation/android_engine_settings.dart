@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 import '../data/android_engine_updates.dart';
@@ -54,7 +55,7 @@ class AndroidEngineSettings extends StatelessWidget {
         ),
         if (status.requiresRestart && status.operation != 'reloading')
           ListTile(
-            leading: const Icon(Icons.refresh),
+            leading: const Icon(AppIcons.arrowClockwise),
             title: Text(
               AppLocalizations.of(context)!.engineActivationPending,
             ),
@@ -76,7 +77,7 @@ class AndroidEngineSettings extends StatelessWidget {
         if (reason != null)
           ListTile(
             title: Text(_reason(context, reason)),
-            leading: const Icon(Icons.info_outline),
+            leading: const Icon(AppIcons.info),
           ),
         if (busy && operation != null) ...[
           ListTile(

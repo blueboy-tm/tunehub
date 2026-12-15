@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
-import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/features/search/application/search_controller.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 
@@ -33,44 +33,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final view = ref.watch(searchControllerProvider);
     final controller = ref.read(searchControllerProvider.notifier);
     return Scaffold(
-      appBar: AppBar(
-        title: const TuneHubLogo(height: 32),
-        actions: [
-          IconButton(
-            tooltip: AppLocalizations.of(context)!.searchHistory,
-            icon: const Icon(Icons.history),
-            onPressed: () async {
-              final selected = await showModalBottomSheet<String>(
-                context: context,
-                builder: (context) => SafeArea(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      if (view.history.isEmpty)
-                        ListTile(
-                          title: Text(
-                            AppLocalizations.of(context)!.noSearchesYet,
-                          ),
-                        ),
-                      for (final query in view.history)
-                        ListTile(
-                          leading: const Icon(Icons.history),
-                          title: Text(query),
-                          onTap: () => Navigator.pop(context, query),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-              if (selected != null && mounted) {
-                _input.text = selected;
-                controller.submit(selected);
-              }
-            },
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -94,8 +56,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 12),
-                      TextField(
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(child: TextField(
                         key: const Key('search-field'),
                         controller: _input,
                         focusNode: _focus,
@@ -108,18 +72,53 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         decoration: InputDecoration(
                           labelText: AppLocalizations.of(context)!.searchMusic,
                           hintText: AppLocalizations.of(context)!.artistAlbumOrTrack,
-                          prefixIcon: const Icon(Icons.search),
+                          prefixIcon: const Icon(AppIcons.search),
                           suffixIcon: view.query.isEmpty
                               ? null
                               : IconButton(
                                   tooltip: AppLocalizations.of(context)!.clearSearch,
-                                  icon: const Icon(Icons.close),
+                                  icon: const Icon(AppIcons.x),
                                   onPressed: () {
                                     _input.clear();
                                     controller.submit('');
                                   },
                                 ),
                         ),
+                          )),
+                          const SizedBox(width: 8),
+                          IconButton(
+            tooltip: AppLocalizations.of(context)!.searchHistory,
+            icon: const Icon(AppIcons.history),
+            onPressed: () async {
+              final selected = await showModalBottomSheet<String>(
+                context: context,
+                builder: (context) => SafeArea(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      if (view.history.isEmpty)
+                        ListTile(
+                          title: Text(
+                            AppLocalizations.of(context)!.noSearchesYet,
+                          ),
+                        ),
+                      for (final query in view.history)
+                        ListTile(
+                          leading: const Icon(AppIcons.history),
+                          title: Text(query),
+                          onTap: () => Navigator.pop(context, query),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+              if (selected != null && mounted) {
+                _input.text = selected;
+                controller.submit(selected);
+              }
+            },
+          ),
+                        ],
                       ),
                       if (view.query.isNotEmpty) ...[
                         const SizedBox(height: 14),

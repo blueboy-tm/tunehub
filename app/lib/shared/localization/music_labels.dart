@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
@@ -28,7 +29,7 @@ String releaseName(BuildContext context, ReleaseType type) => switch (type) {
 };
 
 IconData kindIcon(MusicKind kind) => switch (kind) {
-  MusicKind.artist => Icons.person_outline,
-  MusicKind.album => Icons.album_outlined,
-  MusicKind.track => Icons.music_note_outlined,
+  MusicKind.artist => AppIcons.user,
+  MusicKind.album => AppIcons.disc,
+  MusicKind.track => AppIcons.musicNote,
 };

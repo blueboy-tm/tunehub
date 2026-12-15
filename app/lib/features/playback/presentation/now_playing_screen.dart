@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
@@ -91,9 +93,17 @@ class NowPlayingScreen extends ConsumerWidget {
                             ),
                             if (request.item.artists.isNotEmpty)
                               Text(request.item.artists.join(', ')),
-                            Text(
-                              playbackProvider(context, request),
-                              style: theme.textTheme.labelLarge,
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 8,
+                              children: [
+                                ProviderMark(provider: request.source.provider),
+                                Text(
+                                  playbackProvider(context, request),
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 12),
                             if (status != null)
@@ -186,12 +196,12 @@ class _QualityControls extends StatelessWidget {
               ButtonSegment(
                 value: PlaybackMode.audio,
                 label: Text(AppLocalizations.of(context)!.audio),
-                icon: const Icon(Icons.headphones),
+                icon: const Icon(AppIcons.headphones),
               ),
               ButtonSegment(
                 value: PlaybackMode.video,
                 label: Text(AppLocalizations.of(context)!.video),
-                icon: const Icon(Icons.videocam_outlined),
+                icon: const Icon(AppIcons.videoCamera),
               ),
             ],
             selected: {current.mode},

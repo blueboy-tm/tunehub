@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:intl/intl.dart' show NumberFormat;
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
@@ -34,35 +35,35 @@ class EngineUpdateSummary extends StatelessWidget {
     final active = standalone ? android?.ytDlp : inventory?.active?.ytDlp;
     final (IconData icon, String message) = switch ((android, desktop)) {
       (final a?, _) when a.state == 'rollback_required' => (
-        Icons.warning_amber_rounded,
+        AppIcons.warning,
         AppLocalizations.of(context)!.engineRecoveryRequired,
       ),
       (final a?, _) when a.requiresRestart => (
-        Icons.restart_alt,
+        AppIcons.arrowCounterClockwise,
         AppLocalizations.of(context)!.restartRequired,
       ),
       (final a?, _) when a.state == 'trial_activation' => (
-        Icons.hourglass_top,
+        AppIcons.hourglassHigh,
         AppLocalizations.of(context)!.verifyingEngineOnStartup,
       ),
       (final a?, _) when a.operation == 'downloading' => (
-        Icons.downloading,
+        AppIcons.downloadSimple,
         AppLocalizations.of(context)!.downloadingEngine,
       ),
       (final a?, _) when a.operation != null => (
-        Icons.sync,
+        AppIcons.arrowsClockwise,
         AppLocalizations.of(context)!.engineUpdateInProgress,
       ),
       (_, final d?) when d.step == DesktopEngineStep.downloading => (
-        Icons.downloading,
+        AppIcons.downloadSimple,
         AppLocalizations.of(context)!.downloadingEngine,
       ),
       (_, final d?) when d.step == DesktopEngineStep.retrying => (
-        Icons.schedule,
+        AppIcons.clock,
         AppLocalizations.of(context)!.waitingToRetry,
       ),
       (_, final d?) when d.step == DesktopEngineStep.deferred => (
-        Icons.hourglass_top,
+        AppIcons.hourglassHigh,
         AppLocalizations.of(context)!.verifiedDownloadWaitingToInstall,
       ),
       (_, final d?) when const {
@@ -70,51 +71,51 @@ class EngineUpdateSummary extends StatelessWidget {
         DesktopEngineStep.verifying,
         DesktopEngineStep.installing,
       }.contains(d.step) => (
-        Icons.sync,
+        AppIcons.arrowsClockwise,
         AppLocalizations.of(context)!.engineUpdateInProgress,
       ),
       (final a?, _) when a.failure != null || a.updateFailure != null => (
-        Icons.info_outline,
+        AppIcons.info,
         AppLocalizations.of(context)!.engineUpdateNeedsAttention,
       ),
       (_, final d?) when d.step == DesktopEngineStep.failed => (
-        Icons.info_outline,
+        AppIcons.info,
         AppLocalizations.of(context)!.engineUpdateNeedsAttention,
       ),
       (final a?, _) when a.enabled && a.update != null => (
-        Icons.system_update_alt,
+        AppIcons.downloadSimple,
         AppLocalizations.of(context)!.verifiedUpdateAvailable,
       ),
       (_, final d?) when d.step == DesktopEngineStep.available => (
-        Icons.system_update_alt,
+        AppIcons.downloadSimple,
         AppLocalizations.of(context)!.verifiedUpdateAvailable,
       ),
       (_, final d?) when d.step == DesktopEngineStep.installed => (
-        Icons.check_circle_outline,
+        AppIcons.checkCircle,
         AppLocalizations.of(context)!.engineInstalledAndActive,
       ),
       (_, final d?) when d.step == DesktopEngineStep.current => (
-        Icons.verified_outlined,
+        AppIcons.sealCheck,
         AppLocalizations.of(context)!.noNewerApprovedEngine,
       ),
       _ when loadFailed => (
-        Icons.info_outline,
+        AppIcons.info,
         AppLocalizations.of(context)!.engineStatusUnavailable,
       ),
       _ when state == null || (inventory == null && !standalone) => (
-        Icons.hourglass_top,
+        AppIcons.hourglassHigh,
         AppLocalizations.of(context)!.loadingEngineStatus,
       ),
       _ when independent => (
-        Icons.shield_outlined,
+        AppIcons.shield,
         AppLocalizations.of(context)!.signedEngineUpdates,
       ),
       _ when inventory?.strategy == UpdateStrategy.reviewedDesktopBundle => (
-        Icons.info_outline,
+        AppIcons.info,
         AppLocalizations.of(context)!.signedDownloadsNotConfiguredForThisBuild,
       ),
       _ => (
-        Icons.system_update,
+        AppIcons.downloadSimple,
         AppLocalizations.of(context)!.updatesThroughASignedAppRelease,
       ),
     };
@@ -143,7 +144,7 @@ class EngineUpdateSummary extends StatelessWidget {
                     : AppLocalizations.of(context)!.automaticChecksOff)),
         ],
       ),
-      trailing: onTap == null ? null : const Icon(Icons.chevron_right),
+      trailing: onTap == null ? null : Icon(AppIcons.forward(context)),
       onTap: onTap,
     );
   }

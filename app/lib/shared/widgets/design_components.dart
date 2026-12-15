@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 
@@ -51,9 +52,9 @@ class ContentState extends StatelessWidget {
         dimension: 24,
         child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: message),
       ),
-      ContentStateKind.loading => Icon(Icons.hourglass_top, color: colors.onSurfaceVariant),
-      ContentStateKind.empty => Icon(Icons.music_note_outlined, color: colors.onSurfaceVariant),
-      ContentStateKind.error => Icon(Icons.info_outline, color: colors.error),
+      ContentStateKind.loading => Icon(AppIcons.hourglassHigh, color: colors.onSurfaceVariant),
+      ContentStateKind.empty => Icon(AppIcons.musicNote, color: colors.onSurfaceVariant),
+      ContentStateKind.error => Icon(AppIcons.info, color: colors.error),
     };
     return Card(
       child: Padding(
