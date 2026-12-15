@@ -1098,7 +1098,7 @@ class PlaybackController extends Notifier<PlaybackView> {
                 );
                 state = state.copyWith(
                   switchingQuality: false,
-                  qualitySwitchFailed: true,
+                  qualitySwitchFailed: !cancel.isCompleted,
                 );
               }
             }
@@ -1206,7 +1206,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   Future<void> toggle() {
     final view = state;
     if (view.switchingSource || view.recovering) return pause();
-    if (view.switchingQuality) return Future.value();
+    if (view.switchingQuality) return pause();
     if (view.phase == PlaybackPhase.completed) {
       return _start(view.request!, sourceMode: view.sourceMode);
     }
@@ -1239,12 +1239,19 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (state.switchingSource || state.recovering) {
       cancelSourceSwitch();
     }
-    if (state.loading || state.switchingQuality) {
-      // Do not allow an interrupted staged open to become audible later.
+    if (state.loading) {
+      // Do not allow an interrupted initial open to become audible later.
       return stop();
     }
+    if (state.switchingQuality) {
+      _cancelQualitySwitch();
+    }
     return _control((backend) async {
-      if (backend.snapshot.playing) await _pauseBackend(backend);
+      if (backend.snapshot.playing) {
+        await _pauseBackend(backend);
+      } else {
+        await _background?.deactivate();
+      }
     });
   }
 
@@ -1252,6 +1259,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     final generation = _generation;
     if (await _background?.activate() == false) return;
     if (!_current(generation) || !identical(_backend, backend)) return;
+    _pauseRequested = false;
     await backend.play();
   }
 

@@ -301,7 +301,7 @@ class _VideoSessionControls extends ConsumerWidget {
               IconButton(
                 color: Colors.white,
                 tooltip: view.snapshot.playing ? l.pause : l.play,
-                onPressed: view.loading ? null : controller.toggle,
+                onPressed: view.loading || view.switchingQuality ? null : controller.toggle,
                 icon: Icon(view.snapshot.playing ? AppIcons.pause : AppIcons.play),
               ),
             if (fullscreen)

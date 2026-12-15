@@ -69,8 +69,9 @@ class _Player implements VideoRenderingBackend {
   MediaFormat? audio;
   MediaFormat? format;
   final bool refuseSeek;
+  final Future<void>? openGate;
 
-  _Player({this.refuseSeek = false});
+  _Player({this.refuseSeek = false, this.openGate});
 
   void _emit() {
     snapshot = PlaybackSnapshot(
@@ -86,6 +87,7 @@ class _Player implements VideoRenderingBackend {
   Future<void> open(MediaFormat format, {double volume = 100}) async {
     this.format = format;
     this.volume = volume;
+    await openGate;
     playing = true;
     _emit();
   }
@@ -304,6 +306,38 @@ void main() {
     expect(extractions, 1);
     await controller.play();
     expect(player.snapshot.playing, isTrue);
+    await controller.stop();
+  });
+
+  test('system pause during a quality transition retains the old player', () async {
+    final gate = Completer<void>();
+    final original = _Player(), staged = _Player(openGate: gate.future);
+    var opens = 0;
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(_Policy.new),
+      playbackResolverProvider.overrideWithValue((_) async => _media([
+        _format('high', rate: 160), _format('low', rate: 80),
+      ])),
+      playbackBackendFactoryProvider.overrideWithValue(() => opens++ == 0 ? original : staged),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(_track());
+    await controller.seek(const Duration(seconds: 30));
+    final request = container.read(playbackControllerProvider).request;
+    final switching = controller.switchQuality(container.read(playbackControllerProvider).qualities.last);
+    await pumpEventQueue();
+    final pause = controller.pause();
+    gate.complete();
+    await Future.wait([switching, pause]);
+    final view = container.read(playbackControllerProvider);
+    expect(staged.disposed, isTrue);
+    expect(original.disposed, isFalse);
+    expect(view.request, same(request));
+    expect(view.snapshot.playing, isFalse);
+    expect(view.snapshot.position, const Duration(seconds: 30));
+    expect(view.switchingQuality, isFalse);
+    expect(view.qualitySwitchFailed, isFalse);
     await controller.stop();
   });
 
