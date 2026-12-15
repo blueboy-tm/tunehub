@@ -1277,5 +1277,9 @@
   "recentSearches": "Recent searches",
   "@recentSearches": {"description":"Home recent search queries."},
   "playItem": "Play {title}",
-  "@playItem": {"description":"Accessible direct play action for a track.","placeholders":{"title":{"type":"String"}}}
+  "@playItem": {"description":"Accessible direct play action for a track.","placeholders":{"title":{"type":"String"}}},
+  "viewKnownArtist": "View artist: {name}",
+  "@viewKnownArtist": {"description":"Navigate to an already loaded related artist.","placeholders":{"name":{"type":"String"}}},
+  "viewKnownAlbum": "View album: {name}",
+  "@viewKnownAlbum": {"description":"Navigate to an already loaded related album.","placeholders":{"name":{"type":"String"}}}
 }

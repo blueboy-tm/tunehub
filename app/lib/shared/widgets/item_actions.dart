@@ -1,4 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:tunehub_app/features/discovery/domain/public_provider_page.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
@@ -11,19 +16,44 @@ import 'package:tunehub_app/shared/navigation/navigation.dart';
 class ItemActions extends ConsumerWidget {
   final MusicItem item;
   final DetailEntry? entry;
+  final GlobalKey<PopupMenuButtonState<String>>? menuKey;
   const ItemActions({
     super.key,
     required this.item,
     this.entry,
+    this.menuKey,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selection = ref.watch(providerPolicyControllerProvider);
     final controller = ref.read(itemActionsControllerProvider);
+    final l = AppLocalizations.of(context)!;
+    final pages = {
+      for (final provider in selection.priority)
+        if (selection.enabled.contains(provider))
+          if (publicProviderPage(provider, item.links[provider]) case final Uri uri)
+            provider: uri,
+    };
+    // Only use already-loaded related entities; never derive links from names.
+    final related = <MusicItem>[
+      if (entry != null && item.kind == MusicKind.track)
+        for (final kind in [MusicKind.artist, MusicKind.album])
+          ...entry!.rows(kind).where((row) =>
+              row.links.keys.any(selection.enabled.contains) &&
+              row.source['candidate'] != true &&
+              !(row.matchStatus?.startsWith('possible') ?? false)).take(3),
+    ];
+    final everyday = {
+      if (selectPlaybackSource(item, selection) != null) 'play': l.play,
+      if (entry == null) 'details': l.viewDetails,
+      for (final (index, row) in related.indexed)
+        'related:$index': row.kind == MusicKind.artist
+            ? l.viewKnownArtist(row.name) : l.viewKnownAlbum(row.name),
+      for (final provider in pages.keys)
+        'page:$provider': l.originalProviderPage(providerNames[provider] ?? provider),
+    };
     final labels = {
-      if (entry == null && item.kind == MusicKind.track)
-        'details': AppLocalizations.of(context)!.viewDetails,
       'refresh': AppLocalizations.of(context)!.refreshDetails,
       'missing': AppLocalizations.of(context)!.resolveMissingSources,
       'scratch': AppLocalizations.of(context)!.searchAgainFromScratch,
@@ -35,12 +65,47 @@ class ItemActions extends ConsumerWidget {
       'inspect': AppLocalizations.of(context)!.viewDiagnostics,
     };
     return PopupMenuButton<String>(
-      tooltip: AppLocalizations.of(context)!.itemActions,
+      key: menuKey,
+      icon: const Icon(AppIcons.dotsThree),
+      tooltip: l.itemActions,
       itemBuilder: (_) => [
+        for (final e in everyday.entries)
+          PopupMenuItem(value: e.key, child: Text(e.value)),
+        if (everyday.isNotEmpty) const PopupMenuDivider(),
         for (final e in labels.entries)
           PopupMenuItem(value: e.key, child: Text(e.value)),
       ],
       onSelected: (action) async {
+        if (action == 'play') {
+          await ref.read(playbackControllerProvider.notifier).playTrack(item);
+          return;
+        }
+        if (action.startsWith('related:')) {
+          final row = related[int.parse(action.substring(8))];
+          if (row.links.keys.any(ref.read(providerPolicyControllerProvider).enabled.contains)) {
+            showDetail(context, row);
+          }
+          return;
+        }
+        if (action.startsWith('page:')) {
+          final provider = action.substring(5);
+          final current = ref.read(providerPolicyControllerProvider);
+          final uri = current.enabled.contains(provider)
+              ? publicProviderPage(provider, item.links[provider]) : null;
+          if (uri != null) {
+            try {
+              if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+            } catch (_) {
+              // Never include the URL or raw platform error in the message.
+            }
+          }
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l.couldNotOpenThisLink)),
+            );
+          }
+          return;
+        }
         if (action == 'details') {
           showDetail(context, item);
           return;

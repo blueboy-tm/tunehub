@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
@@ -91,20 +92,41 @@ class ProviderStatus extends ConsumerWidget {
   }
 }
 
-class ItemTile extends ConsumerWidget {
+class ItemTile extends ConsumerStatefulWidget {
   final MusicItem item;
   final int? position;
+  final bool compact;
   const ItemTile({
     super.key,
     required this.item,
     this.position,
+    this.compact = false,
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ItemTile> createState() => _ItemTileState();
+}
+
+class _ItemTileState extends ConsumerState<ItemTile> {
+  final _menuKey = GlobalKey<PopupMenuButtonState<String>>();
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final position = widget.position;
+    final l = AppLocalizations.of(context)!;
     final selection = ref.watch(providerPolicyControllerProvider);
     final access = ref.watch(artworkAccessProvider);
     final playable = selectPlaybackSource(item, selection) != null;
+    final (current, playing) = widget.compact && item.kind == MusicKind.track
+        ? ref.watch(playbackControllerProvider.select((view) {
+            final source = view.request?.source;
+            final same = source != null && selection.enabled.contains(source.provider) &&
+                item.links[source.provider] == source.url &&
+                view.phase != PlaybackPhase.failed && view.phase != PlaybackPhase.idle;
+            return (same, same && view.snapshot.playing);
+          }))
+        : (false, false);
     final image = selectArtwork(
       item,
       selection.priority,
@@ -113,7 +135,12 @@ class ItemTile extends ConsumerWidget {
           ArtworkContext.thumbnail),
       ArtworkContext.thumbnail,
     ).firstOrNull;
-    return ListTile(
+    final actions = ItemActions(item: item, menuKey: _menuKey);
+    return GestureDetector(
+      onSecondaryTap: () => _menuKey.currentState?.showButtonMenu(),
+      child: ListTile(
+      selected: current,
+      selectedTileColor: Theme.of(context).colorScheme.primary.withValues(alpha: .08),
       leading: position == null || image != null
           ? Artwork(access: access, item: item, size: 44)
           : SizedBox(
@@ -138,13 +165,40 @@ class ItemTile extends ConsumerWidget {
               .where(item.links.containsKey)
               .map((key) => providerNames[key])
               .join(' · '),
+          if (current) playing ? l.playingThisTrack : l.currentTrack,
         ].where((value) => value.isNotEmpty).join('\n'),
+        maxLines: widget.compact ? 3 : null,
+        overflow: widget.compact ? TextOverflow.ellipsis : null,
       ),
-      trailing: ItemActions(item: item),
+      trailing: widget.compact && playable
+          ? Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: playing ? l.pause : l.playItem(item.name),
+                icon: Icon(playing ? AppIcons.pause : AppIcons.play),
+                onPressed: () {
+                  final controller = ref.read(playbackControllerProvider.notifier);
+                  final view = ref.read(playbackControllerProvider);
+                  final source = view.request?.source;
+                  final same = source != null && item.links[source.provider] == source.url;
+                  if (same && view.phase == PlaybackPhase.active) {
+                    if (view.snapshot.playing) {
+                      controller.pause();
+                    } else {
+                      controller.play();
+                    }
+                  } else {
+                    controller.playTrack(item);
+                  }
+                },
+              ),
+              actions,
+            ])
+          : actions,
       onTap: playable
           ? () => ref.read(playbackControllerProvider.notifier).playTrack(item)
           : () => showDetail(context, item),
-      onLongPress: item.kind == MusicKind.track ? () => showDetail(context, item) : null,
+      onLongPress: () => _menuKey.currentState?.showButtonMenu(),
+      ),
     );
   }
 }

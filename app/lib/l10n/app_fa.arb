@@ -307,5 +307,7 @@
   "originalProviderPage": "باز کردن در {provider}",
   "searchHomeAction": "شروع جست‌وجو",
   "recentSearches": "جست‌وجوهای اخیر",
-  "playItem": "پخش {title}"
+  "playItem": "پخش {title}",
+  "viewKnownArtist": "مشاهده هنرمند: {name}",
+  "viewKnownAlbum": "مشاهده آلبوم: {name}"
 }
