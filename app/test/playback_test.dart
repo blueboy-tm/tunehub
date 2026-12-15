@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:tunehub_app/features/playback/application/background_playback.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -151,6 +153,49 @@ class FakeBackend implements PlaybackBackend {
 }
 
 void main() {
+  testWidgets('compact search rows identify the exact active source and reuse playback', (tester) async {
+    final backend = FakeBackend();
+    final discovery = Discovery(LocalRepository(MemoryIdentityCacheStore()),
+        MemoryIdentityCacheStore(), []);
+    addTearDown(discovery.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        discoveryProvider.overrideWithValue(discovery),
+        playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+        playbackBackendFactoryProvider.overrideWithValue(() => backend),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Column(children: [
+          ItemTile(key: const Key('exact-row'), compact: true,
+              item: track('Same title', {'SC': sc})),
+          ItemTile(key: const Key('other-row'), compact: true,
+              item: track('Same title', {'SC': 'https://soundcloud.com/fixture/other'})),
+        ])),
+      ),
+    ));
+    final exact = find.byKey(const Key('exact-row'));
+    final other = find.byKey(const Key('other-row'));
+    Finder row(Finder parent) => find.descendant(of: parent, matching: find.byType(ListTile));
+    Finder control(String label) => find.descendant(of: exact, matching: find.byTooltip(label));
+    await tester.tap(control('Play Same title'));
+    await tester.pumpAndSettle();
+    expect(backend.opens, 1);
+    expect(tester.widget<ListTile>(row(exact)).selected, isTrue);
+    expect(tester.widget<ListTile>(row(other)).selected, isFalse);
+    await tester.tap(control('Pause'));
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isFalse);
+    await tester.tap(control('Play Same title'));
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isTrue);
+    expect(backend.opens, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   test('system artwork survives duration updates and ignores stale tracks', () async {
     final first = Completer<Uri?>();
     final second = Completer<Uri?>();

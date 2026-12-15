@@ -18,7 +18,8 @@ void main() {
       expect(await container.read(recentlyViewedRecordsProvider.future), isEmpty);
       final item = MusicItem(kind: MusicKind.artist, name: 'New artist',
           links: {'Spotify': 'https://open.spotify.com/artist/new'});
-      session.open(item);
+      final entry = session.open(item);
+      await entry.load();
       await repository.settled;
       await container.pump();
       final rows = await container.read(recentlyViewedRecordsProvider.future);

@@ -268,7 +268,7 @@ void main() {
     await tester.pumpAndSettle();
     final tile = find.widgetWithText(ItemTile, 'Song');
     await tester.ensureVisible(tile);
-    await tester.longPress(find.descendant(of: tile, matching: find.text('Song')));
+    await tester.longPress(find.descendant(of: tile, matching: find.byType(ListTile)));
     await tester.pumpAndSettle();
     expect(find.text('View details'), findsOneWidget);
     expect(find.text('Play'), findsNothing);
