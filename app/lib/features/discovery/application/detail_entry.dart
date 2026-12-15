@@ -12,7 +12,22 @@ import '../domain/row_reconciliation.dart';
 import 'detail_session.dart';
 import 'possible_source_view.dart';
 
+class _PlaybackObservers extends ChangeNotifier {
+  bool get observed => hasListeners;
+  void publish() => notifyListeners();
+}
+
 class DetailEntry extends ChangeNotifier {
+  final _playbackObservers = _PlaybackObservers();
+
+  void addPlaybackListener(VoidCallback listener) => _playbackObservers.addListener(listener);
+  void removePlaybackListener(VoidCallback listener) => _playbackObservers.removeListener(listener);
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    if (!_disposed) _playbackObservers.publish();
+  }
   static const freshness = Duration(minutes: 15);
   final DetailSession discovery;
   final String key;
@@ -133,7 +148,7 @@ class DetailEntry extends ChangeNotifier {
   );
 
   bool get observed => hasListeners;
-  bool get canEvict => !hasListeners && _pending == null;
+  bool get canEvict => !hasListeners && !_playbackObservers.observed && _pending == null;
 
   bool get cached => snapshot != null && _live == null;
   bool get isStale =>
@@ -197,7 +212,7 @@ class DetailEntry extends ChangeNotifier {
   /// Only cancel work started by playback if nobody else observes it.
   /// Shared detail work is allowed to finish, but the player detaches.
   void cancelPlaybackDiscovery(Future<void> work) {
-    if (!_disposed && !observed && identical(_pending, work)) {
+    if (!_disposed && !observed && !_playbackObservers.observed && identical(_pending, work)) {
       invalidate(keepSources: true);
     }
   }
@@ -921,6 +936,7 @@ class DetailEntry extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _token?.cancel();
+    _playbackObservers.dispose();
     super.dispose();
   }
 }

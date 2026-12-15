@@ -36,8 +36,8 @@ class MiniPlayer extends ConsumerWidget {
       playbackProvider(context, request),
       if (status != null)
         status
-      else if (request.item.artists.isNotEmpty)
-        request.item.artists.join(', '),
+      else if (displayItem.artists.isNotEmpty)
+        displayItem.artists.join(', '),
     ].join(' · ');
     final artwork = ref.watch(artworkAccessProvider);
     return Material(

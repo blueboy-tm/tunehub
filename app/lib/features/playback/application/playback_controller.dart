@@ -63,7 +63,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     final entry = _discoveryEntry;
     final listener = _discoveryListener;
     final work = _discoveryWork;
-    if (entry != null && listener != null) entry.removeListener(listener);
+    if (entry != null && listener != null) entry.removePlaybackListener(listener);
     if (entry != null && work != null && _ownsDiscovery) {
       entry.cancelPlaybackDiscovery(work);
     }
@@ -94,15 +94,23 @@ class PlaybackController extends Notifier<PlaybackView> {
     bool current() => !_disposed && epoch == _discoveryEpoch &&
         identical(policy, ref.read(providerPolicyControllerProvider));
     _discoverySeed = seed;
-    final entry = factory(seed);
+    DetailEntry? candidateEntry;
+    try {
+      candidateEntry = factory(seed);
+    } catch (_) {
+      // Optional metadata lookup must not interrupt foreground playback.
+    }
+    final entry = candidateEntry;
     if (entry == null) {
-      if (finding && current()) {
+      if (current()) {
         ref.read(playbackDiscoveryProvider.notifier).publish(
-            PlaybackDiscoveryView(item: seed, exhausted: true));
+            PlaybackDiscoveryView(item: seed, exhausted: finding));
       }
       return;
     }
     _discoveryEntry = entry;
+    final generation = entry.discovery.policyGeneration;
+    bool valid() => current() && generation == entry.discovery.policyGeneration;
     var running = true;
     var started = !finding;
     Future<void>? firstStart;
@@ -119,7 +127,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       return seed;
     }
     void publish() {
-      if (!current()) return;
+      if (!valid()) return;
       final item = projected();
       if (!started && running) {
         final source = selectPlaybackSource(item, policy);
@@ -137,11 +145,11 @@ class PlaybackController extends Notifier<PlaybackView> {
       ref.read(playbackDiscoveryProvider.notifier).publish(PlaybackDiscoveryView(
         item: visible, running: running, finding: running && !started,
         exhausted: !running && !started,
-        possibleSources: List.unmodifiable(entry.possibleSources),
+        possibleSources: identical(item, seed) ? const [] : List.unmodifiable(entry.possibleSources),
       ));
     }
     _discoveryListener = publish;
-    entry.addListener(publish);
+    entry.addPlaybackListener(publish);
     publish();
     _ownsDiscovery = !entry.hasPendingLoad;
     try {
@@ -151,7 +159,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     } catch (_) {
       // Resolution failures are surfaced as exhausted, never raw payloads.
     } finally {
-      if (current()) {
+      if (valid()) {
         // The final publication may contain the first exact source even
         // if no intermediate notification was sent.
         publish();
@@ -161,7 +169,7 @@ class PlaybackController extends Notifier<PlaybackView> {
         _discoveryWork = null;
       }
     }
-    await firstStart;
+    if (firstStart != null) await firstStart;
   }
 
   void _forgetResolution() {
@@ -242,6 +250,15 @@ class PlaybackController extends Notifier<PlaybackView> {
         canResolvePlaybackMetadata(item, policy)) &&
         ref.read(playbackDiscoveryEntryProvider) != null;
     if (source == null && !mayFind) return;
+    final pending = ref.read(playbackDiscoveryProvider);
+    final prior = _discoverySeed;
+    final sameSeed = prior != null && mapEquals(prior.links, item.links);
+    if (!retryDiscovery && sameSeed && pending.finding) return;
+    final active = state.request;
+    if (source != null && state.loading && active != null && !active.possible &&
+        active.source.provider == source.provider && active.source.url == source.url) {
+      return;
+    }
     // Cancel previous pending preparation, but leave an already working
     // session audible while a different track has no known playable source.
     if (source == null && (state.loading || state.switchingQuality)) {
