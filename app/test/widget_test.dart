@@ -196,6 +196,20 @@ Widget _detailHarness(Discovery discovery, DetailEntry entry) => ProviderScope(
   child: MaterialApp(supportedLocales: AppLocalizations.supportedLocales, localizationsDelegates: AppLocalizations.localizationsDelegates, home: DetailScreen(entry: entry)),
 );
 
+/// Tap the actual interactive menu row, not its non-hit-testable Text child.
+Future<void> _selectSortOption(WidgetTester tester, MusicSort value) async {
+  final item = find.byWidgetPredicate(
+    (widget) => widget is CheckedPopupMenuItem<MusicSort> &&
+        widget.value == value,
+  );
+  expect(item, findsOneWidget);
+  await tester.ensureVisible(item);
+  await tester.pumpAndSettle();
+  expect(item.hitTestable(), findsOneWidget);
+  await tester.tap(item.hitTestable());
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('search sort is local, resets and keeps its choice per category', (tester) async {
     final provider = CountingProvider('Spotify');
@@ -218,8 +232,7 @@ void main() {
     final menu = find.byKey(const Key('search-sort'));
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Title A–Z').last);
-    await tester.pumpAndSettle();
+    await _selectSortOption(tester, MusicSort.titleAsc);
     expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
     List<String> titles() => tester.widgetList<ItemTile>(find.byType(ItemTile))
         .map((tile) => tile.item.name).toList();
@@ -234,8 +247,7 @@ void main() {
     expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Default order').last);
-    await tester.pumpAndSettle();
+    await _selectSortOption(tester, MusicSort.original);
     expect(titles(), native);
     expect(discovery.searchRows.map((row) => row.name), native);
     expect(provider.queries, calls);
@@ -266,8 +278,7 @@ void main() {
     await tester.ensureVisible(menu);
     await tester.tap(menu);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Title A–Z').last);
-    await tester.pumpAndSettle();
+    await _selectSortOption(tester, MusicSort.titleAsc);
     expect(find.widgetWithText(ItemTile, 'Other'), findsNothing);
     expect(entry.rows(MusicKind.track).map((row) => row.name), ['Song Z', 'Other', 'Song A']);
     expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);

@@ -9,8 +9,8 @@ MusicItem track(String name, {int? duration, String? date, String? id,
   kind: MusicKind.track, name: name,
   links: links ?? {'YM': 'https://example.test/${id ?? name}'},
   source: source ?? {
-    if (duration != null) 'duration_ms': duration,
-    if (date != null) 'release_date': date,
+    'duration_ms': ?duration,
+    'release_date': ?date,
   },
 );
 
