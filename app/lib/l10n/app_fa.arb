@@ -272,5 +272,6 @@
   "providerStatusMatched": "مطابقت یافت",
   "providerStatusUnknown": "نامشخص",
   "numberedTrack": "{position}. {title}",
-  "unverifiedPlaybackProvider": "{provider} · منبع تأییدنشده"
+  "unverifiedPlaybackProvider": "{provider} · منبع تأییدنشده",
+  "loadingContent": "در حال بارگیری"
 }

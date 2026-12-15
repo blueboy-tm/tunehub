@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -172,9 +173,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         const SizedBox(height: 8),
                         if (view.searching) const LinearProgressIndicator(),
                         if (view.error != null)
-                          ListTile(
-                            title: Text(AppLocalizations.of(context)!.searchFailed),
-                            trailing: TextButton(
+                          ContentState(
+                            kind: ContentStateKind.error,
+                            message: AppLocalizations.of(context)!.searchFailed,
+                            action: TextButton(
                               onPressed: () => controller.submit(view.query),
                               child: Text(AppLocalizations.of(context)!.retry),
                             ),
@@ -182,13 +184,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         if (!view.searching &&
                             items.isEmpty &&
                             view.error == null)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 24),
-                            child: Text(
-                              view.enabled.isEmpty
-                                  ? AppLocalizations.of(context)!.enableAProviderInSettings
-                                  : AppLocalizations.of(context)!.noMatchingResults,
-                            ),
+                          ContentState(
+                            kind: ContentStateKind.empty,
+                            message: view.enabled.isEmpty
+                                ? AppLocalizations.of(context)!.enableAProviderInSettings
+                                : AppLocalizations.of(context)!.noMatchingResults,
                           ),
                         Expanded(
                           child: NotificationListener<ScrollUpdateNotification>(

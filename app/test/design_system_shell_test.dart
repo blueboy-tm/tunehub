@@ -1,0 +1,146 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
+
+double contrast(Color a, Color b) {
+  final x = a.computeLuminance();
+  final y = b.computeLuminance();
+  return x >= y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
+}
+
+void main() {
+  test('Wave semantic text, controls and focus pass contrast targets', () {
+    for (final brightness in Brightness.values) {
+      final theme = Brand.theme(brightness);
+      final colors = theme.colorScheme;
+      final status = theme.extension<BrandStatusColors>()!;
+      for (final surface in [
+        theme.scaffoldBackgroundColor, colors.surface, colors.surfaceContainerHigh,
+      ]) {
+        for (final foreground in [
+          colors.onSurface, colors.onSurfaceVariant, colors.primary, colors.error,
+          status.success, status.warning,
+        ]) {
+          expect(contrast(foreground, surface), greaterThanOrEqualTo(4.5),
+              reason: '$brightness $foreground on $surface');
+        }
+        expect(contrast(colors.outline, surface), greaterThanOrEqualTo(3));
+        expect(contrast(status.focus, surface), greaterThanOrEqualTo(3));
+      }
+      final fill = theme.filledButtonTheme.style!.backgroundColor!.resolve({})!;
+      final onFill = theme.filledButtonTheme.style!.foregroundColor!.resolve({})!;
+      expect(contrast(fill, onFill), greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  test('runtime brand asset paths exist and are explicitly declared', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final assets = [BrandAssets.mark, BrandAssets.darkLogo, BrandAssets.lightLogo,
+      ...BrandAssets.providers.values];
+    expect(assets.toSet().length, 7);
+    for (final path in assets) {
+      expect(File(path).existsSync(), isTrue, reason: path);
+      expect(pubspec.contains('    - $path'), isTrue, reason: path);
+      expect(File(path).readAsStringSync().contains('<svg'), isTrue, reason: path);
+    }
+  });
+
+  testWidgets('shell retains independent navigation, text and player across breakpoints', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    var recentBuilds = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.light),
+      darkTheme: Brand.theme(Brightness.dark),
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: AdaptiveShell(
+        search: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Search fixture')),
+          body: Column(children: [
+            const TextField(key: Key('query-fixture')),
+            TextButton(
+              key: const Key('open-detail-fixture'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => Scaffold(appBar: AppBar(title: const Text('Detail fixture'))),
+              )),
+              child: const Text('Open fixture'),
+            ),
+          ]),
+        ),
+        recent: (_) {
+          recentBuilds++;
+          return const Scaffold(body: Text('Recent fixture'));
+        },
+        settings: (_) => const Scaffold(body: Text('Settings fixture')),
+        player: const SizedBox(height: 40, child: Text('Player fixture')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(recentBuilds, 0);
+    expect(find.byKey(const Key('shell-bottom-navigation')), findsOneWidget);
+    final query = find.byKey(const Key('query-fixture'));
+    await tester.enterText(query, 'retained query');
+    await tester.tap(find.byKey(const Key('open-detail-fixture')));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail fixture'), findsOneWidget);
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(1);
+    await tester.pumpAndSettle();
+    expect(find.text('Recent fixture'), findsOneWidget);
+    expect(find.text('Player fixture'), findsOneWidget);
+    tester.view.physicalSize = const Size(1280, 840);
+    await tester.pumpAndSettle();
+    final rail = find.byKey(const Key('shell-rail'));
+    expect(tester.widget<NavigationRail>(rail).extended, isTrue);
+    tester.widget<NavigationRail>(rail).onDestinationSelected!(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Detail fixture'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('retained query'), findsOneWidget);
+    tester.view.physicalSize = const Size(700, 840);
+    await tester.pumpAndSettle();
+    expect(tester.widget<NavigationRail>(rail).extended, isFalse);
+    expect(find.text('retained query'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dark Persian and large text shell keeps working destinations', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.dark),
+      locale: const Locale('fa'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(2), disableAnimations: true),
+        child: child!,
+      ),
+      home: AdaptiveShell(
+        search: (context) => Scaffold(body: ContentState.loading(context)),
+        recent: (_) => const Scaffold(body: SizedBox()),
+        settings: (_) => const Scaffold(body: SizedBox()),
+        player: const SizedBox.shrink(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final nav = find.byType(NavigationBar);
+    expect(Directionality.of(tester.element(nav)), TextDirection.rtl);
+    expect(tester.widget<NavigationBar>(nav).destinations.length, 3);
+    expect(find.text('در حال بارگیری'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}

@@ -454,6 +454,15 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // Switching shell destinations and back must not create another backend.
+    final rail = tester.widget<NavigationRail>(find.byKey(const Key('shell-rail')));
+    rail.onDestinationSelected!(1);
+    await tester.pumpAndSettle();
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    expect(backend.opens, 1);
+    tester.widget<NavigationRail>(find.byKey(const Key('shell-rail'))).onDestinationSelected!(0);
+    await tester.pumpAndSettle();
+    expect(backend.opens, 1);
     await tester.tap(find.byTooltip('Open Now Playing'));
     await tester.pumpAndSettle();
 

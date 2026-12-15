@@ -29,8 +29,8 @@ abstract final class Brand {
       seedColor: seed,
       brightness: brightness,
     ).copyWith(
-      primary: primary,
-      onPrimary: Colors.white,
+      primary: accent,
+      onPrimary: dark ? night : Colors.white,
       primaryContainer: raised,
       onPrimaryContainer: accent,
       secondary: accent,
@@ -80,7 +80,7 @@ abstract final class Brand {
         titleMedium: base.textTheme.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
         bodyMedium: base.textTheme.bodyMedium?.copyWith(fontSize: 14),
       ),
-      appBarTheme: AppBarTheme(
+      appBarTheme: AppBarThemeData(
         backgroundColor: canvas,
         foregroundColor: text,
         elevation: 0,
@@ -106,6 +106,8 @@ abstract final class Brand {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
           minimumSize: const Size(48, 48),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(BrandRadius.control)),
         ),
@@ -123,6 +125,13 @@ abstract final class Brand {
           overlayColor: WidgetStateProperty.resolveWith((states) =>
               states.contains(WidgetState.focused) ? focus.withValues(alpha: .18) : null),
         ),
+      ),
+      chipTheme: base.chipTheme.copyWith(
+        backgroundColor: surface,
+        selectedColor: raised,
+        side: BorderSide(color: outline),
+        shape: const StadiumBorder(),
+        labelStyle: TextStyle(color: text),
       ),
       listTileTheme: ListTileThemeData(
         shape: rounded,

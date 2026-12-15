@@ -53,9 +53,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           onPopWithResult: (result) {
             if (active) _navigators[index].currentState?.maybePop(result);
           },
-          child: Navigator(
-            key: _navigators[index],
-            onGenerateRoute: (_) => MaterialPageRoute<void>(builder: builder),
+          child: HeroControllerScope.none(
+            child: Navigator(
+              key: _navigators[index],
+              onGenerateRoute: (_) => MaterialPageRoute<void>(builder: builder),
+            ),
           ),
         ),
       ),
@@ -94,7 +96,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                           key: const Key('shell-rail'),
                           extended: extended,
                           minExtendedWidth: 208,
-                          labelType: extended ? NavigationRailLabelType.none : NavigationRailLabelType.all,
+                          labelType: NavigationRailLabelType.none,
+                          scrollable: true,
                           selectedIndex: _selected,
                           onDestinationSelected: _select,
                           leading: Padding(
@@ -104,8 +107,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                           destinations: [
                             for (final (icon, selected, label) in destinations)
                               NavigationRailDestination(
-                                icon: Icon(icon),
-                                selectedIcon: Icon(selected),
+                                icon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(icon)),
+                                selectedIcon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(selected)),
                                 label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
                               ),
                           ],
@@ -127,12 +130,19 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   ],
                 ),
               ),
-              widget.player,
+              MediaQuery.removePadding(
+                context: context,
+                removeBottom: compact,
+                child: widget.player,
+              ),
               if (compact)
                 NavigationBar(
                   key: const Key('shell-bottom-navigation'),
                   selectedIndex: _selected,
                   onDestinationSelected: _select,
+                  labelBehavior: MediaQuery.textScalerOf(context).scale(14) > 21
+                      ? NavigationDestinationLabelBehavior.alwaysHide
+                      : NavigationDestinationLabelBehavior.onlyShowSelected,
                   destinations: [
                     for (final (icon, selected, label) in destinations)
                       NavigationDestination(

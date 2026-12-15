@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/history/application/recently_viewed_controller.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -15,12 +16,16 @@ class RecentlyViewed extends ConsumerWidget {
         title: Text(AppLocalizations.of(context)!.recentlyViewed),
       ),
       body: result.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(child: Text(
-          AppLocalizations.of(context)!.couldNotReadHistory,
+        loading: () => Center(child: ContentState.loading(context)),
+        error: (error, _) => Center(child: ContentState(
+          kind: ContentStateKind.error,
+          message: AppLocalizations.of(context)!.couldNotReadHistory,
         )),
         data: (rows) => rows.isEmpty
-            ? Center(child: Text(AppLocalizations.of(context)!.noRecentlyViewedItems))
+            ? Center(child: ContentState(
+                kind: ContentStateKind.empty,
+                message: AppLocalizations.of(context)!.noRecentlyViewedItems,
+              ))
             : ListView(children: [
                 for (final row in rows) ItemTile(item: row),
               ]),

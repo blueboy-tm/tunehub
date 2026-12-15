@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter/services.dart';
@@ -256,7 +257,11 @@ class _ArtworkState extends State<Artwork> {
     return widget.presentation == ArtworkContext.gallery
         ? content
         : ClipRRect(
-            borderRadius: BorderRadius.circular(widget.size * .2),
+            borderRadius: BorderRadius.circular(
+              widget.presentation == ArtworkContext.thumbnail
+                  ? BrandRadius.control
+                  : widget.size >= 160 ? BrandRadius.hero : BrandRadius.card,
+            ),
             child: SizedBox.square(dimension: widget.size, child: content),
           );
   }

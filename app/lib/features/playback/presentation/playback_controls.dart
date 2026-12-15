@@ -107,7 +107,9 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
           )
         : snapshot.position;
     final buffered = snapshot.buffered.inMilliseconds;
-    return Row(
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
       children: [
         Text(_time(position)),
         Expanded(
@@ -142,6 +144,7 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
         ),
         Text(duration > 0 ? _time(snapshot.duration) : '–:––'),
       ],
+      ),
     );
   }
 }

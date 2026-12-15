@@ -1205,5 +1205,9 @@
         "type": "String"
       }
     }
+  },
+  "loadingContent": "Loading",
+  "@loadingContent": {
+    "description": "Accessible label for content loading without a known percentage."
   }
 }

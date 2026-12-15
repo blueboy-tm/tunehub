@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
@@ -346,10 +347,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           itemCount: rows.length + heading,
           findChildIndexCallback: (key) => indexes[key],
           itemBuilder: (context, index) => showHeading && index == 0
-              ? Text(
-                  title ?? kindName(context, kind),
-                  style: Theme.of(context).textTheme.titleLarge,
-                )
+              ? SectionHeading(title: title ?? kindName(context, kind))
               : ItemTile(
                   key: keys[index - heading],
                   item: rows[index - heading],
