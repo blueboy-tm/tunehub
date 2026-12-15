@@ -192,6 +192,35 @@ Widget _detailHarness(Discovery discovery, DetailEntry entry) => ProviderScope(
 );
 
 void main() {
+  testWidgets('live locale changes retain the search session and do not query again',
+      (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    final field = find.byKey(const Key('search-field'));
+    await tester.enterText(field, 'test track');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final calls = List<String>.of(provider.queries);
+    expect(calls, isNotEmpty);
+    final lookups = provider.lookups;
+    final identitySearches = provider.identitySearches;
+    discovery.updateSettings(languageTag: 'fa');
+    await tester.pumpAndSettle();
+    expect(Directionality.of(tester.element(field)), TextDirection.rtl);
+    expect(discovery.query, 'test track');
+    expect(tester.widget<TextField>(field).controller?.text, 'test track');
+    expect(provider.queries, calls);
+    expect(provider.lookups, lookups);
+    expect(provider.identitySearches, identitySearches);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpAndSettle();
+    expect(Directionality.of(tester.element(field)), TextDirection.ltr);
+    expect(provider.queries, calls);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'resizing a 500-track catalog keeps the visible anchor and builds only nearby tiles',
     (tester) async {

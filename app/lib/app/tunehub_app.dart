@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import '../features/playback/application/background_playback.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/localization/app_locale.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/search/presentation/search_page.dart';
@@ -83,9 +84,10 @@ class _AppViewState extends ConsumerState<_AppView> {
       theme: Brand.theme(Brightness.light),
       darkTheme: Brand.theme(Brightness.dark),
       themeMode: preferences.theme,
-      locale: preferences.persian ? const Locale('fa') : const Locale('en'),
-      supportedLocales: const [Locale('en'), Locale('fa')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      locale: explicitAppLocale(preferences.localeTag),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localeListResolutionCallback: resolveAppLocale,
       builder: (context, child) => Overlay.wrap(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

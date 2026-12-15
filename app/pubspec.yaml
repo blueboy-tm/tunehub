@@ -10,6 +10,7 @@ dependencies:
   flutter_riverpod: 3.3.2
   flutter_localizations:
     sdk: flutter
+  intl: 0.20.3
   tunehub_core:
     path: ..
   tunehub_ytdlp:
@@ -32,6 +33,7 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   http: ^1.2.2
 flutter:
+  generate: true
   uses-material-design: true
   assets:
     - packages/tunehub_ytdlp/runtime.lock.json

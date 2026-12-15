@@ -1,0 +1,14 @@
+{
+  "@@locale": "fa",
+  "settings": "تنظیمات",
+  "providers": "سرویس‌ها",
+  "storageAndCache": "فضای ذخیره‌سازی و حافظه",
+  "theme": "پوسته",
+  "systemTheme": "سیستم",
+  "lightTheme": "روشن",
+  "darkTheme": "تیره",
+  "language": "زبان",
+  "systemLanguage": "زبان سیستم",
+  "recentlyViewed": "بازدیدهای اخیر",
+  "developerDiagnostics": "عیب‌یابی توسعه‌دهنده"
+}
