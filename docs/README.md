@@ -1,44 +1,58 @@
 # TuneHub documentation
 
-Start here. The current development baseline is Goal 5 merged into master
-(c3985a1). The roadmap and active technical contracts take precedence over
-old phase proposals. Read AGENTS.md at repository root before implementing.
+Start here. Choose the guide for your task. The
+[roadmap](ROADMAP.md), active technical contracts and committed source take
+precedence over historical phase proposals. Read
+[AGENTS.md](../AGENTS.md) before making implementation changes.
 
-## Plans
-- [Roadmap and status](ROADMAP.md)
-- [Goal 6 implementation specification](goals/06/README.md)
-- [Goals 7–9](goals/07-09.md)
-- [Visual direction](design/visual-direction.md) and [brand assets/provenance](design/assets.md)
+## Start here
 
-## Build and release operations
-- [Build, update and release guide](BUILD-AND-UPDATE.md): fresh checkout, platform builds, manual engine publication and troubleshooting.
+| I want to… | Read |
+| --- | --- |
+| Clone, update or build the app | [Build, update and release guide](BUILD-AND-UPDATE.md) |
+| Prepare Android, build an APK or fix a stale runtime | [Android build instructions](BUILD-AND-UPDATE.md#3-android-prepare-python-and-build-the-native-bridge) |
+| Update yt-dlp and publish a signed engine | [Engine workflow instructions](BUILD-AND-UPDATE.md#6-update-yt-dlp-via-github-actions-recommended-publication-path) |
+| Understand project structure | [Architecture overview](architecture/OVERVIEW.md) |
+| Check development progress or choose the next task | [Roadmap](ROADMAP.md) |
 
-## Current architecture and operational contracts
-- [Architecture overview](architecture/OVERVIEW.md)
-- [Playback](architecture/PLAYBACK-V1.md), [mobile background audio](architecture/MOBILE-BACKGROUND-AUDIO.md), [extraction errors](architecture/EXTRACTION-ERRORS.md)
-- [Desktop extraction/build reference](architecture/MEDIA-EXTRACTION.md)
-- [Android V8](architecture/ANDROID-V8-RUNTIME.md), [process/IPC](architecture/ANDROID-EXTRACTION-PROCESS.md), [ABI packaging](architecture/ANDROID-ABI-PACKAGING.md)
-- [iOS WebKit runtime and TLS](architecture/IOS-JSC-RUNTIME.md)
-- [Engine updates](architecture/ENGINE-UPDATES.md), [release pipeline](architecture/ENGINE-RELEASE-PIPELINE.md), [modular packaging](architecture/MODULAR-ENGINE-PACKAGING.md)
-- [Desktop trust](architecture/DESKTOP-SIGNED-RUNTIME.md), [downloader](architecture/DESKTOP-RUNTIME-DOWNLOADER.md), [automatic updates](architecture/DESKTOP-AUTOMATIC-UPDATES.md)
-- [Android standalone trust](architecture/ANDROID-MODULAR-ENGINE.md), [automatic reload](architecture/ANDROID-AUTOMATIC-UPDATES.md)
+## Documentation by topic
 
-## Historical evidence and specialized notes
+| Area | Contents |
+| --- | --- |
+| [Architecture](architecture/README.md) | Core, playback, Android, iOS, desktop, engine trust and release contracts |
+| [Goals](goals/README.md) | Implementation specifications and acceptance requirements |
+| [Design](design/README.md) | Visual direction, brand assets and provenance |
+| [Archive](archive/README.md) | Superseded engine proposals and historical runtime measurements |
+| [Goal 4.4 evidence](goal4.4/README.md) | Identity/catalog investigations and regression evidence |
 
-[Goal 4.4 investigation](goal4.4/INVESTIGATION.md) and
-[final verification](goal4.4/4.4.7-FINAL-VERIFICATION.md), related reports and
-probe are retained because identity and catalog edge cases are regression
-evidence. Their status/date refers to the investigated commit, not master today.
+## Key current contracts
 
-Other architecture phase documents include useful preparation/smoke and
-benchmark details. Historical QuickJS experiments, old iOS modular proposals,
-pre-V8 profiling and simulator AudioUnit investigations do not define the
-current runtime or release gate. Consult the active documents above first;
-do not execute obsolete runtime preparation or implement historical proposals.
-The latest committed runtime.lock.json and build scripts are authoritative
-for pins and platform requirements.
+- [Android V8](architecture/ANDROID-V8-RUNTIME.md),
+  [process/IPC](architecture/ANDROID-EXTRACTION-PROCESS.md),
+  [ABI packaging](architecture/ANDROID-ABI-PACKAGING.md).
+- [iOS WebKit/JSC runtime and TLS](architecture/IOS-JSC-RUNTIME.md).
+- [Desktop extraction and build integration](architecture/MEDIA-EXTRACTION.md).
+- [Engine updates](architecture/ENGINE-UPDATES.md),
+  [release pipeline](architecture/ENGINE-RELEASE-PIPELINE.md),
+  [modular packaging](architecture/MODULAR-ENGINE-PACKAGING.md).
+- [Playback](architecture/PLAYBACK-V1.md),
+  [mobile background audio](architecture/MOBILE-BACKGROUND-AUDIO.md),
+  [extraction errors](architecture/EXTRACTION-ERRORS.md).
+- [Goal 6](goals/06/README.md), [Goals 7–9](goals/07-09.md),
+  [visual direction](design/visual-direction.md).
 
-Removed five duplicate superseded QuickJS redirect stubs; their contents
-remain available at [Goal 5 baseline](https://github.com/blueboy-tm/tunehub/tree/c3985a13560b8b13a4ea6fd82cd47b3511c416ca/docs/architecture).
-Current Android and iOS guides replace them. Unique investigation evidence
-and technical contracts are retained rather than deleting useful history.
+## Maintenance conventions
+
+- Put practical cross-platform instructions in the build/update guide;
+  keep platform-specific contracts and technical details in architecture.
+- Keep numbered goal specifications and historical evidence intact.
+- Archive superseded studies instead of treating their old measurements or
+  QuickJS-specific instructions as current. Retain old-path notices when
+  moving linked documents.
+- Use relative links within the repository. Update navigation when adding
+  or relocating documentation. Do not duplicate current version pins in
+  multiple guides; the
+  [runtime lock](../packages/tunehub_ytdlp/lib/runtime.lock.json) and scripts
+  are authoritative.
+- Distinguish actual verified results from planned checks or historical
+  measurements. Do not imply production readiness from a successful build.
