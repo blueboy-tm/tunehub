@@ -147,34 +147,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     final historySort = ref.watch(sortPreferencesProvider)['search-history'] ?? MusicSort.original;
                                     final history = sortHistoryQueries(view.history, historySort);
                                     return SafeArea(
-                                  child: ListView(
-                                    shrinkWrap: true,
-                                    children: [
-                                      if (history.isNotEmpty)
-                                        Padding(
-                                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                                          child: SortMenu(
-                                            options: const [MusicSort.original, MusicSort.titleAsc, MusicSort.titleDesc],
-                                            selected: historySort,
-                                            defaultLabel: AppLocalizations.of(context)!.sortRecent,
-                                            onSelected: (sort) => ref.read(sortPreferencesProvider.notifier).select('search-history', sort),
-                                          ),
+                                        child: ListView(
+                                          shrinkWrap: true,
+                                          children: [
+                                            if (history.isNotEmpty)
+                                              Padding(
+                                                padding: const EdgeInsets.symmetric(horizontal: 16),
+                                                child: SortMenu(
+                                                  options: const [MusicSort.original, MusicSort.titleAsc, MusicSort.titleDesc],
+                                                  selected: historySort,
+                                                  defaultLabel: AppLocalizations.of(context)!.sortRecent,
+                                                  onSelected: (sort) => ref.read(sortPreferencesProvider.notifier).select('search-history', sort),
+                                                ),
+                                              ),
+                                            if (view.history.isEmpty)
+                                              ListTile(
+                                                title: Text(
+                                                  AppLocalizations.of(context)!.noSearchesYet,
+                                                ),
+                                              ),
+                                            for (final query in history)
+                                              ListTile(
+                                                leading: const Icon(AppIcons.history),
+                                                title: Text(query),
+                                                onTap: () => Navigator.pop(context, query),
+                                              ),
+                                          ],
                                         ),
-                                      if (view.history.isEmpty)
-                                        ListTile(
-                                          title: Text(
-                                            AppLocalizations.of(context)!.noSearchesYet,
-                                          ),
-                                        ),
-                                      for (final query in history)
-                                        ListTile(
-                                          leading: const Icon(AppIcons.history),
-                                          title: Text(query),
-                                          onTap: () => Navigator.pop(context, query),
-                                        ),
-                                    ],
-                                  ),
-                                );
+                                      );
                                   },
                                 ),
                               );

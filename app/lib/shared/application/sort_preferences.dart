@@ -11,7 +11,13 @@ class SortPreferences extends Notifier<Map<Object, MusicSort>> {
 
   void select(Object view, MusicSort sort) {
     if ((state[view] ?? MusicSort.original) == sort) return;
-    state = Map.unmodifiable({...state, view: sort});
+    final next = {...state};
+    if (sort == MusicSort.original) {
+      next.remove(view);
+    } else {
+      next[view] = sort;
+    }
+    state = Map.unmodifiable(next);
   }
 }
 
@@ -25,8 +31,7 @@ class CatalogSortProjection {
     final previous = _published.remove(scope);
     if (_published.length >= 24) _published.remove(_published.keys.first);
     final target = sortCatalog(rows, sort);
-    if (busy && previous != null && previous.$1 == sort &&
-        sort != MusicSort.original) {
+    if (busy && previous != null && previous.$1 == sort) {
       final deferred = deferCatalogOrder(previous.$2, rows);
       if (deferred.length != target.length ||
           deferred.indexed.any((pair) => pair.$2.id != target[pair.$1].id)) {

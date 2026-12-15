@@ -3,8 +3,38 @@ import 'dart:io';
 import 'package:tunehub_core/src/infrastructure/providers/youtube_page.dart';
 import 'package:test/test.dart';
 import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_core/src/domain/matching.dart' show describeRows;
 
 void main() {
+  test('presentation source facts expose reported duration and release count', () {
+    const song = Hit(kind: 'tracks', platform: 'Spotify', id: 'song',
+        title: 'Song', url: 'https://example.test/song',
+        durationMs: 123000, releaseDate: '2024-03');
+    const release = Hit(kind: 'albums', platform: 'Spotify', id: 'album',
+        title: 'Album', url: 'https://example.test/album',
+        releaseMetadata: {'totalTracks': 12}, rawReleaseType: 'album');
+    const missing = Hit(kind: 'tracks', platform: 'Spotify', id: 'unknown',
+        title: 'Unknown', url: 'https://example.test/unknown', durationMs: 0);
+    final hits = [song, release, missing];
+    final rows = <String, List<Json>>{
+      'artists': [],
+      'tracks': [
+        for (final hit in [song, missing])
+          {'name': hit.title, 'links': {hit.platform: hit.url}},
+      ],
+      'albums': [{'name': release.title, 'links': {release.platform: release.url}}],
+    };
+    describeRows(rows, hits, 'fixture');
+    final songFacts = rows['tracks']!.first['source_rows'][song.url] as Map;
+    final missingFacts = rows['tracks']!.last['source_rows'][missing.url] as Map;
+    final releaseFacts = rows['albums']!.single['source_rows'][release.url] as Map;
+    expect(songFacts['duration_ms'], 123000);
+    expect(songFacts['release_date'], '2024-03');
+    expect(releaseFacts['totalTracks'], 12);
+    expect(missingFacts.containsKey('duration_ms'), isFalse);
+    expect(missingFacts.containsKey('release_date'), isFalse);
+  });
+
   test(
     'discovery keeps two independent homonyms visible until catalog proof exists',
     () {

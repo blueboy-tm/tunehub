@@ -98,6 +98,19 @@ void main() {
         ['A', 'C', 'D']);
   });
 
+  test('native order updates also defer until the gesture is idle', () {
+    final projection = CatalogSortProjection();
+    final initial = rows([track('B'), track('D')]);
+    projection.project('album', initial, MusicSort.original);
+    projection.busy = true;
+    final updated = rows([track('A'), track('B'), track('D')]);
+    expect(names(projection.project('album', updated, MusicSort.original)),
+        ['B', 'D', 'A']);
+    projection.busy = false;
+    expect(names(projection.project('album', updated, MusicSort.original)),
+        ['A', 'B', 'D']);
+  });
+
   test('history sort and isolated session preferences', () {
     expect(sortHistoryQueries(['z', 'A', 'b'], MusicSort.titleAsc), ['A', 'b', 'z']);
     expect(sortHistoryQueries(['z', 'A', 'b'], MusicSort.original), ['z', 'A', 'b']);

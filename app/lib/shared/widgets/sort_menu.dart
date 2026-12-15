@@ -71,11 +71,12 @@ class SortInteraction extends StatefulWidget {
 class _SortInteractionState extends State<SortInteraction> {
   final _pointers = <int>{};
   bool _scrolling = false;
+  bool _keyboardFocus = false;
   bool _active = false;
   int _epoch = 0;
 
   void _sync() {
-    final next = _scrolling || _pointers.isNotEmpty;
+    final next = _scrolling || _pointers.isNotEmpty || _keyboardFocus;
     final epoch = ++_epoch;
     if (next) {
       if (!_active) {
@@ -93,7 +94,15 @@ class _SortInteractionState extends State<SortInteraction> {
   }
 
   @override
-  Widget build(BuildContext context) => Listener(
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onFocusChange: (focused) {
+      _keyboardFocus = focused &&
+          FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+      _sync();
+    },
+    child: Listener(
     behavior: HitTestBehavior.translucent,
     onPointerDown: (event) { _pointers.add(event.pointer); _sync(); },
     onPointerUp: (event) { _pointers.remove(event.pointer); _sync(); },
@@ -112,6 +121,7 @@ class _SortInteractionState extends State<SortInteraction> {
         return false;
       },
       child: widget.child,
+    ),
     ),
   );
 }
