@@ -163,6 +163,7 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
     return MaterialApp(
       navigatorKey: _navigator,
       title: Brand.name,
+      scrollBehavior: const BrandScrollBehavior(),
       theme: Brand.theme(Brightness.light),
       darkTheme: Brand.theme(Brightness.dark),
       themeMode: preferences.theme,

@@ -345,6 +345,101 @@ void main() {
     container.dispose();
   });
 
+  testWidgets('fullscreen video controls occupy only the bottom strip', (tester) async {
+    var toggles = 0;
+    var exits = 0;
+    Duration? sought;
+    const surface = Key('fixture-video-surface');
+    await tester.pumpWidget(MaterialApp(
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: Scaffold(body: Center(child: SizedBox(
+        width: 340,
+        height: 240,
+        child: Stack(fit: StackFit.expand, children: [
+          const ColoredBox(key: surface, color: Colors.green),
+          VideoSessionControlOverlay(
+            fullscreen: true,
+            snapshot: const PlaybackSnapshot(
+              ready: true, playing: true, duration: Duration(minutes: 3)),
+            canToggle: true,
+            canSeek: true,
+            onToggle: () => toggles++,
+            onSeek: (value) async { sought = value; },
+            onFullscreen: () => exits++,
+          ),
+        ]),
+      ))),
+    ));
+    final bounds = tester.getRect(find.byKey(surface));
+    final bar = tester.getRect(find.byKey(const Key('video-fullscreen-control-bar')));
+    expect(bar.bottom, bounds.bottom);
+    expect(bar.height, 56);
+    expect(bar.top, greaterThan(bounds.center.dy));
+    final seek = tester.widget<Slider>(find.byType(Slider));
+    seek.onChanged!(12000);
+    seek.onChangeEnd!(12000);
+    await tester.pump();
+    expect(sought, const Duration(seconds: 12));
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.tap(find.byTooltip(AppLocalizations.of(
+        tester.element(find.byType(VideoSessionControlOverlay)))!.exitVideoFullscreen));
+    expect(toggles, 1);
+    expect(exits, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('iOS Now Playing retains bottom offset during playback updates', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 500));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.iOS),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const NowPlayingScreen(),
+      ),
+    ));
+    await container.read(playbackControllerProvider.notifier).playTrack(
+      track('A long title for a narrow player viewport', {'SC': sc}),
+    );
+    await tester.pumpAndSettle();
+    final scroll = find.byKey(const PageStorageKey('now-playing-scroll'));
+    final widget = tester.widget<SingleChildScrollView>(scroll);
+    final position = widget.controller!.position;
+    expect(widget.primary, isFalse);
+    expect(widget.physics, isA<ClampingScrollPhysics>());
+    expect(position.maxScrollExtent, greaterThan(0));
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    await tester.dragFrom(tester.getTopLeft(scroll) + const Offset(10, 80),
+        const Offset(0, -220));
+    await tester.pumpAndSettle();
+    expect(position.pixels, closeTo(position.maxScrollExtent, .1));
+    backend.emit(const PlaybackSnapshot(
+      ready: true, playing: true, position: Duration(seconds: 30),
+      duration: Duration(minutes: 3),
+    ));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SingleChildScrollView>(scroll).controller, same(widget.controller));
+    expect(position.pixels, closeTo(position.maxScrollExtent, .1));
+    expect(backend.opens, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('known playback is ready before delayed discovery and enrichment never reopens it', () async {
     final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
     final seed = track('Original', {'SC': sc});

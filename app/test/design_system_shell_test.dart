@@ -48,6 +48,30 @@ void main() {
     }
   });
 
+  testWidgets('mobile scroll indicator uses the slim Wave style', (tester) async {
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      await tester.pumpWidget(MaterialApp(
+        theme: Brand.theme(Brightness.dark).copyWith(platform: platform),
+        scrollBehavior: const BrandScrollBehavior(),
+        home: Scaffold(body: ListView.builder(
+          itemCount: 100,
+          itemExtent: 48,
+          itemBuilder: (_, index) => Text('Fixture $index'),
+        )),
+      ));
+      final scrollbars = find.byType(RawScrollbar);
+      expect(scrollbars, findsOneWidget);
+      final scrollbar = tester.widget<RawScrollbar>(scrollbars);
+      expect(scrollbar.thickness, 4);
+      expect(scrollbar.radius, const Radius.circular(8));
+      expect(scrollbar.interactive, isFalse);
+      await tester.drag(find.byType(ListView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   test('provider colors are distinct from status and meet icon contrast', () {
     for (final brightness in Brightness.values) {
       final theme = Brand.theme(brightness);
