@@ -19,6 +19,8 @@ import 'package:tunehub_app/features/playback/application/playback_discovery.dar
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
+import 'package:tunehub_app/features/playback/presentation/now_playing_screen.dart';
+import 'package:tunehub_app/features/playback/presentation/player_sheets.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 MusicItem track(
@@ -181,6 +183,158 @@ class DelayedPlaybackEntry extends DetailEntry {
 }
 
 void main() {
+  test('explicit source picker starts only a verified enabled link and sets manual mode', () async {
+    final players = <FakeBackend>[];
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = FakeBackend();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final seed = track('Selected', {'YM': ym, 'SC': sc, 'Spotify': spotify});
+    await controller.playVerifiedSource(seed, 'Spotify', spotify);
+    await controller.playVerifiedSource(seed, 'SC', 'https://soundcloud.com/other/track');
+    await controller.playVerifiedSource(track('Candidate', {'SC': sc}, source: {'candidate': true}), 'SC', sc);
+    expect(calls, isEmpty);
+    await controller.playVerifiedSource(seed, 'SC', sc);
+    final first = container.read(playbackControllerProvider);
+    expect(first.request?.source.provider, 'SC');
+    expect(first.sourceMode, SourceSelectionMode.manual);
+    expect(calls, ['SC']);
+    await controller.seek(const Duration(seconds: 15));
+    await controller.playVerifiedSource(seed, 'SC', sc);
+    expect(players, hasLength(1));
+    expect(container.read(playbackControllerProvider).snapshot.position, const Duration(seconds: 15));
+    container.read(providerPolicyControllerProvider.notifier).setEnabled('YM', false);
+    await controller.playVerifiedSource(seed, 'YM', ym);
+    expect(calls, ['SC']);
+    expect(players.single.disposed, isFalse);
+    await controller.stop();
+  });
+
+  testWidgets('source sheet starts the selected provider without detail navigation or speculative resolution', (tester) async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final players = <FakeBackend>[];
+    final calls = <String>[];
+    final seed = track('Selected recording', {'YM': ym, 'SC': sc, 'Spotify': spotify});
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = FakeBackend();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp(locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Builder(builder: (context) => TextButton(
+          key: const Key('open-fixture-picker'),
+          onPressed: () => openSourcePicker(context, item: seed),
+          child: const Text('Fixture'),
+        ))),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-fixture-picker')));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    expect(find.text('Spotify'), findsNothing);
+    final scRow = find.widgetWithText(ListTile, 'SoundCloud');
+    expect(find.descendant(of: scRow, matching: find.text('Not checked')), findsOneWidget);
+    expect(tester.widget<ListTile>(scRow).selected, isFalse);
+    await tester.ensureVisible(scRow);
+    await tester.tap(scRow);
+    await tester.pumpAndSettle();
+    expect(calls, ['SC']);
+    expect(players.single.opens, 1);
+    expect(tester.widget<ListTile>(scRow).selected, isTrue);
+    expect(find.descendant(of: scRow, matching: find.text('Current stream')), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-fixture-picker')), findsOneWidget);
+    expect(players.single.opens, 1);
+    await container.read(playbackControllerProvider.notifier).stop();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('narrow RTL and wide player share one session with reduced motion', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp(locale: const Locale('fa'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(1.5), disableAnimations: true),
+          child: child!,
+        ),
+        home: Scaffold(body: Builder(builder: (context) => Align(
+          alignment: Alignment.bottomCenter,
+          child: MiniPlayer(onOpen: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()))),
+        ))),
+      ),
+    ));
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(MusicItem(kind: MusicKind.track,
+        name: 'نام بسیار طولانی آهنگ برای بررسی چیدمان راست به چپ و متن بزرگ',
+        artists: ['نام هنرمند طولانی'], links: {'SC': sc}));
+    await controller.seek(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    final mini = find.byType(MiniPlayer);
+    final context = tester.element(mini);
+    final l = AppLocalizations.of(context)!;
+    expect(Directionality.of(context), TextDirection.rtl);
+    expect(tester.widget<AnimatedSwitcher>(find.descendant(of: mini,
+        matching: find.byType(AnimatedSwitcher))).duration, Duration.zero);
+    expect(tester.widget<LinearProgressIndicator>(find.byKey(const Key('mini-player-progress'))).value,
+        closeTo(1 / 6, .001));
+    await tester.tap(find.byTooltip(l.openNowPlaying));
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final request = container.read(playbackControllerProvider).request;
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(container.read(playbackControllerProvider).request, same(request));
+    expect(backend.opens, 1);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    expect(backend.snapshot.position, const Duration(seconds: 30));
+    await controller.stop();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   test('known playback is ready before delayed discovery and enrichment never reopens it', () async {
     final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
     final seed = track('Original', {'SC': sc});

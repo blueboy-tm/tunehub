@@ -111,7 +111,9 @@ class _QualityPicker extends ConsumerWidget {
     final video = view.qualities.where((q) => q.mode == PlaybackMode.video).toList();
     return _SheetBody(title: l.quality, child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (current != null) Text(l.qualityCurrent(playbackQualityLabel(context, current))),
+        if (current != null) Text(view.loading
+            ? l.qualityTarget(playbackQualityLabel(context, current))
+            : l.qualityCurrent(playbackQualityLabel(context, current))),
         if (view.pendingQuality case final PlaybackQuality target)
           Text(l.qualityTarget(playbackQualityLabel(context, target))),
         if (view.switchingQuality) LinearProgressIndicator(

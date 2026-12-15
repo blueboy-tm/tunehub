@@ -562,6 +562,12 @@ class PlaybackController extends Notifier<PlaybackView> {
   Future<void> playVerifiedSource(MusicItem item, String provider, String url) async {
     final policy = ref.read(providerPolicyControllerProvider);
     final request = state.request;
+    // A currently explicit candidate must not be silently relabeled as an
+    // exact recording by reopening its source picker.
+    if (request != null && request.possible && request.source.provider == provider &&
+        request.source.url == url) {
+      return;
+    }
     final activeItem = request == null || request.possible ? null : _switchItem(request);
     final selectedItem = activeItem != null && samePlaybackRecording(item, activeItem, policy)
         ? activeItem : item;

@@ -89,7 +89,8 @@ class NowPlayingScreen extends ConsumerWidget {
                   ProviderMark(provider: request.source.provider),
                   Text(playbackProvider(context, request), style: theme.textTheme.labelLarge),
                   if (view.quality != null)
-                    Text(playbackQualityLabel(context, view.quality!), style: theme.textTheme.bodySmall),
+                    Text(view.loading ? l.qualityTarget(playbackQualityLabel(context, view.quality!))
+                        : playbackQualityLabel(context, view.quality!), style: theme.textTheme.bodySmall),
                 ],
               ),
               if (status != null || view.switchingQuality || view.qualitySwitchFailed)

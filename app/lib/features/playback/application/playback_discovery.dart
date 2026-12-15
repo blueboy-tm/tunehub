@@ -28,7 +28,7 @@ class PlaybackDiscoveryView {
     if (matches(playback.request) && playback.request?.source.provider == provider) {
       if (playback.phase == PlaybackPhase.failed) return SourceAvailability.unavailable;
       if (playback.loading) return SourceAvailability.checking;
-      if (playback.snapshot.ready) return SourceAvailability.active;
+      if (playback.phase == PlaybackPhase.active && playback.snapshot.ready) return SourceAvailability.active;
     }
     return SourceAvailability.unknown;
   }
