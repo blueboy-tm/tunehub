@@ -74,6 +74,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   void setSourceMode(SourceSelectionMode mode) {
+    if (state.sourceMode == mode) return;
     cancelSourceSwitch();
     state = state.copyWith(sourceMode: mode);
   }
@@ -94,7 +95,11 @@ class PlaybackController extends Notifier<PlaybackView> {
     final item = _switchItem(request);
     final choices = verifiedPlaybackSources(item, ref.read(providerPolicyControllerProvider));
     final source = choices.where((s) => s.provider == provider && s.url == url).firstOrNull;
-    if (source == null || _sameSource(source, request.source)) return;
+    if (source == null) return;
+    if (_sameSource(source, request.source)) {
+      if (view.switchingSource || view.recovering) cancelSourceSwitch();
+      return;
+    }
     if (view.phase == PlaybackPhase.failed) {
       _detachDiscovery();
       await _start(PlaybackRequest(item, source), sourceMode: SourceSelectionMode.manual);
@@ -118,7 +123,10 @@ class PlaybackController extends Notifier<PlaybackView> {
     final cancel = _sourceCancel = Completer<void>();
     final policy = ref.read(providerPolicyControllerProvider);
     final previous = _backend;
-    if (previous == null) return false;
+    if (previous == null) {
+      _cancelSourceSwitch();
+      return false;
+    }
     final nextRequest = PlaybackRequest(item, source);
     final oldMode = state.quality?.mode ?? PlaybackMode.audio;
     if (recovery) {
@@ -246,7 +254,7 @@ class PlaybackController extends Notifier<PlaybackView> {
             if (recovery && current() && failureKind == PlaybackFailure.transientUpstream) {
               _recoveryMayFallback = true;
             }
-            if (paused && wasPlaying && !_pauseRequested && _enabled(original)) {
+            if (paused && wasPlaying && !previous.snapshot.playing && !_pauseRequested && _enabled(original)) {
               try { await previous.play(); } catch (_) { _fail(generation, original, 'playback_failed'); }
             }
             if (current()) {

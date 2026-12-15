@@ -81,7 +81,7 @@ class SourceDiscoveryPanel extends ConsumerWidget {
             dense: true,
             leading: ProviderMark(provider: provider),
             title: Text(providerNames[provider] ?? provider),
-            onTap: canSelect && eligible.any((s) => s.provider == provider && s.url != request?.source.url)
+            onTap: canSelect && eligible.any((s) => s.provider == provider && (s.provider != request?.source.provider || s.url != request?.source.url))
                 ? () => controller.switchSource(provider, item.links[provider]!) : null,
             trailing: matches && request?.source.provider == provider && playback.snapshot.ready && playback.phase == PlaybackPhase.active
                 ? const Icon(AppIcons.checkCircle)
