@@ -91,7 +91,7 @@ class MediaKitPlayback implements VideoPlaybackBackend {
           _session?.initialFormatForbidden == true ||
                   _audioSession?.initialFormatForbidden == true
               ? PlaybackFailure.initialFormatForbidden
-              : _session?.transientUpstream == true || _audioSession?.transientUpstream == true
+              : _audioSession == null && _session?.takeTransientUpstream() == true
                   ? PlaybackFailure.transientUpstream
                   : PlaybackFailure.playerError,
         );

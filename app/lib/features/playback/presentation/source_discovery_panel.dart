@@ -69,7 +69,7 @@ class SourceDiscoveryPanel extends ConsumerWidget {
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(playback.sourceIssue == SourceSwitchIssue.timelineMismatch
                   ? l.sourceTimelineMismatch : l.sourceSwitchFailed),
-              if (canSelect && eligible.any((s) => s.provider == rejected.provider && s.url == rejected.url))
+              if (canSelect && request?.source.provider != rejected.provider && eligible.any((s) => s.provider == rejected.provider && s.url == rejected.url))
                 TextButton(onPressed: () => controller.switchSource(rejected.provider, rejected.url,
                     restart: playback.sourceIssue == SourceSwitchIssue.timelineMismatch),
                     child: Text(playback.sourceIssue == SourceSwitchIssue.timelineMismatch ? l.sourceRestart : l.retry)),
@@ -83,7 +83,7 @@ class SourceDiscoveryPanel extends ConsumerWidget {
             title: Text(providerNames[provider] ?? provider),
             onTap: canSelect && eligible.any((s) => s.provider == provider && s.url != request?.source.url)
                 ? () => controller.switchSource(provider, item.links[provider]!) : null,
-            trailing: matches && request?.source.provider == provider
+            trailing: matches && request?.source.provider == provider && playback.snapshot.ready && playback.phase == PlaybackPhase.active
                 ? const Icon(AppIcons.checkCircle)
                 : canSelect && eligible.any((s) => s.provider == provider)
                     ? const Icon(AppIcons.play) : null,

@@ -54,6 +54,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   Completer<void>? _sourceCancel;
   int _sourceEpoch = 0;
   bool _recoveryUsed = false;
+  bool _recoveryMayFallback = false;
   bool _pauseRequested = false;
 
   void _cancelSourceSwitch() {
@@ -120,7 +121,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (previous == null) return false;
     final nextRequest = PlaybackRequest(item, source);
     final oldMode = state.quality?.mode ?? PlaybackMode.audio;
-    final wasPlaying = previous.snapshot.playing || (recovery && state.snapshot.playing);
+    if (recovery) {
+      _recoveryMayFallback = false;
+    }
     state = state.copyWith(clearSourceTransition: true, recovering: recovery);
     state = state.copyWith(pendingSource: source,
         sourceMode: recovery ? state.sourceMode : SourceSelectionMode.manual);
@@ -135,6 +138,8 @@ class PlaybackController extends Notifier<PlaybackView> {
       PlaybackBackend? staged;
       StreamSubscription<PlaybackFailure>? errors;
       final rejected = Completer<void>();
+      final wasPlaying = previous.snapshot.playing || (recovery && state.snapshot.playing);
+      PlaybackFailure? failureKind;
       var paused = false;
       var issue = SourceSwitchIssue.unavailable;
       try {
@@ -147,7 +152,8 @@ class PlaybackController extends Notifier<PlaybackView> {
         if (selected == null) return;
         staged = ref.read(playbackBackendFactoryProvider)();
         final candidate = staged;
-        errors = candidate.errors.listen((_) {
+        errors = candidate.errors.listen((failure) {
+          failureKind = failure;
           if (!rejected.isCompleted) rejected.complete();
         });
         final interrupted = Future.any([cancel.future, rejected.future]);
@@ -162,16 +168,17 @@ class PlaybackController extends Notifier<PlaybackView> {
         if (!current() || rejected.isCompleted ||
             !await _awaitSnapshot(candidate, (s) => s.ready, interrupted)) return;
         await candidate.pause();
-        if (!current() || rejected.isCompleted) return;
+        if (!current() || rejected.isCompleted ||
+            !await _awaitSnapshot(candidate, (s) => !s.playing, interrupted)) return;
         final oldSnapshot = previous.snapshot;
-        if (!restart && !_sameSource(original.source, source) &&
-            !compatiblePlaybackTimeline(oldSnapshot, candidate.snapshot)) {
+        if (!restart && !compatiblePlaybackTimeline(oldSnapshot, candidate.snapshot)) {
           issue = SourceSwitchIssue.timelineMismatch;
           return;
         }
         if (previous.snapshot.playing) {
           paused = true;
           await previous.pause();
+          if (!await _awaitSnapshot(previous, (s) => !s.playing, interrupted)) return;
         }
         if (!current() || rejected.isCompleted) return;
         final target = restart ? Duration.zero : previous.snapshot.position;
@@ -199,7 +206,9 @@ class PlaybackController extends Notifier<PlaybackView> {
         if (!current() || rejected.isCompleted) return;
         await candidate.setVolume(state.volume);
         if (!current() || rejected.isCompleted) return;
-        if (resume) await candidate.play();
+        if (resume) {
+          await candidate.play();
+        }
         if (!current() || rejected.isCompleted || !sameRecording() || (_pauseRequested && resume)) return;
         final oldUpdates = _updates;
         final oldErrors = _errors;
@@ -221,6 +230,10 @@ class PlaybackController extends Notifier<PlaybackView> {
         }
         debugDiagnostic('playback.source_switch', () => 'committed provider=${playbackProviderLabel(source.provider)}');
       } catch (error, stack) {
+        if (recovery && current() && error is ExtractionException &&
+            const {'network_timeout', 'timeout', 'network_error', 'service_unavailable'}.contains(error.code)) {
+          _recoveryMayFallback = true;
+        }
         debugDiagnosticError('playback.source_switch', error, stack, category: 'player_error');
       } finally {
         try {
@@ -230,6 +243,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           // Roll back a paused old backend only if still the same session and
           // the user did not request pause/stop. Latest switch may be queued.
           if (!committed && _current(generation) && identical(previous, _backend)) {
+            if (recovery && current() && failureKind == PlaybackFailure.transientUpstream) {
+              _recoveryMayFallback = true;
+            }
             if (paused && wasPlaying && !_pauseRequested && _enabled(original)) {
               try { await previous.play(); } catch (_) { _fail(generation, original, 'playback_failed'); }
             }
@@ -263,7 +279,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       final restored = await first;
       if (restored || epoch != _sourceEpoch || !_current(generation) || _pauseRequested || state.switchingSource ||
           !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
-      if (mode == SourceSelectionMode.automatic && state.sourceMode == mode) {
+      if (_recoveryMayFallback && mode == SourceSelectionMode.automatic && state.sourceMode == mode) {
         final alternate = choices.where((s) => !_sameSource(s, request.source)).firstOrNull;
         if (alternate != null) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -566,7 +582,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     _cancelQualitySwitch();
     _cancelSourceSwitch();
     _pauseRequested = false;
-    if (alternate == null) _recoveryUsed = false;
+    if (alternate == null) {
+      _recoveryUsed = false;
+    }
     final generation = ++_generation;
     final attempt = Stopwatch()..start();
     final startup = requestClock ?? attempt;
@@ -1135,6 +1153,9 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<void> pause() {
     _pauseRequested = true;
+    if (ref.read(playbackDiscoveryProvider).finding) {
+      _detachDiscovery();
+    }
     if (state.switchingSource || state.recovering) {
       cancelSourceSwitch();
     }
