@@ -563,8 +563,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     final policy = ref.read(providerPolicyControllerProvider);
     final request = state.request;
     final activeItem = request == null || request.possible ? null : _switchItem(request);
-    final active = activeItem != null && samePlaybackRecording(item, activeItem, policy);
-    final selectedItem = active && activeItem != null ? activeItem : item;
+    final selectedItem = activeItem != null && samePlaybackRecording(item, activeItem, policy)
+        ? activeItem : item;
+    final active = identical(activeItem, selectedItem);
     final source = verifiedPlaybackSources(selectedItem, policy)
         .where((s) => s.provider == provider && s.url == url).firstOrNull;
     if (source == null) return;

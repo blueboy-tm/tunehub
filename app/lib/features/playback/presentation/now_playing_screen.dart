@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:tunehub_app/shared/theme/app_icons.dart';
-import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
+import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
-import 'package:tunehub_core/tunehub_core.dart';
-
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
 import '../application/playback_controller.dart';
+import '../application/playback_discovery.dart';
 import '../domain/playback_backend.dart';
 import 'playback_controls.dart';
-import '../application/playback_discovery.dart';
+import 'player_sheets.dart';
 import 'source_discovery_panel.dart';
 
 class NowPlayingScreen extends ConsumerWidget {
@@ -23,258 +26,142 @@ class NowPlayingScreen extends ConsumerWidget {
     final controller = ref.read(playbackControllerProvider.notifier);
     final request = view.request;
     final discovery = ref.watch(playbackDiscoveryProvider);
-
     final video = ref.watch(playbackVideoControllerProvider);
-    final artwork = request == null ? null : ref.watch(artworkAccessProvider);
     final theme = Theme.of(context);
-    final status = playbackStatus(context, view);
-    final volumeLabel = AppLocalizations.of(context)!.volume;
-    return Scaffold(
-      appBar: AppBar(title: Text(AppLocalizations.of(context)!.nowPlaying)),
-      body: SafeArea(
-        child: request == null
-            ? discovery.item == null ? Center(
-                child: Text(AppLocalizations.of(context)!.nothingPlaying),
-              ) : SingleChildScrollView(padding: const EdgeInsets.all(16),
+    final l = AppLocalizations.of(context)!;
+    if (request == null) {
+      return Scaffold(
+        appBar: AppBar(title: Text(l.nowPlaying)),
+        body: SafeArea(child: discovery.item == null
+            ? Center(child: Text(l.nothingPlaying))
+            : SingleChildScrollView(padding: const EdgeInsets.all(BrandSpace.lg),
                 child: SourceDiscoveryPanel(discovery: discovery, playback: view,
-                    controller: controller))
-            : LayoutBuilder(
-                builder: (context, constraints) {
-                  final displayItem = discovery.matches(request) ? discovery.item! : request.item;
-                  final artworkSize = (constraints.maxWidth - 48).clamp(
-                    1.0,
-                    320.0,
-                  );
-                  return SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 16,
-                    ),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 480),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (video != null)
-                              AspectRatio(
-                                aspectRatio: 16 / 9,
-                                child: Stack(
-                                  fit: StackFit.expand,
-                                  children: [
-                                    Video(
-                                      key: ObjectKey(video),
-                                      controller: video,
-                                      controls: (videoState) => _VideoSessionControls(videoState: videoState),
-                                      wakelock: false,
-                                      pauseUponEnteringBackgroundMode: false,
-                                      resumeUponEnteringForegroundMode: false,
-                                    ),
-                                    ValueListenableBuilder(
-                                      valueListenable: video.rect,
-                                      builder: (context, rect, _) =>
-                                          rect == null || rect.width <= 1
-                                          ? const Center(
-                                              child:
-                                                  CircularProgressIndicator(),
-                                            )
-                                          : const SizedBox.shrink(),
-                                    ),
-                                  ],
-                                ),
-                              )
-                            else
-                              Center(
-                                child: Artwork(
-                                  key: ObjectKey(request),
-                                  access: artwork!,
-                                  item: displayItem,
-                                  size: artworkSize,
-                                  presentation: ArtworkContext.detail,
-                                ),
-                              ),
-                            const SizedBox(height: 20),
-                            Text(
-                              displayItem.name,
-                              style: theme.textTheme.titleLarge,
-                            ),
-                            if (displayItem.artists.isNotEmpty)
-                              Text(displayItem.artists.join(', ')),
-                            Wrap(
-                              key: const Key('now-playing-current-source'),
-                              alignment: WrapAlignment.center,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              spacing: 8,
-                              children: [
-                                ProviderMark(provider: request.source.provider),
-                                Text(
-                                  playbackProvider(context, request),
-                                  style: theme.textTheme.labelLarge,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            if (status != null)
-                              Text(status, style: theme.textTheme.bodySmall),
-                            if (view.switchingQuality)
-                              Text(
-                                AppLocalizations.of(context)!.switchingQuality,
-                              ),
-                            if (view.qualitySwitchFailed)
-                              Text(
-                                AppLocalizations.of(context)!.couldNotSwitchQuality,
-                              ),
-                            if (view.loading ||
-                                view.snapshot.buffering ||
-                                view.switchingQuality)
-                              const LinearProgressIndicator(),
-                            PlaybackProgress(
-                              key: ObjectKey(request),
-                              snapshot: view.snapshot,
-                              enabled: view.canSeek,
-                              onSeek: controller.seek,
-                            ),
-                            Center(
-                              child: PlaybackTransport(
-                                view: view,
-                                controller: controller,
-                              ),
-                            ),
-                            if (view.quality != null)
-                              _QualityControls(
-                                view: view,
-                                controller: controller,
-                              ),
-                            SourceDiscoveryPanel(
-                              discovery: discovery.matches(request) ? discovery :
-                                  PlaybackDiscoveryView(item: request.item),
-                              playback: view, controller: controller),
-                            if (discovery.finding || discovery.exhausted)
-                              SourceDiscoveryPanel(discovery: discovery, playback: view,
-                                  controller: controller),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Text(volumeLabel),
-                                Expanded(
-                                  child: Semantics(
-                                    label: volumeLabel,
-                                    child: Slider(
-                                      value: view.volume,
-                                      max: 100,
-                                      divisions: 100,
-                                      semanticFormatterCallback: (value) =>
-                                          AppLocalizations.of(context)!.percentage(MaterialLocalizations.of(context).formatDecimal(value.round())),
-                                      onChanged: controller.setVolume,
-                                    ),
-                                  ),
-                                ),
-                                Text(AppLocalizations.of(context)!.percentage(MaterialLocalizations.of(context).formatDecimal(view.volume.round()))),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
+                    controller: controller))),
+      );
+    }
+    final item = discovery.matches(request) ? discovery.item! : request.item;
+    final access = ref.watch(artworkAccessProvider);
+    final status = playbackStatus(context, view);
+    final busy = view.loading || view.snapshot.buffering || view.switchingQuality ||
+        view.switchingSource || view.recovering;
+    return Scaffold(
+      appBar: AppBar(title: Text(l.nowPlaying), actions: [
+        ItemActions(item: item),
+      ]),
+      body: DecoratedBox(
+        decoration: BoxDecoration(gradient: Brand.panelGradient(theme)),
+        child: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 900 &&
+              MediaQuery.textScalerOf(context).scale(14) <= 21;
+          final width = constraints.maxWidth - 2 * BrandSpace.lg;
+          final size = (wide ? width * .44 : width).clamp(1.0, 400.0).toDouble();
+          final media = Center(child: SizedBox(width: size,
+            child: ClipRRect(borderRadius: BorderRadius.circular(BrandRadius.hero),
+              child: video == null
+                  ? Artwork(key: ObjectKey(request), access: access, item: item,
+                      size: size, presentation: ArtworkContext.detail)
+                  : AspectRatio(aspectRatio: 16 / 9, child: Video(
+                      key: ObjectKey(video), controller: video,
+                      controls: (state) => _VideoSessionControls(videoState: state),
+                      wakelock: false, pauseUponEnteringBackgroundMode: false,
+                      resumeUponEnteringForegroundMode: false,
+                    )),
+            ),
+          ));
+          final controls = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Semantics(header: true, child: Text(item.name, style: theme.textTheme.headlineMedium)),
+                  if (item.artists.isNotEmpty)
+                    Text(item.artists.join(', '), style: theme.textTheme.bodyLarge),
+                ])),
+                IconButton(tooltip: l.viewDetails, icon: const Icon(AppIcons.info),
+                    onPressed: () => showDetail(context, item)),
+              ]),
+              const SizedBox(height: BrandSpace.md),
+              Wrap(
+                key: const Key('now-playing-current-source'),
+                spacing: BrandSpace.sm, runSpacing: BrandSpace.sm,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  ProviderMark(provider: request.source.provider),
+                  Text(playbackProvider(context, request), style: theme.textTheme.labelLarge),
+                  if (view.quality != null)
+                    Text(playbackQualityLabel(context, view.quality!), style: theme.textTheme.bodySmall),
+                ],
               ),
+              if (status != null || view.switchingQuality || view.qualitySwitchFailed)
+                Padding(padding: const EdgeInsets.only(top: BrandSpace.sm),
+                  child: Semantics(liveRegion: true, child: Text([
+                    if (status != null) status,
+                    if (view.switchingQuality) l.switchingQuality,
+                    if (view.qualitySwitchFailed) l.couldNotSwitchQuality,
+                  ].join('\n')))),
+              const SizedBox(height: BrandSpace.sm),
+              if (busy) LinearProgressIndicator(
+                  value: MediaQuery.disableAnimationsOf(context) ? 0 : null, minHeight: 2),
+              PlaybackProgress(key: ObjectKey(request), snapshot: view.snapshot,
+                  enabled: view.canSeek, onSeek: controller.seek),
+              Center(child: PlaybackTransport(view: view, controller: controller, large: true)),
+              const SizedBox(height: BrandSpace.lg),
+              Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
+                OutlinedButton.icon(
+                  key: const Key('open-source-picker'), icon: const Icon(AppIcons.arrowsClockwise),
+                  label: Text(l.sourceSelection),
+                  onPressed: () => openSourcePicker(context, item: item),
+                ),
+                if (view.quality != null)
+                  OutlinedButton.icon(
+                    key: const Key('open-quality-picker'), icon: Icon(
+                        view.quality!.mode == PlaybackMode.video ? AppIcons.videoCamera : AppIcons.headphones),
+                    label: Text(l.quality),
+                    onPressed: () => openQualityPicker(context),
+                  ),
+              ]),
+              if (view.quality != null && !view.qualities.any((q) => q.mode == PlaybackMode.video))
+                Padding(padding: const EdgeInsets.only(top: BrandSpace.sm),
+                  child: Text(l.noCompatibleVideo, style: theme.textTheme.bodySmall)),
+              if (discovery.finding || discovery.exhausted)
+                SourceDiscoveryPanel(discovery: discovery, playback: view,
+                    controller: controller, compact: true),
+              if (view.rejectedSource != null)
+                TextButton(onPressed: () => openSourcePicker(context, item: item),
+                    child: Text(view.sourceIssue == SourceSwitchIssue.timelineMismatch
+                        ? l.sourceTimelineMismatch : l.sourceSwitchFailed)),
+              const SizedBox(height: BrandSpace.lg),
+              Row(children: [
+                Text(l.volume),
+                Expanded(child: Semantics(label: l.volume, child: Slider(
+                  key: const Key('now-playing-volume'),
+                  value: view.volume, max: 100, divisions: 100,
+                  semanticFormatterCallback: (value) => l.percentage(
+                    MaterialLocalizations.of(context).formatDecimal(value.round())),
+                  onChanged: controller.setVolume,
+                ))),
+                Text(l.percentage(MaterialLocalizations.of(context).formatDecimal(view.volume.round()))),
+              ]),
+            ],
+          );
+          return SingleChildScrollView(
+            key: const PageStorageKey('now-playing-scroll'),
+            padding: const EdgeInsets.all(BrandSpace.lg),
+            child: Center(child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: wide ? 1100 : 480),
+              child: wide
+                  ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: media), const SizedBox(width: BrandSpace.xxl),
+                      Expanded(child: controls),
+                    ])
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      media, const SizedBox(height: BrandSpace.xl), controls,
+                    ]),
+            )),
+          );
+        })),
       ),
     );
-  }
-}
-
-class _QualityControls extends StatelessWidget {
-  const _QualityControls({required this.view, required this.controller});
-
-  final PlaybackView view;
-  final PlaybackController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    final current = view.quality!;
-    final audio = view.qualities.where(
-      (quality) => quality.mode == PlaybackMode.audio,
-    );
-    final video = view.qualities.where(
-      (quality) => quality.mode == PlaybackMode.video,
-    );
-    final options = current.mode == PlaybackMode.audio ? audio : video;
-    final canSwitch =
-        view.phase == PlaybackPhase.active && !view.switchingQuality &&
-        !view.switchingSource && !view.recovering;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (video.isEmpty)
-          Text(AppLocalizations.of(context)!.noCompatibleVideo,
-              style: Theme.of(context).textTheme.bodySmall),
-        if (video.isNotEmpty)
-          SegmentedButton<PlaybackMode>(
-            segments: [
-              ButtonSegment(
-                value: PlaybackMode.audio,
-                label: Text(AppLocalizations.of(context)!.audio),
-                icon: const Icon(AppIcons.headphones),
-              ),
-              ButtonSegment(
-                value: PlaybackMode.video,
-                label: Text(AppLocalizations.of(context)!.video),
-                icon: const Icon(AppIcons.videoCamera),
-              ),
-            ],
-            selected: {current.mode},
-            onSelectionChanged: canSwitch
-                ? (modes) {
-                    final next = modes.single == PlaybackMode.audio
-                        ? audio.first
-                        : video.first;
-                    if (next.mode != current.mode) {
-                      controller.switchQuality(next);
-                    }
-                  }
-                : null,
-          ),
-        Row(
-          children: [
-            Text(AppLocalizations.of(context)!.quality),
-            const SizedBox(width: 12),
-            Expanded(
-              child: DropdownButton<PlaybackQuality>(
-                isExpanded: true,
-                value: current,
-                items: [
-                  for (final quality in options)
-                    DropdownMenuItem(
-                      value: quality,
-                      child: Text(
-                        _label(context, quality),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                ],
-                onChanged: canSwitch && options.length > 1
-                    ? (quality) {
-                        if (quality != null) controller.switchQuality(quality);
-                      }
-                    : null,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  String _label(BuildContext context, PlaybackQuality quality) {
-    final parts = [
-      if (quality.height case final height?) '${height}p',
-      ?quality.codec,
-      if (quality.bitrate case final bitrate?) '${bitrate.round()} kbps',
-    ];
-    return parts.isEmpty
-        ? AppLocalizations.of(context)!.audioStream
-        : parts.join(' · ');
   }
 }
 
@@ -313,7 +200,7 @@ class _VideoSessionControls extends ConsumerWidget {
               color: Colors.white,
               tooltip: fullscreen ? l.exitVideoFullscreen : l.videoFullscreen,
               onPressed: videoState.toggleFullscreen,
-              icon: Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
+              icon: Icon(fullscreen ? AppIcons.fullscreenExit : AppIcons.fullscreen),
             ),
           ]),
         ),

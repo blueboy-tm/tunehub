@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
+import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'playback_controls.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
@@ -13,11 +17,12 @@ import '../domain/playback_backend.dart';
 
 class SourceDiscoveryPanel extends ConsumerWidget {
   const SourceDiscoveryPanel({super.key, required this.discovery,
-    required this.playback, required this.controller, this.compact = false, this.onOpen});
+    required this.playback, required this.controller, this.compact = false, this.onOpen,
+    this.allowStart = false});
   final PlaybackDiscoveryView discovery;
   final PlaybackView playback;
   final PlaybackController controller;
-  final bool compact;
+  final bool compact, allowStart;
   final VoidCallback? onOpen;
 
   @override
@@ -28,7 +33,10 @@ class SourceDiscoveryPanel extends ConsumerWidget {
     final l = AppLocalizations.of(context)!;
     final request = playback.request;
     final matches = discovery.matches(request);
-    final eligible = matches ? verifiedPlaybackSources(item, policy) : const <PlaybackSource>[];
+    final eligible = (matches || allowStart) && !(request?.possible == true &&
+        item.links[request!.source.provider] == request.source.url)
+        ? verifiedPlaybackSources(item, policy) : const <PlaybackSource>[];
+    final candidates = discovery.possibleSources.where((s) => policy.enabled.contains(s.provider)).toList();
     final canSelect = matches && !playback.switchingQuality &&
         (playback.phase == PlaybackPhase.active || playback.phase == PlaybackPhase.failed);
     final status = discovery.finding ? l.findingPlaybackSource :
@@ -75,35 +83,64 @@ class SourceDiscoveryPanel extends ConsumerWidget {
                     child: Text(playback.sourceIssue == SourceSwitchIssue.timelineMismatch ? l.sourceRestart : l.retry)),
             ]),
         ],
-        if (item.links.isNotEmpty) SectionHeading(title: l.detailReferenceSources),
-        for (final provider in item.links.keys.where(policy.enabled.contains))
-          ListTile(
-            dense: true,
-            leading: ProviderMark(provider: provider),
-            title: Text(providerNames[provider] ?? provider),
-            onTap: canSelect && eligible.any((s) => s.provider == provider && (s.provider != request?.source.provider || s.url != request?.source.url))
-                ? () => controller.switchSource(provider, item.links[provider]!) : null,
-            trailing: matches && request?.source.provider == provider && playback.snapshot.ready && playback.phase == PlaybackPhase.active
-                ? const Icon(AppIcons.checkCircle)
-                : canSelect && eligible.any((s) => s.provider == provider)
-                    ? const Icon(AppIcons.play) : null,
-            subtitle: Text(playback.pendingSource?.provider == provider && matches
-                ? l.sourceAvailabilityChecking : playback.rejectedSource?.provider == provider && matches
-                    ? l.sourceAvailabilityUnavailable : switch (discovery.availability(provider, playback)) {
+        if (eligible.isNotEmpty) SectionHeading(title: l.verifiedRecordingSources),
+        for (final source in eligible)
+          Builder(builder: (context) {
+            final provider = source.provider;
+            final active = matches && request?.source.provider == provider &&
+                request?.source.url == source.url;
+            final pending = matches && playback.pendingSource?.provider == provider;
+            final rejected = matches && playback.rejectedSource?.provider == provider;
+            final availability = pending ? SourceAvailability.checking :
+                rejected && !active ? SourceAvailability.unavailable :
+                discovery.availability(provider, playback);
+            final label = switch (availability) {
               SourceAvailability.metadataOnly => l.sourceMetadataOnly,
               SourceAvailability.unknown => l.sourceAvailabilityUnknown,
               SourceAvailability.checking => l.sourceAvailabilityChecking,
               SourceAvailability.active => l.sourceAvailabilityActive,
               SourceAvailability.unavailable => l.sourceAvailabilityUnavailable,
-            }),
-          ),
-        if (discovery.possibleSources.isNotEmpty) SectionHeading(title: l.possibleSources),
-        for (final candidate in discovery.possibleSources.where((candidate) => policy.enabled.contains(candidate.provider)))
+            };
+            return ListTile(
+              key: ValueKey(('playable-source', provider, source.url)),
+              leading: ProviderMark(provider: provider),
+              title: Text(providerNames[provider] ?? provider),
+              subtitle: Text([
+                label,
+                if (active && playback.quality != null)
+                  playbackQualityLabel(context, playback.quality!),
+                if (rejected && !active) l.sourceSwitchFailed,
+              ].join('\n')),
+              selected: active && playback.phase == PlaybackPhase.active && playback.snapshot.ready,
+              onTap: (!active || playback.phase == PlaybackPhase.failed) && !pending &&
+                  (canSelect || allowStart && !matches)
+                  ? () => controller.playVerifiedSource(item, provider, source.url) : null,
+              trailing: active && playback.phase == PlaybackPhase.active && playback.snapshot.ready
+                  ? const Icon(AppIcons.checkCircle)
+                  : pending ? const SizedBox.square(dimension: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(AppIcons.play),
+            );
+          }),
+        if (eligible.isEmpty && !discovery.running)
+          Text(l.noVerifiedPlayableOptions, style: Theme.of(context).textTheme.bodySmall),
+        if (candidates.isNotEmpty) SectionHeading(title: l.possibleSources),
+        for (final candidate in candidates)
           ListTile(
-            leading: ProviderMark(provider: candidate.provider),
+            key: ValueKey(('picker-candidate', candidate.provider, candidate.id)),
+            leading: Artwork(
+              access: ref.watch(artworkAccessProvider),
+              item: MusicItem(kind: MusicKind.track, name: candidate.title,
+                artists: candidate.artists, links: {candidate.provider: candidate.url},
+                source: {'artwork': {candidate.provider: candidate.artwork}, 'candidate': true}),
+              variants: candidate.artwork, size: 48, presentation: ArtworkContext.detail,
+            ),
             title: Text(candidate.title),
             subtitle: Text([providerNames[candidate.provider] ?? candidate.provider,
-                ...candidate.artists, l.unverifiedCandidate].join(' · ')),
+                ...candidate.artists,
+                if (candidate.durationMs case final int ms when ms > 0)
+                  playbackTime(Duration(milliseconds: ms)),
+                l.unverifiedCandidate].join(' · ')),
             trailing: IconButton(tooltip: l.playItem(candidate.title),
                 icon: const Icon(AppIcons.play), onPressed: canPlaySource(candidate.provider, candidate.url, policy.enabled)
                   ? () => controller.playPossible(

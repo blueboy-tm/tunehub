@@ -342,5 +342,10 @@
   "qualityPreferenceSaveFailed": "ذخیره تنظیم کیفیت ممکن نبود.",
   "noCompatibleVideo": "برای این منبع و مشخصات دستگاه گزینه ویدئوی سازگار موجود نیست.",
   "videoFullscreen": "ویدئوی تمام‌صفحه",
-  "exitVideoFullscreen": "خروج از تمام‌صفحه"
+  "exitVideoFullscreen": "خروج از تمام‌صفحه",
+  "verifiedRecordingSources": "لینک‌های نسخه تأییدشده",
+  "noVerifiedPlayableOptions": "هنوز گزینه قابل پخش تأییدشده‌ای موجود نیست.",
+  "qualityTarget": "در حال آماده‌سازی: {quality}",
+  "qualityCurrent": "کیفیت فعلی: {quality}",
+  "qualityMusic": "موسیقی"
 }

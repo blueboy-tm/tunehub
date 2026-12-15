@@ -29,6 +29,7 @@ class ItemActions extends ConsumerWidget {
     final selection = ref.watch(providerPolicyControllerProvider);
     final controller = ref.read(itemActionsControllerProvider);
     final l = AppLocalizations.of(context)!;
+    final sourcePicker = ref.watch(sourcePickerOpenerProvider);
     final pages = {
       for (final provider in selection.priority)
         if (selection.enabled.contains(provider))
@@ -52,6 +53,9 @@ class ItemActions extends ConsumerWidget {
       if (selectPlaybackSource(item, selection) != null || canDiscoverPlayback(item, selection))
         'play': selectPlaybackSource(item, selection) != null ? l.play : l.findPlayableSource,
       if (entry == null) 'details': l.viewDetails,
+      if (sourcePicker != null && item.kind == MusicKind.track &&
+          (selectPlaybackSource(item, selection) != null || canDiscoverPlayback(item, selection)))
+        'sources': l.sourceSelection,
       for (final action in relatedActions.entries)
         action.key: action.value.kind == MusicKind.artist
             ? l.viewKnownArtist(action.value.name) : l.viewKnownAlbum(action.value.name),
@@ -111,6 +115,10 @@ class ItemActions extends ConsumerWidget {
               SnackBar(content: Text(l.couldNotOpenThisLink)),
             );
           }
+          return;
+        }
+        if (action == 'sources') {
+          await sourcePicker?.call(context, item);
           return;
         }
         if (action == 'details') {

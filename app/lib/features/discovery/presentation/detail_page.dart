@@ -547,6 +547,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     final access = ref.watch(artworkAccessProvider);
     final facts = DetailFacts.read(item, view.snapshot?['sources'] as Map?, view.priority, view.enabled);
     final canFind = canDiscoverPlayback(item, ref.watch(providerPolicyControllerProvider));
+    final sourcePicker = ref.watch(sourcePickerOpenerProvider);
     return Container(
       padding: const EdgeInsets.all(BrandSpace.lg),
       decoration: BoxDecoration(
@@ -582,6 +583,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                 icon: const Icon(AppIcons.play),
                 label: Text(playable ? l.play : canFind ? l.findPlayableSource : l.noPlayableSource),
               ),
+              if (sourcePicker != null && (playable || canFind))
+                OutlinedButton.icon(onPressed: () => sourcePicker(context, item),
+                    icon: const Icon(AppIcons.arrowsClockwise), label: Text(l.sourceSelection)),
             ],
           ],
         );

@@ -1347,5 +1347,15 @@
   "videoFullscreen": "Fullscreen video",
   "@videoFullscreen": {"description": "Playback quality preference or video controls."},
   "exitVideoFullscreen": "Exit fullscreen",
-  "@exitVideoFullscreen": {"description": "Playback quality preference or video controls."}
+  "@exitVideoFullscreen": {"description": "Playback quality preference or video controls."},
+  "verifiedRecordingSources": "Verified recording links",
+  "@verifiedRecordingSources": {"description":"Player source and quality picker."},
+  "noVerifiedPlayableOptions": "No verified playable options yet.",
+  "@noVerifiedPlayableOptions": {"description":"Player source and quality picker."},
+  "qualityTarget": "Preparing: {quality}",
+  "@qualityTarget": {"description":"Player source and quality picker.","placeholders":{"quality":{"type":"String"}}},
+  "qualityCurrent": "Current: {quality}",
+  "@qualityCurrent": {"description":"Player source and quality picker.","placeholders":{"quality":{"type":"String"}}},
+  "qualityMusic": "Music",
+  "@qualityMusic": {"description":"Player source and quality picker."}
 }
