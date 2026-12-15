@@ -38,6 +38,13 @@ void main() {
       final fill = theme.filledButtonTheme.style!.backgroundColor!.resolve({})!;
       final onFill = theme.filledButtonTheme.style!.foregroundColor!.resolve({})!;
       expect(contrast(fill, onFill), greaterThanOrEqualTo(4.5));
+      final hero = Brand.heroGradient(theme, TextDirection.ltr);
+      expect(Brand.heroGradient(theme, TextDirection.rtl).center,
+          Alignment.topLeft);
+      for (final surface in hero.colors) {
+        expect(contrast(colors.onSurface, surface), greaterThanOrEqualTo(4.5));
+        expect(contrast(colors.onSurfaceVariant, surface), greaterThanOrEqualTo(4.5));
+      }
     }
   });
 

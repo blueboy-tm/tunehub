@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/cache/application/cache_controller.dart';
@@ -24,7 +25,7 @@ class _Updates extends EngineUpdatesController {
 }
 
 class _CacheFixture extends CacheController {
-  _CacheFixture(Discovery session) : super(session);
+  _CacheFixture(super.session);
   final clears = <CacheSelection>[];
 
   @override
@@ -60,6 +61,8 @@ Future<void> reveal(WidgetTester tester, Finder finder, Key pageKey) async {
 
 void main() {
   testWidgets('settings preserve priority and require consent to disable playing provider', (tester) async {
+    PackageInfo.setMockInitialValues(appName: 'TuneHub',
+      packageName: 'fixture.tunehub', version: '1.2.3', buildNumber: '42', buildSignature: '');
     await tester.binding.setSurfaceSize(const Size(900, 1100));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final repository = LocalRepository(MemoryIdentityCacheStore(),
@@ -109,9 +112,17 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, l.confirm));
     await tester.pumpAndSettle();
+    // Stream cancellation can complete on the real event loop in widget tests.
+    for (var attempt = 0; attempt < 5 && !backend.disposed; attempt++) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+    }
     expect(container.read(providerPolicyControllerProvider).enabled, isNot(contains('SC')));
     expect(container.read(playbackControllerProvider).phase, PlaybackPhase.idle);
     expect(backend.disposed, isTrue);
+    final build = find.text(l.appBuildVersion('1.2.3 (42)'));
+    await reveal(tester, build, page);
+    expect(build, findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

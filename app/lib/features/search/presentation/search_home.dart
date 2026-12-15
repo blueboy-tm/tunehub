@@ -31,22 +31,21 @@ class SearchHome extends ConsumerWidget {
       children: [
         Container(
           decoration: BoxDecoration(
-            gradient: Brand.panelGradient(theme),
+            gradient: Brand.heroGradient(theme, Directionality.of(context)),
             borderRadius: BorderRadius.circular(BrandRadius.hero),
             border: Border.all(color: theme.colorScheme.outlineVariant),
           ),
-          padding: const EdgeInsets.all(BrandSpace.xl),
+          padding: EdgeInsets.all(MediaQuery.sizeOf(context).width >= 900
+              ? BrandSpace.xxl : BrandSpace.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(AppIcons.musicNote, color: theme.colorScheme.primary, size: 30),
-              const SizedBox(height: BrandSpace.md),
               Semantics(header: true, child: Text(l.homeHeading,
-                  style: theme.textTheme.headlineMedium)),
+                  style: theme.textTheme.headlineLarge)),
               const SizedBox(height: BrandSpace.sm),
               Text(l.homeIntroduction, style: theme.textTheme.bodyLarge),
               const SizedBox(height: BrandSpace.lg),
-              FilledButton.tonalIcon(
+              FilledButton.icon(
                 onPressed: onFocusSearch,
                 icon: const Icon(AppIcons.search),
                 label: Text(l.searchHomeAction),

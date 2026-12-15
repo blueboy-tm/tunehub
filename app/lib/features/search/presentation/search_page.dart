@@ -16,7 +16,9 @@ import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, required this.searchFocus});
+
+  final FocusNode searchFocus;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -24,7 +26,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _input = TextEditingController();
-  final _focus = FocusNode();
+  FocusNode get _focus => widget.searchFocus;
   MusicKind? _kind;
   ReleaseType? _release;
   final _anchor = CatalogAnchor();
@@ -62,7 +64,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _anchor.dispose();
     _scroll.dispose();
     _input.dispose();
-    _focus.dispose();
     super.dispose();
   }
 

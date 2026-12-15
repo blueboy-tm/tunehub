@@ -445,7 +445,7 @@ void main() {
       container.read(playbackControllerProvider).quality?.mode,
       PlaybackMode.video,
     );
-    await tester.pageBack();
+    await tester.tap(find.byKey(const Key('close-player-sheet')));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
   });

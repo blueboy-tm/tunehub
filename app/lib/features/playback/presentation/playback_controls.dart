@@ -45,6 +45,13 @@ String playbackTime(Duration value) {
   return '${value.inHours}:${pad(value.inMinutes % 60)}:$seconds';
 }
 
+bool canToggleTransport(PlaybackView view) => switch (view.phase) {
+  PlaybackPhase.completed => true,
+  PlaybackPhase.active => view.snapshot.playing ||
+      !(view.switchingSource || view.switchingQuality || view.recovering),
+  _ => false,
+};
+
 class PlaybackTransport extends StatelessWidget {
   const PlaybackTransport({
     super.key,
@@ -77,9 +84,8 @@ class PlaybackTransport extends StatelessWidget {
           iconSize: large ? 32 : 24,
           style: large ? IconButton.styleFrom(minimumSize: const Size(72, 72)) : null,
           tooltip: label,
-          onPressed: view.loading || view.switchingQuality
-              ? null
-              : (failed ? controller.retry : controller.toggle),
+          onPressed: failed ? controller.retry
+              : canToggleTransport(view) ? controller.toggle : null,
         ),
         if (showStop) IconButton(
           icon: const Icon(AppIcons.stop),
@@ -111,6 +117,12 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
   double? _drag;
 
   @override
+  void didUpdateWidget(PlaybackProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || widget.snapshot.duration <= Duration.zero) _drag = null;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
     final duration = snapshot.duration.inMilliseconds;
@@ -128,7 +140,7 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
       textDirection: TextDirection.ltr,
       child: Row(
       children: [
-        Text(playbackTime(position)),
+        Text(playbackTime(position), style: _timeStyle(context)),
         Expanded(
           child: Semantics(
             label: AppLocalizations.of(context)!.playbackPosition,
@@ -159,9 +171,13 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
             ),
           ),
         ),
-        Text(duration > 0 ? playbackTime(snapshot.duration) : '–:––'),
+        Text(duration > 0 ? playbackTime(snapshot.duration) : '–:––', style: _timeStyle(context)),
       ],
       ),
     );
   }
+
+  TextStyle? _timeStyle(BuildContext context) => Theme.of(context).textTheme.labelMedium?.copyWith(
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
 }

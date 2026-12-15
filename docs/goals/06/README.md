@@ -40,8 +40,12 @@ merely to make a mockup look complete.
 | 6.7 | [Playable source switching and recovery](6.7-source-switching.md) | 6.6 | Candidate — owner confirmed correction OK; full analyzer/test counts and native verification not supplied |
 | 6.8 | [Device-aware quality and video background](6.8-quality-video.md) | 6.7 | Candidate — device profiles, persistent preference and same-session video lifecycle; host verification pending |
 | 6.9 | [Mini Player, Now Playing and source picker](6.9-player-ui.md) | 6.2, 6.6–6.8 | Candidate — adaptive player and live sheets; host verification pending |
-| 6.10 | [Settings, storage and engine UX](6.10-settings.md) | 6.2, 6.8 | Candidate — grouped settings, measured cache and engine UX; host verification pending |
-| 6.11 | [Polish, accessibility and native verification](6.11-verification.md) | 6.1A.1–2, 6.2–6.10 | Planned |
+| 6.10 | [Settings, storage and engine UX](6.10-settings.md) | 6.2, 6.8 | Integrated candidate from `fac56b5`. Settings regressions passed in the 6.11 run. |
+| 6.11 | [Polish, accessibility and native verification](6.11-verification.md) | 6.1A.1–2, 6.2–6.10 | Polished and reviewed locally. Dart 165 passed. Flutter 310 passed, 2 skipped. macOS fixture smoke passed and unsigned iOS Debug built. Physical-device and owner visual acceptance pending. |
+
+Rows 6.1A–6.9 record the original branch checkpoints. The 6.11 result covers
+the integrated candidate, including English/Persian resource generation,
+analysis and regression tests across the stack.
 
 Owner decision (December 15, 2026): do not add additional ARB locale files
 until the final project stage. Keep English/Persian complete for all new

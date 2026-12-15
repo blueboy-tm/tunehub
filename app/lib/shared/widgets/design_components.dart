@@ -140,7 +140,10 @@ class CatalogProgress extends StatelessWidget {
     height: 4,
     child: active
         ? MediaQuery.disableAnimationsOf(context)
-            ? ColoredBox(color: Theme.of(context).colorScheme.primary)
+            ? Semantics(
+                label: AppLocalizations.of(context)!.loadingContent,
+                child: ColoredBox(color: Theme.of(context).colorScheme.primary),
+              )
             : LinearProgressIndicator(
                 semanticsLabel: AppLocalizations.of(context)!.loadingContent,
               )

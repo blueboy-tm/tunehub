@@ -9,7 +9,7 @@ do not renumber completed work or reinterpret historical phase reports.
 | --- | --- | --- |
 | 1–4 | Core, discovery/provider integration, identity/catalog/artwork and architecture | Merged |
 | 5 | Extraction, managed runtimes, secure native audio/video, mobile background audio | Merged (development milestone) |
-| 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | 6.1A.2 migration candidate; 6.2 owner-reported Flutter tests pass (255/2); 6.3 owner-reported Flutter tests pass (259/2); 6.3A owner-reported Flutter tests pass (269/2), warning fix rerun pending; 6.4 owner reports passing tests, analyzer correction pending; 6.5 owner approved proceeding (counts not supplied); 6.6 source discovery candidate (test correction rerun pending); 6.7 owner confirmed correction OK (counts not supplied); 6.8 quality/video lifecycle candidate (host verification pending); 6.9 adaptive player candidate (host verification pending); 6.10 settings/storage/engine UX candidate; integration and host verification pending |
+| 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | Integrated 6.11 candidate. Dart 165 passed. Flutter 310 passed and 2 skipped. Native macOS fixture passed and unsigned iOS Debug built. Physical-device matrix and owner visual acceptance pending. |
 | 7 | [Music Library](goals/07-09.md#goal-7--music-library) | Planned |
 | 8 | [Recommendation & Queue](goals/07-09.md#goal-8--recommendation--queue) | Planned |
 | 9 | [Production Release](goals/07-09.md#goal-9--production-release) | Planned |

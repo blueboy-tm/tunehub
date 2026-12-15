@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
-import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 import 'package:tunehub_app/features/playback/application/quality_preferences.dart';
 import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
@@ -200,14 +200,28 @@ class _ChoiceSetting extends StatelessWidget {
   );
 }
 
+final _packageInfoProvider = FutureProvider<PackageInfo>(
+  (ref) => PackageInfo.fromPlatform(),
+  retry: (_, _) => null,
+);
+
 class _AboutBuild extends ConsumerWidget {
   const _AboutBuild();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context)!;
-    final build = ref.watch(engineInventoryProvider).value?.applicationBuild;
-    return ListTile(title: const Text(Brand.name),
-      subtitle: Text(build == null ? l.appVersionUnavailable : l.appBuildVersion(build)));
+    final info = ref.watch(_packageInfoProvider);
+    final version = info.value?.version.trim();
+    final number = info.value?.buildNumber.trim();
+    final build = version != null && version.isNotEmpty
+        ? (number == null || number.isEmpty ? version : '$version ($number)')
+        : null;
+    return ListTile(
+      title: const Text(Brand.name),
+      subtitle: info.isLoading ? null : Text(
+        build == null ? l.appVersionUnavailable : l.appBuildVersion(build),
+      ),
+    );
   }
 }
 

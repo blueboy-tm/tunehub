@@ -6,6 +6,7 @@ import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 
 import '../application/playback_controller.dart';
 import 'playback_controls.dart';
@@ -65,7 +66,7 @@ class MiniPlayer extends ConsumerWidget {
                   SourceDiscoveryPanel(discovery: discovery, playback: view,
                       controller: controller, compact: true),
                 if (view.loading || snapshot.buffering || view.switchingSource || view.recovering || view.switchingQuality)
-                  LinearProgressIndicator(value: reduceMotion ? 0 : null, minHeight: 2)
+                  const CatalogProgress(active: true)
                 else if (progress != null)
                   Directionality(textDirection: TextDirection.ltr, child: LinearProgressIndicator(
                     key: const Key('mini-player-progress'), value: progress, minHeight: 2,
@@ -90,6 +91,7 @@ class MiniPlayer extends ConsumerWidget {
                           trailing: narrow ? null : const Icon(AppIcons.arrowsOutSimple, size: 16),
                           title: Text(
                             displayItem.name,
+                            style: theme.textTheme.titleMedium,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),

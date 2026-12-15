@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../features/playback/application/playback_controller.dart';
 import '../features/playback/application/playback_discovery.dart';
 import '../features/playback/presentation/player_sheets.dart';
+import '../features/playback/presentation/playback_controls.dart';
 import '../features/playback/application/quality_preferences.dart';
 import '../features/settings/data/settings_storage.dart';
 import '../features/playback/application/background_playback.dart';
@@ -78,6 +80,7 @@ class _AppView extends ConsumerStatefulWidget {
 }
 
 class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver {
+  final _searchFocus = FocusNode(debugLabel: 'Music search');
   bool get _mobile => defaultTargetPlatform == TargetPlatform.android ||
       defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -108,6 +111,7 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _searchFocus.dispose();
     super.dispose();
   }
   final _navigator = GlobalKey<NavigatorState>();
@@ -116,12 +120,39 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
   Future<void> _openNowPlaying() async {
     final context = _navigator.currentContext;
     if (context == null || _showingNowPlaying) return;
-    setState(() => _showingNowPlaying = true);
+    _showingNowPlaying = true;
     try {
       await openAppPage(context, AppPage.nowPlaying);
     } finally {
-      if (mounted) setState(() => _showingNowPlaying = false);
+      _showingNowPlaying = false;
     }
+  }
+
+  KeyEventResult _handleShortcut(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is! KeyDownEvent || keyboard.isAltPressed || keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyF &&
+        keyboard.isControlPressed != keyboard.isMetaPressed) {
+      final search = _searchFocus.context;
+      if (!_showingNowPlaying && _searchFocus.canRequestFocus &&
+          search != null && ModalRoute.isCurrentOf(search) == true) {
+        _searchFocus.requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
+    if (event.logicalKey != LogicalKeyboardKey.space ||
+        keyboard.isControlPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorWidgetOfExactType<EditableText>() != null ||
+        !canToggleTransport(ref.read(playbackControllerProvider))) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(ref.read(playbackControllerProvider.notifier).toggle());
+    return KeyEventResult.handled;
   }
 
   @override
@@ -139,13 +170,17 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       localeListResolutionCallback: resolveAppLocale,
+      builder: (context, child) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _handleShortcut,
+        child: child!,
+      ),
       home: AdaptiveShell(
-        search: (_) => const HomeScreen(),
+        search: (_) => HomeScreen(searchFocus: _searchFocus),
         recent: (_) => const RecentlyViewed(),
         settings: (_) => const SettingsScreen(),
-        player: _showingNowPlaying
-            ? const SizedBox.shrink()
-            : MiniPlayer(onOpen: _openNowPlaying),
+        player: MiniPlayer(onOpen: _openNowPlaying),
       ),
     );
   }

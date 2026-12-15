@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:audio_service/audio_service.dart';
@@ -266,12 +267,12 @@ void main() {
     expect(players.single.opens, 1);
     expect(tester.widget<ListTile>(scRow).selected, isTrue);
     expect(find.descendant(of: scRow, matching: find.text('Current stream')), findsOneWidget);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const Key('close-player-sheet')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('open-fixture-picker')), findsOneWidget);
     expect(players.single.opens, 1);
-    await container.read(playbackControllerProvider.notifier).stop();
     await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   testWidgets('narrow RTL and wide player share one session with reduced motion', (tester) async {
@@ -322,17 +323,19 @@ void main() {
     expect(find.byType(NowPlayingScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
     final request = container.read(playbackControllerProvider).request;
+    final stage = tester.element(find.byType(Artwork));
     await tester.binding.setSurfaceSize(const Size(1200, 800));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(tester.element(find.byType(Artwork)), same(stage));
     expect(container.read(playbackControllerProvider).request, same(request));
     expect(backend.opens, 1);
-    await tester.pageBack();
+    await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.byType(MiniPlayer), findsOneWidget);
     expect(backend.snapshot.position, const Duration(seconds: 30));
-    await controller.stop();
     await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   test('known playback is ready before delayed discovery and enrichment never reopens it', () async {
@@ -827,6 +830,26 @@ void main() {
     tester.widget<NavigationRail>(find.byKey(const Key('shell-rail'))).onDestinationSelected!(0);
     await tester.pumpAndSettle();
     expect(backend.opens, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isTrue);
+
+    final editable = find.descendant(
+      of: find.byKey(const Key('search-field')), matching: find.byType(EditableText),
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isTrue);
+    tester.widget<EditableText>(editable).focusNode.unfocus();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open Now Playing'));
     await tester.pumpAndSettle();
 
@@ -845,7 +868,7 @@ void main() {
     expect(find.descendant(of: sourceRow, matching: find.text('Current stream')),
         findsOneWidget);
     expect(tester.widget<ListTile>(sourceRow).selected, isTrue);
-    await tester.pageBack();
+    await tester.tap(find.byKey(const Key('close-player-sheet')));
     await tester.pumpAndSettle();
     expect(find.byType(Artwork), findsOneWidget);
     expect(find.byType(MiniPlayer), findsNothing);

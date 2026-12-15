@@ -381,6 +381,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    final inventory = find.byKey(const PageStorageKey('engine-runtime-inventory'));
+    expect(find.text('App build 1.0 (42)'), findsNothing);
+    await tester.tap(inventory);
+    await tester.pumpAndSettle();
     expect(find.text('App build 1.0 (42)'), findsOneWidget);
     expect(find.text('Bundled runtime'), findsOneWidget);
     expect(find.text('Active runtime'), findsOneWidget);

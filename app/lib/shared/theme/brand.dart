@@ -18,6 +18,22 @@ abstract final class Brand {
     colors: [theme.colorScheme.surfaceContainerHigh, theme.colorScheme.surface],
   );
 
+  static RadialGradient heroGradient(ThemeData theme, TextDirection direction) {
+    final colors = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final surface = colors.surface;
+    return RadialGradient(
+      center: AlignmentDirectional.topEnd.resolve(direction),
+      radius: 1.45,
+      colors: [
+        Color.alphaBlend(violet.withValues(alpha: dark ? .32 : .13), surface),
+        Color.alphaBlend(blue.withValues(alpha: dark ? .14 : .06), surface),
+        surface,
+      ],
+      stops: const [0, .5, 1],
+    );
+  }
+
   static ThemeData theme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final canvas = dark ? night : paper;

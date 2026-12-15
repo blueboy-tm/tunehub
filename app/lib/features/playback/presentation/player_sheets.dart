@@ -5,6 +5,7 @@ import 'package:tunehub_app/features/settings/application/provider_policy_contro
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 import '../application/playback_controller.dart';
 import '../application/playback_discovery.dart';
 import '../application/playback_selection.dart';
@@ -16,6 +17,7 @@ Future<void> _openPlayerSheet(BuildContext context, Widget child) async {
   final container = ProviderScope.containerOf(context, listen: false);
   await showModalBottomSheet<void>(
     context: context, isScrollControlled: true, useSafeArea: true,
+    sheetAnimationStyle: MediaQuery.disableAnimationsOf(context) ? AnimationStyle.noAnimation : null,
     constraints: const BoxConstraints(maxWidth: 640),
     builder: (context) => UncontrolledProviderScope(
       container: container,
@@ -38,11 +40,12 @@ class _SheetBody extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) => Column(children: [
-    Padding(padding: const EdgeInsets.fromLTRB(BrandSpace.lg, BrandSpace.sm, BrandSpace.sm, BrandSpace.sm),
+    Padding(padding: const EdgeInsetsDirectional.fromSTEB(BrandSpace.lg, BrandSpace.sm, BrandSpace.sm, BrandSpace.sm),
       child: Row(children: [
         Expanded(child: Semantics(header: true,
           child: Text(title, style: Theme.of(context).textTheme.titleLarge))),
-        IconButton(tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+        IconButton(key: const Key('close-player-sheet'),
+          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
           onPressed: () => Navigator.of(context).pop(), icon: const Icon(AppIcons.x)),
       ])),
     const Divider(),
@@ -116,8 +119,7 @@ class _QualityPicker extends ConsumerWidget {
             : l.qualityCurrent(playbackQualityLabel(context, current))),
         if (view.pendingQuality case final PlaybackQuality target)
           Text(l.qualityTarget(playbackQualityLabel(context, target))),
-        if (view.switchingQuality) LinearProgressIndicator(
-            value: MediaQuery.disableAnimationsOf(context) ? 0 : null),
+        CatalogProgress(active: view.switchingQuality),
         if (view.qualitySwitchFailed) Text(l.couldNotSwitchQuality),
         const SizedBox(height: BrandSpace.md),
         for (final (title, icon, choices) in [

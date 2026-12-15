@@ -684,7 +684,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     final generation = ++_generation;
     // Start reading preferences before resolving media; not a provider request.
     final preference = ref.read(qualityPreferenceProvider.future).then<void>((_) {},
-        onError: (Object _, StackTrace __) {});
+        onError: (Object _, StackTrace _) {});
     final attempt = Stopwatch()..start();
     final startup = requestClock ?? attempt;
     var readyLogged = false;

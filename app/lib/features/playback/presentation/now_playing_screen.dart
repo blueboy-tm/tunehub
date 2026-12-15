@@ -8,6 +8,7 @@ import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import '../application/playback_controller.dart';
@@ -51,12 +52,14 @@ class NowPlayingScreen extends ConsumerWidget {
         if (!request.possible) ItemActions(item: item),
       ]),
       body: DecoratedBox(
-        decoration: BoxDecoration(gradient: Brand.panelGradient(theme)),
+        decoration: BoxDecoration(gradient: Brand.heroGradient(theme, Directionality.of(context))),
         child: SafeArea(child: LayoutBuilder(builder: (context, constraints) {
           final wide = constraints.maxWidth >= 900 &&
               MediaQuery.textScalerOf(context).scale(14) <= 21;
-          final width = constraints.maxWidth - 2 * BrandSpace.lg;
-          final size = (wide ? width * .44 : width).clamp(1.0, 400.0).toDouble();
+          final width = (constraints.maxWidth - 2 * BrandSpace.lg).clamp(1.0, wide ? 1100.0 : 480.0);
+          final panelWidth = wide ? (width - BrandSpace.xxl) / 2 : width;
+          final mediaLimit = wide ? 400.0 : (constraints.maxHeight * .55).clamp(120.0, 400.0);
+          final size = panelWidth.clamp(1.0, mediaLimit).toDouble();
           final media = Center(child: SizedBox(width: size,
             child: ClipRRect(borderRadius: BorderRadius.circular(BrandRadius.hero),
               child: video == null
@@ -98,13 +101,12 @@ class NowPlayingScreen extends ConsumerWidget {
               if (status != null || view.switchingQuality || view.qualitySwitchFailed)
                 Padding(padding: const EdgeInsets.only(top: BrandSpace.sm),
                   child: Semantics(liveRegion: true, child: Text([
-                    if (status != null) status,
+                    ?status,
                     if (view.switchingQuality) l.switchingQuality,
                     if (view.qualitySwitchFailed) l.couldNotSwitchQuality,
                   ].join('\n')))),
               const SizedBox(height: BrandSpace.sm),
-              if (busy) LinearProgressIndicator(
-                  value: MediaQuery.disableAnimationsOf(context) ? 0 : null, minHeight: 2),
+              CatalogProgress(active: busy),
               PlaybackProgress(key: ObjectKey(request), snapshot: view.snapshot,
                   enabled: view.canSeek, onSeek: controller.seek),
               Center(child: PlaybackTransport(view: view, controller: controller, large: true)),
@@ -118,8 +120,11 @@ class NowPlayingScreen extends ConsumerWidget {
                         avatar: Icon(mode == PlaybackMode.audio ? AppIcons.headphones : AppIcons.videoCamera),
                         label: Text(mode == PlaybackMode.audio ? l.qualityMusic : l.video),
                         selected: view.quality?.mode == mode,
-                        onSelected: canChangeMode && next != null && view.quality?.mode != mode
-                            ? (_) => controller.switchQuality(next) : null,
+                        onSelected: canChangeMode && next != null
+                            ? (selected) {
+                                if (selected) controller.switchQuality(next);
+                              }
+                            : null,
                       );
                     }),
                 ]),
@@ -165,16 +170,16 @@ class NowPlayingScreen extends ConsumerWidget {
           return SingleChildScrollView(
             key: const PageStorageKey('now-playing-scroll'),
             padding: const EdgeInsets.all(BrandSpace.lg),
-            child: Center(child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: wide ? 1100 : 480),
-              child: wide
-                  ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Expanded(child: media), const SizedBox(width: BrandSpace.xxl),
-                      Expanded(child: controls),
-                    ])
-                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      media, const SizedBox(height: BrandSpace.xl), controls,
-                    ]),
+            child: Center(child: Flex(
+              direction: wide ? Axis.horizontal : Axis.vertical,
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: panelWidth, child: media),
+                if (wide) const SizedBox(width: BrandSpace.xxl)
+                else const SizedBox(height: BrandSpace.xl),
+                SizedBox(width: panelWidth, child: controls),
+              ],
             )),
           );
         })),
@@ -189,6 +194,7 @@ class NowPlayingScreen extends ConsumerWidget {
 class _VideoSessionControls extends ConsumerWidget {
   const _VideoSessionControls({required this.videoState});
   final VideoState videoState;
+  static final _theme = Brand.theme(Brightness.dark);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -199,14 +205,16 @@ class _VideoSessionControls extends ConsumerWidget {
     return SafeArea(
       child: Align(
         alignment: Alignment.bottomCenter,
-        child: Material(
-          color: Colors.black54,
+        child: Theme(
+          data: _theme,
+          child: Material(
+          color: Brand.night,
           child: Row(children: [
             if (fullscreen)
               IconButton(
                 color: Colors.white,
                 tooltip: view.snapshot.playing ? l.pause : l.play,
-                onPressed: view.loading || view.switchingQuality ? null : controller.toggle,
+                onPressed: canToggleTransport(view) ? controller.toggle : null,
                 icon: Icon(view.snapshot.playing ? AppIcons.pause : AppIcons.play),
               ),
             if (fullscreen)
@@ -221,6 +229,7 @@ class _VideoSessionControls extends ConsumerWidget {
               icon: Icon(fullscreen ? AppIcons.fullscreenExit : AppIcons.fullscreen),
             ),
           ]),
+          ),
         ),
       ),
     );
