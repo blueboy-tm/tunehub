@@ -16,7 +16,6 @@ import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dar
 import 'package:tunehub_app/features/media_extraction/application/media_extractor.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
-import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
