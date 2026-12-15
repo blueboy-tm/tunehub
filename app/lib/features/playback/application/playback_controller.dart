@@ -56,7 +56,6 @@ class PlaybackController extends Notifier<PlaybackView> {
   VoidCallback? _discoveryListener;
   Future<void>? _discoveryWork;
   bool _ownsDiscovery = false;
-  bool _findingSource = false;
   MusicItem? _discoverySeed;
 
   void _detachDiscovery({bool publish = true}) {
@@ -72,7 +71,6 @@ class PlaybackController extends Notifier<PlaybackView> {
     _discoveryListener = null;
     _discoveryWork = null;
     _ownsDiscovery = false;
-    _findingSource = false;
     _discoverySeed = null;
     if (publish && !_disposed) {
       ref.read(playbackDiscoveryProvider.notifier).publish(const PlaybackDiscoveryView());
@@ -96,11 +94,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     bool current() => !_disposed && epoch == _discoveryEpoch &&
         identical(policy, ref.read(providerPolicyControllerProvider));
     _discoverySeed = seed;
-    _findingSource = finding;
     final entry = factory(seed);
     if (entry == null) {
       if (finding && current()) {
-        _findingSource = false;
         ref.read(playbackDiscoveryProvider.notifier).publish(
             PlaybackDiscoveryView(item: seed, exhausted: true));
       }
@@ -108,6 +104,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     _discoveryEntry = entry;
     var running = true;
+    var started = !finding;
+    Future<void>? firstStart;
     // Require the original exact enabled anchor to survive projection. Never
     // select an unrelated alternate or a possible candidate by name.
     MusicItem projected() {
@@ -123,22 +121,22 @@ class PlaybackController extends Notifier<PlaybackView> {
     void publish() {
       if (!current()) return;
       final item = projected();
-      if (_findingSource) {
+      if (!started && running) {
         final source = selectPlaybackSource(item, policy);
         if (source != null) {
-          _findingSource = false;
-          unawaited(_start(PlaybackRequest(item, source)));
+          started = true;
+          firstStart = _start(PlaybackRequest(item, source));
         }
       }
       final request = state.request;
       // Late metadata must never relabel a different or explicitly chosen
       // alternate recording. Keep the active request object stable.
-      final visible = !_findingSource && !finding && request != null &&
+      final visible = started && request != null &&
               item.links[request.source.provider] != request.source.url
           ? seed : item;
       ref.read(playbackDiscoveryProvider.notifier).publish(PlaybackDiscoveryView(
-        item: visible, running: running, finding: _findingSource,
-        exhausted: !running && _findingSource,
+        item: visible, running: running, finding: running && !started,
+        exhausted: !running && !started,
         possibleSources: List.unmodifiable(entry.possibleSources),
       ));
     }
@@ -154,13 +152,16 @@ class PlaybackController extends Notifier<PlaybackView> {
       // Resolution failures are surfaced as exhausted, never raw payloads.
     } finally {
       if (current()) {
+        // The final publication may contain the first exact source even
+        // if no intermediate notification was sent.
+        publish();
         running = false;
         publish();
-        _findingSource = false;
         _ownsDiscovery = false;
         _discoveryWork = null;
       }
     }
+    await firstStart;
   }
 
   void _forgetResolution() {
@@ -237,7 +238,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (item.kind != MusicKind.track) return;
     final policy = ref.read(providerPolicyControllerProvider);
     final source = selectPlaybackSource(item, policy);
-    final mayFind = canDiscoverPlayback(item, policy) &&
+    final mayFind = (source == null ? canDiscoverPlayback(item, policy) :
+        canResolvePlaybackMetadata(item, policy)) &&
         ref.read(playbackDiscoveryEntryProvider) != null;
     if (source == null && !mayFind) return;
     // Cancel previous pending preparation, but leave an already working

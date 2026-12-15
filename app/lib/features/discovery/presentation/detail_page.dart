@@ -546,6 +546,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     final theme = Theme.of(context);
     final access = ref.watch(artworkAccessProvider);
     final facts = DetailFacts.read(item, view.snapshot?['sources'] as Map?, view.priority, view.enabled);
+    final canFind = canDiscoverPlayback(item, ref.watch(providerPolicyControllerProvider));
     return Container(
       padding: const EdgeInsets.all(BrandSpace.lg),
       decoration: BoxDecoration(
@@ -577,9 +578,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             if (item.kind == MusicKind.track) ...[
               const SizedBox(height: BrandSpace.lg),
               FilledButton.icon(
-                onPressed: playable ? () => ref.read(playbackControllerProvider.notifier).playTrack(item) : null,
+                onPressed: playable || canFind ? () => ref.read(playbackControllerProvider.notifier).playTrack(item) : null,
                 icon: const Icon(AppIcons.play),
-                label: Text(playable ? l.play : l.noPlayableSource),
+                label: Text(playable ? l.play : canFind ? l.findPlayableSource : l.noPlayableSource),
               ),
             ],
           ],

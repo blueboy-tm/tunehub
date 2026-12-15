@@ -9,6 +9,8 @@ import 'package:tunehub_app/shared/theme/brand.dart';
 
 import '../application/playback_controller.dart';
 import 'playback_controls.dart';
+import '../application/playback_discovery.dart';
+import 'source_discovery_panel.dart';
 
 /// Lives above navigation routes, not inside the search/detail screens.
 class MiniPlayer extends ConsumerWidget {
@@ -20,8 +22,15 @@ class MiniPlayer extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final view = ref.watch(playbackControllerProvider);
     final request = view.request;
-    if (request == null) return const SizedBox.shrink();
+    final discovery = ref.watch(playbackDiscoveryProvider);
     final controller = ref.read(playbackControllerProvider.notifier);
+    if (request == null) {
+      return discovery.item == null ? const SizedBox.shrink() : Material(
+        child: SafeArea(top: false, child: SourceDiscoveryPanel(discovery: discovery,
+            playback: view, controller: controller, compact: true, onOpen: onOpen)),
+      );
+    }
+    final displayItem = discovery.matches(request) ? discovery.item! : request.item;
     final status = playbackStatus(context, view);
     final subtitle = [
       playbackProvider(context, request),
@@ -46,6 +55,9 @@ class MiniPlayer extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (discovery.finding || discovery.exhausted)
+                  SourceDiscoveryPanel(discovery: discovery, playback: view,
+                      controller: controller, compact: true, onOpen: onOpen),
                 if (view.loading || view.snapshot.buffering)
                   const LinearProgressIndicator(),
                 Row(
@@ -57,14 +69,14 @@ class MiniPlayer extends ConsumerWidget {
                           contentPadding: EdgeInsets.zero,
                           leading: Artwork(
                             access: artwork,
-                            item: request.item,
+                            item: displayItem,
                             size: 44,
                             // Explicit alternate recordings retain their own art.
                             presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail,
                           ),
                           trailing: const Icon(AppIcons.arrowsOutSimple, size: 16),
                           title: Text(
-                            request.item.name,
+                            displayItem.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),

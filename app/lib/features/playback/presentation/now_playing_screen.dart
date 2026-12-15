@@ -11,6 +11,8 @@ import 'package:tunehub_core/tunehub_core.dart';
 import '../application/playback_controller.dart';
 import '../domain/playback_backend.dart';
 import 'playback_controls.dart';
+import '../application/playback_discovery.dart';
+import 'source_discovery_panel.dart';
 
 class NowPlayingScreen extends ConsumerWidget {
   const NowPlayingScreen({super.key});
@@ -20,6 +22,8 @@ class NowPlayingScreen extends ConsumerWidget {
     final view = ref.watch(playbackControllerProvider);
     final controller = ref.read(playbackControllerProvider.notifier);
     final request = view.request;
+    final discovery = ref.watch(playbackDiscoveryProvider);
+
     final video = ref.watch(playbackVideoControllerProvider);
     final artwork = request == null ? null : ref.watch(artworkAccessProvider);
     final theme = Theme.of(context);
@@ -29,13 +33,14 @@ class NowPlayingScreen extends ConsumerWidget {
       appBar: AppBar(title: Text(AppLocalizations.of(context)!.nowPlaying)),
       body: SafeArea(
         child: request == null
-            ? Center(
-                child: Text(
-                  AppLocalizations.of(context)!.nothingPlaying,
-                ),
-              )
+            ? discovery.item == null ? Center(
+                child: Text(AppLocalizations.of(context)!.nothingPlaying),
+              ) : SingleChildScrollView(padding: const EdgeInsets.all(16),
+                child: SourceDiscoveryPanel(discovery: discovery, playback: view,
+                    controller: controller))
             : LayoutBuilder(
                 builder: (context, constraints) {
+                  final displayItem = discovery.matches(request) ? discovery.item! : request.item;
                   final artworkSize = (constraints.maxWidth - 48).clamp(
                     1.0,
                     320.0,
@@ -81,18 +86,18 @@ class NowPlayingScreen extends ConsumerWidget {
                                 child: Artwork(
                                   key: ObjectKey(request),
                                   access: artwork!,
-                                  item: request.item,
+                                  item: displayItem,
                                   size: artworkSize,
                                   presentation: ArtworkContext.detail,
                                 ),
                               ),
                             const SizedBox(height: 20),
                             Text(
-                              request.item.name,
+                              displayItem.name,
                               style: theme.textTheme.titleLarge,
                             ),
-                            if (request.item.artists.isNotEmpty)
-                              Text(request.item.artists.join(', ')),
+                            if (displayItem.artists.isNotEmpty)
+                              Text(displayItem.artists.join(', ')),
                             Wrap(
                               alignment: WrapAlignment.center,
                               crossAxisAlignment: WrapCrossAlignment.center,
@@ -137,6 +142,9 @@ class NowPlayingScreen extends ConsumerWidget {
                                 view: view,
                                 controller: controller,
                               ),
+                            if (discovery.item != null)
+                              SourceDiscoveryPanel(discovery: discovery, playback: view,
+                                  controller: controller),
                             const SizedBox(height: 12),
                             Row(
                               children: [

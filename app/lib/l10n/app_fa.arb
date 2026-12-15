@@ -315,5 +315,14 @@
   "detailReportedTracks": "تعداد ترک گزارش‌شده: {count}",
   "detailRecordingCode": "ISRC: {code}",
   "detailEligibleSources": "منابع قابل پخش",
-  "detailReferenceSources": "صفحات مرجع"
+  "detailReferenceSources": "صفحات مرجع",
+  "findPlayableSource": "یافتن منبع قابل پخش",
+  "findingPlaybackSource": "در حال یافتن منبع قابل پخش…",
+  "discoveringAdditionalSources": "در حال بررسی منابع دیگر…",
+  "sourceDiscoveryExhausted": "منبع قابل پخش تأییدشده‌ای پیدا نشد.",
+  "sourceAvailabilityUnknown": "بررسی نشده",
+  "sourceAvailabilityChecking": "در حال آماده‌سازی پخش",
+  "sourceAvailabilityActive": "جریان فعلی",
+  "sourceAvailabilityUnavailable": "پخش ناموفق بود",
+  "cancelSourceDiscovery": "لغو جست‌وجوی منبع"
 }

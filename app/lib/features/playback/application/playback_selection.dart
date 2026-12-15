@@ -35,10 +35,14 @@ PlaybackSource? selectPlaybackSource(MusicItem item, ProviderSelection policy) {
 
 /// A known enabled reference is required; no global name-only search.
 /// Explicit candidates are never resolved into a different recording.
-bool canDiscoverPlayback(MusicItem item, ProviderSelection policy) =>
+bool canResolvePlaybackMetadata(MusicItem item, ProviderSelection policy) =>
     item.kind == MusicKind.track && item.source['candidate'] != true &&
     !(item.matchStatus?.startsWith('possible') ?? false) &&
     item.links.keys.any(policy.enabled.contains) &&
+    policy.enabled.any((p) => !item.links.containsKey(p));
+
+bool canDiscoverPlayback(MusicItem item, ProviderSelection policy) =>
+    canResolvePlaybackMetadata(item, policy) &&
     const {'YM', 'Y', 'SC'}.any((p) => policy.enabled.contains(p) && !item.links.containsKey(p));
 
 /// An eligible rendition and, for a video-only source, its matching audio

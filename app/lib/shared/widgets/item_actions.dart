@@ -50,6 +50,8 @@ class ItemActions extends ConsumerWidget {
     };
     final everyday = {
       if (selectPlaybackSource(item, selection) != null) 'play': l.play,
+      if (selectPlaybackSource(item, selection) == null && canDiscoverPlayback(item, selection))
+        'play': l.findPlayableSource,
       if (entry == null) 'details': l.viewDetails,
       for (final action in relatedActions.entries)
         action.key: action.value.kind == MusicKind.artist
