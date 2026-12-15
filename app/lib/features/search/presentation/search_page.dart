@@ -235,7 +235,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     return CatalogAnchorRow(
                                       key: ValueKey(id),
                                       anchor: _anchor,
-                                      section: 'search',
+                                      section: ('search', result.kind),
                                       identity: id,
                                       aliases: result.links.values.toSet(),
                                       child: ItemTile(item: result),
