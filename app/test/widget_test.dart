@@ -579,17 +579,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
     final second = Completer<ProviderResult>();
-    final third = Completer<ProviderResult>();
-    fast.pending['Song'] = second;
-    slow.pending['Song'] = third;
+    slow.pending['Song'] = second;
     await tester.tap(find.descendant(of: find.byKey(const Key('search-partial')),
         matching: find.byType(TextButton)));
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
     expect(find.byType(CatalogSkeleton), findsNothing);
     expect(discovery.searching, isTrue);
+    // Successful search results are reused by the existing bounded cache.
+    expect(fast.queries, ['Song']);
+    expect(slow.queries, ['Song', 'Song']);
     second.completeError(StateError('fixture offline'));
-    third.complete(const ProviderResult([]));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
     expect(find.byKey(const Key('search-partial')), findsOneWidget);

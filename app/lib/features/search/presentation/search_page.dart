@@ -202,47 +202,47 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   ],
                                 )
                               : NotificationListener<ScrollUpdateNotification>(
-                            onNotification: (notification) {
-                              if (notification.metrics.pixels > 0) {
-                                controller.lockOrder();
-                              }
-                              return false;
-                            },
-                            child: ListView.builder(
-                              key: PageStorageKey((
-                                'search-scroll',
-                                view.query,
-                                _kind,
-                                _release,
-                              )),
-                              itemCount: items.length + (showPartial ? 1 : 0),
-                              findChildIndexCallback: (key) => indexes[key],
-                              itemBuilder: (context, index) {
-                                if (index == items.length) {
-                                  return ContentState(
-                                    key: const Key('search-partial'),
-                                    kind: ContentStateKind.error,
-                                    message: AppLocalizations.of(context)!.partialResults,
-                                    action: TextButton(
-                                      onPressed: view.searching ? null : controller.retry,
-                                      child: Text(AppLocalizations.of(context)!.retry),
-                                    ),
-                                  );
-                                }
-                                final result = items[index];
-                                final id = result.source['presentation_id'] ??
-                                    controller.keyFor(result);
-                                return CatalogAnchorRow(
-                                  key: ValueKey(id),
-                                  anchor: _anchor,
-                                  section: 'search',
-                                  identity: id,
-                                  aliases: result.links.values.toSet(),
-                                  child: ItemTile(item: result),
-                                );
-                              },
-                            ),
-                          ),
+                                onNotification: (notification) {
+                                  if (notification.metrics.pixels > 0) {
+                                    controller.lockOrder();
+                                  }
+                                  return false;
+                                },
+                                child: ListView.builder(
+                                  key: PageStorageKey((
+                                    'search-scroll',
+                                    view.query,
+                                    _kind,
+                                    _release,
+                                  )),
+                                  itemCount: items.length + (showPartial ? 1 : 0),
+                                  findChildIndexCallback: (key) => indexes[key],
+                                  itemBuilder: (context, index) {
+                                    if (index == items.length) {
+                                      return ContentState(
+                                        key: const Key('search-partial'),
+                                        kind: ContentStateKind.error,
+                                        message: AppLocalizations.of(context)!.partialResults,
+                                        action: TextButton(
+                                          onPressed: view.searching ? null : controller.retry,
+                                          child: Text(AppLocalizations.of(context)!.retry),
+                                        ),
+                                      );
+                                    }
+                                    final result = items[index];
+                                    final id = result.source['presentation_id'] ??
+                                        controller.keyFor(result);
+                                    return CatalogAnchorRow(
+                                      key: ValueKey(id),
+                                      anchor: _anchor,
+                                      section: 'search',
+                                      identity: id,
+                                      aliases: result.links.values.toSet(),
+                                      child: ItemTile(item: result),
+                                    );
+                                  },
+                                ),
+                              ),
                         ),
                       ],
                     ],

@@ -76,7 +76,7 @@ class ContentState extends StatelessWidget {
   }
 }
 
- 
+
 /// Fixed-size, noninteractive placeholders; deliberately static even when
 /// animations are enabled. No artificial progress or network requests.
 class CatalogSkeleton extends StatelessWidget {

@@ -2,6 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart';
 
 void main() {
+  test('authoritative artist updates preserve slots without retaining duplicates', () {
+    Map<String, dynamic> row(String id, Map<String, String> links) => {
+      'name': id, 'kind': 'track', 'links': links, 'presentation_id': id,
+    };
+    final before = [row('first', {'YM': 'one'}), row('second', {'Spotify': 'two'})];
+    final after = reconcileRows(before, [
+      row('new', {'SC': 'three'}),
+      row('combined', {'YM': 'one', 'Spotify': 'two'}),
+    ], authoritative: true, preserveOrder: true);
+    expect(after.map((r) => r['name']), ['combined', 'new']);
+    expect(after.first['presentation_id'], 'first');
+    expect(after.first['links'], {'YM': 'one', 'Spotify': 'two'});
+  });
   test('ordered insertion keeps existing presentation identities', () {
     Map<String, dynamic> track(String id) => {
       'kind': 'track', 'name': id,

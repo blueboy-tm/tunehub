@@ -42,6 +42,7 @@ List<Json> reconcileRows(
   List<Json> before,
   List<Json> after, {
   bool authoritative = false,
+  bool preserveOrder = false,
   bool Function(Json)? retainUnmatched,
 }) {
   final byUrl = <String, List<int>>{};
@@ -113,16 +114,17 @@ List<Json> reconcileRows(
     }
     sequence.add(fresh);
   }
+  final keepSlots = !authoritative || preserveOrder;
   return [
-    if (authoritative) ...sequence,
+    if (!keepSlots) ...sequence,
     for (final (index, row) in before.indexed)
-      if (!authoritative && placed.containsKey(index))
+      if (keepSlots && placed.containsKey(index))
         placed[index]!
       else if (!claimed.contains(index) &&
           retainUnmatched?.call(row) == true &&
           (!authoritative || !rowUrls(row).any(freshUrls.contains)))
         row,
-    if (!authoritative) ...appended,
+    if (keepSlots) ...appended,
   ];
 }
 

@@ -397,9 +397,16 @@ class DetailEntry extends ChangeNotifier {
                 .where((row) => !rowUrls(row).any(alternateUrls.contains))
                 .toList(),
             newRows,
-            // Album sequencing is authoritative. Other catalogs preserve
-            // the first published slots while progressively acquiring rows.
-            authoritative: ordered,
+            // Keep authoritative identity semantics, independently of
+            // progressive presentation ordering. Only albums need native
+            // track sequence to override the first published slots.
+            authoritative:
+                ordered ||
+                (seed.kind == MusicKind.artist &&
+                    kind != MusicKind.artist &&
+                    _saved == null &&
+                    !more),
+            preserveOrder: !ordered,
             retainUnmatched: (row) =>
                 (more && seed.kind == MusicKind.artist) ||
                 (row['links'] as Map).keys.any(
