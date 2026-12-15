@@ -18,11 +18,12 @@ import '../domain/playback_backend.dart';
 class SourceDiscoveryPanel extends ConsumerWidget {
   const SourceDiscoveryPanel({super.key, required this.discovery,
     required this.playback, required this.controller, this.compact = false, this.onOpen,
-    this.allowStart = false});
+    this.allowStart = false, this.sourceOrder = const []});
   final PlaybackDiscoveryView discovery;
   final PlaybackView playback;
   final PlaybackController controller;
   final bool compact, allowStart;
+  final List<String> sourceOrder;
   final VoidCallback? onOpen;
 
   @override
@@ -33,9 +34,14 @@ class SourceDiscoveryPanel extends ConsumerWidget {
     final l = AppLocalizations.of(context)!;
     final request = playback.request;
     final matches = discovery.matches(request);
-    final eligible = (matches || allowStart) && !(request?.possible == true &&
-        item.links[request!.source.provider] == request.source.url)
+    final possiblePlayback = request != null && request.possible &&
+        item.links[request.source.provider] == request.source.url;
+    final eligible = (matches || allowStart) && !possiblePlayback
         ? verifiedPlaybackSources(item, policy) : const <PlaybackSource>[];
+    final ordered = sourceOrder.isEmpty ? eligible : [
+      for (final provider in sourceOrder)
+        ...eligible.where((s) => s.provider == provider),
+    ];
     final candidates = discovery.possibleSources.where((s) => policy.enabled.contains(s.provider)).toList();
     final canSelect = matches && !playback.switchingQuality &&
         (playback.phase == PlaybackPhase.active || playback.phase == PlaybackPhase.failed);
@@ -84,8 +90,8 @@ class SourceDiscoveryPanel extends ConsumerWidget {
             ]),
         ],
         if (eligible.isNotEmpty) SectionHeading(title: l.verifiedRecordingSources),
-        for (final source in eligible)
-          Builder(builder: (context) {
+        for (final source in ordered)
+          Builder(key: ValueKey(('source-option', source.provider, source.url)), builder: (context) {
             final provider = source.provider;
             final active = matches && request?.source.provider == provider &&
                 request?.source.url == source.url;
@@ -105,24 +111,25 @@ class SourceDiscoveryPanel extends ConsumerWidget {
               key: ValueKey(('playable-source', provider, source.url)),
               leading: ProviderMark(provider: provider),
               title: Text(providerNames[provider] ?? provider),
-              subtitle: Text([
-                label,
+              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label),
                 if (active && playback.quality != null)
-                  playbackQualityLabel(context, playback.quality!),
-                if (rejected && !active) l.sourceSwitchFailed,
-              ].join('\n')),
+                  Text(playbackQualityLabel(context, playback.quality!)),
+                if (rejected && !active) Text(l.sourceSwitchFailed),
+              ]),
               selected: active && playback.phase == PlaybackPhase.active && playback.snapshot.ready,
               onTap: (!active || playback.phase == PlaybackPhase.failed) && !pending &&
                   (canSelect || allowStart && !matches)
                   ? () => controller.playVerifiedSource(item, provider, source.url) : null,
               trailing: active && playback.phase == PlaybackPhase.active && playback.snapshot.ready
                   ? const Icon(AppIcons.checkCircle)
-                  : pending ? const SizedBox.square(dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : pending ? const Icon(AppIcons.hourglassHigh)
                   : const Icon(AppIcons.play),
             );
           }),
-        if (eligible.isEmpty && !discovery.running)
+        if (request != null && request.possible && possiblePlayback)
+          Text(playbackProvider(context, request)),
+        if (eligible.isEmpty && !discovery.running && !possiblePlayback)
           Text(l.noVerifiedPlayableOptions, style: Theme.of(context).textTheme.bodySmall),
         if (candidates.isNotEmpty) SectionHeading(title: l.possibleSources),
         for (final candidate in candidates)

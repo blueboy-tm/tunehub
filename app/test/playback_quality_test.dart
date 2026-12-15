@@ -424,22 +424,29 @@ void main() {
     );
     await tester.tap(find.byTooltip('Open Now Playing'));
     await tester.pumpAndSettle();
-    final picker = find.byType(DropdownButton<PlaybackQuality>);
+    final picker = find.byKey(const Key('open-quality-picker'));
     await tester.ensureVisible(picker);
     await tester.tap(picker);
     await tester.pumpAndSettle();
-    expect(find.text('Opus · 160 kbps'), findsWidgets);
-    await tester.tap(find.text('AAC · 100 kbps').last);
+    final opus = find.widgetWithText(ListTile, 'Opus · 160 kbps');
+    expect(tester.widget<ListTile>(opus).selected, isTrue);
+    final aac = find.widgetWithText(ListTile, 'AAC · 100 kbps');
+    await tester.ensureVisible(aac);
+    await tester.tap(aac);
     await tester.pumpAndSettle();
     expect(container.read(playbackControllerProvider).quality?.codec, 'AAC');
-    await tester.ensureVisible(find.text('Video'));
-    await tester.tap(find.text('Video'));
+    expect(tester.widget<ListTile>(aac).selected, isTrue);
+    final video = find.widgetWithText(ListTile, '720p · H.264');
+    await tester.ensureVisible(video);
+    await tester.tap(video);
     await tester.pumpAndSettle();
-    expect(find.text('720p · H.264'), findsOneWidget);
+    expect(tester.widget<ListTile>(video).selected, isTrue);
     expect(
       container.read(playbackControllerProvider).quality?.mode,
       PlaybackMode.video,
     );
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

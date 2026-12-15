@@ -52,11 +52,18 @@ class _SheetBody extends StatelessWidget {
   ]);
 }
 
-class _SourcePicker extends ConsumerWidget {
+class _SourcePicker extends ConsumerStatefulWidget {
   const _SourcePicker({required this.seed});
   final MusicItem seed;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SourcePicker> createState() => _SourcePickerState();
+}
+
+class _SourcePickerState extends ConsumerState<_SourcePicker> {
+  final _order = <String>[];
+  @override
+  Widget build(BuildContext context) {
+    final seed = widget.seed;
     final view = ref.watch(playbackControllerProvider);
     final discovery = ref.watch(playbackDiscoveryProvider);
     final policy = ref.watch(providerPolicyControllerProvider);
@@ -70,18 +77,21 @@ class _SourcePicker extends ConsumerWidget {
         ? PlaybackDiscoveryView(item: request.item)
         : PlaybackDiscoveryView(item: seed);
     final item = current.item!;
+    for (final provider in policy.priority.where(item.links.containsKey)) {
+      if (!_order.contains(provider)) _order.add(provider);
+    }
     return _SheetBody(title: l.sourceSelection, child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(item.name, style: Theme.of(context).textTheme.titleMedium),
         if (item.artists.isNotEmpty) Text(item.artists.join(', ')),
         const SizedBox(height: BrandSpace.md),
         if (!current.matches(request) && !current.running && !current.exhausted &&
-            canDiscoverPlayback(item, policy))
+            selectPlaybackSource(item, policy) == null && canDiscoverPlayback(item, policy))
           FilledButton.tonalIcon(icon: const Icon(AppIcons.search),
               label: Text(l.findPlayableSource),
               onPressed: () => controller.playTrack(item)),
         SourceDiscoveryPanel(discovery: current, playback: view,
-            controller: controller, allowStart: true),
+            controller: controller, allowStart: true, sourceOrder: List.unmodifiable(_order)),
       ],
     ));
   }

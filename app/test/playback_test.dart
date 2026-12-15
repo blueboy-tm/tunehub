@@ -682,14 +682,22 @@ void main() {
     final currentSource = find.byKey(const Key('now-playing-current-source'));
     expect(find.descendant(of: currentSource, matching: find.text('SoundCloud')),
         findsOneWidget);
+    final sourcePicker = find.byKey(const Key('open-source-picker'));
+    await tester.ensureVisible(sourcePicker);
+    await tester.tap(sourcePicker);
+    await tester.pumpAndSettle();
     final sourceRow = find.widgetWithText(ListTile, 'SoundCloud');
     expect(sourceRow, findsOneWidget);
     expect(find.descendant(of: sourceRow, matching: find.text('Current stream')),
         findsOneWidget);
+    expect(tester.widget<ListTile>(sourceRow).selected, isTrue);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(find.byType(Artwork), findsOneWidget);
     expect(find.byType(MiniPlayer), findsNothing);
     expect(backend.opens, 1);
 
+    await tester.ensureVisible(find.byTooltip('Pause'));
     await tester.tap(find.byTooltip('Pause'));
     await tester.pumpAndSettle();
     expect(backend.snapshot.playing, isFalse);
@@ -703,6 +711,7 @@ void main() {
     expect(backend.volume, 35);
     expect(find.text('35%'), findsOneWidget);
 
+    await tester.ensureVisible(find.byTooltip('Play'));
     await tester.tap(find.byTooltip('Play'));
     await tester.pumpAndSettle();
     await tester.pageBack();
@@ -710,6 +719,9 @@ void main() {
     expect(find.byType(MiniPlayer), findsOneWidget);
     expect(find.byTooltip('Pause'), findsOneWidget);
     expect(find.text('0:12'), findsOneWidget);
+    final progress = tester.widget<LinearProgressIndicator>(find.byKey(const Key('mini-player-progress')));
+    expect(progress.value, closeTo(backend.snapshot.position.inMilliseconds /
+        backend.snapshot.duration.inMilliseconds, .001));
     expect(backend.opens, 1);
     await tester.tap(find.byTooltip('Stop'));
     await tester.pumpAndSettle();

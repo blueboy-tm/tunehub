@@ -569,6 +569,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     final source = verifiedPlaybackSources(selectedItem, policy)
         .where((s) => s.provider == provider && s.url == url).firstOrNull;
     if (source == null) return;
+    if (active && request != null && state.loading) return;
     if (active && request != null && (state.phase == PlaybackPhase.active || state.phase == PlaybackPhase.failed)) {
       if (_sameSource(request.source, source)) {
         if (state.phase == PlaybackPhase.failed) await retry();

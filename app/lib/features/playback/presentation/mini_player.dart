@@ -42,6 +42,7 @@ class MiniPlayer extends ConsumerWidget {
     final artwork = ref.watch(artworkAccessProvider);
     final theme = Theme.of(context);
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final narrow = MediaQuery.sizeOf(context).width < 360;
     final snapshot = view.snapshot;
     final duration = snapshot.duration.inMilliseconds;
     final progress = duration > 0 ? (snapshot.position.inMilliseconds / duration).clamp(0.0, 1.0).toDouble() : null;
@@ -62,7 +63,7 @@ class MiniPlayer extends ConsumerWidget {
               children: [
                 if (discovery.finding || discovery.exhausted)
                   SourceDiscoveryPanel(discovery: discovery, playback: view,
-                      controller: controller, compact: true, onOpen: onOpen),
+                      controller: controller, compact: true),
                 if (view.loading || snapshot.buffering || view.switchingSource || view.recovering || view.switchingQuality)
                   LinearProgressIndicator(value: reduceMotion ? 0 : null, minHeight: 2)
                 else if (progress != null)
@@ -86,7 +87,7 @@ class MiniPlayer extends ConsumerWidget {
                             child: Artwork(key: ObjectKey(request), access: artwork, item: displayItem, size: 48,
                                 presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail),
                           )),
-                          trailing: const Icon(AppIcons.arrowsOutSimple, size: 16),
+                          trailing: narrow ? null : const Icon(AppIcons.arrowsOutSimple, size: 16),
                           title: Text(
                             displayItem.name,
                             maxLines: 1,
@@ -103,7 +104,7 @@ class MiniPlayer extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    PlaybackTransport(view: view, controller: controller),
+                    PlaybackTransport(view: view, controller: controller, showStop: !narrow),
                   ],
                 ),
                 if (duration > 0)

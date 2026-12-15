@@ -46,7 +46,7 @@ class NowPlayingScreen extends ConsumerWidget {
         view.switchingSource || view.recovering;
     return Scaffold(
       appBar: AppBar(title: Text(l.nowPlaying), actions: [
-        ItemActions(item: item),
+        if (!request.possible) ItemActions(item: item),
       ]),
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: Brand.panelGradient(theme)),
@@ -77,7 +77,7 @@ class NowPlayingScreen extends ConsumerWidget {
                   if (item.artists.isNotEmpty)
                     Text(item.artists.join(', '), style: theme.textTheme.bodyLarge),
                 ])),
-                IconButton(tooltip: l.viewDetails, icon: const Icon(AppIcons.info),
+                if (!request.possible) IconButton(tooltip: l.viewDetails, icon: const Icon(AppIcons.info),
                     onPressed: () => showDetail(context, item)),
               ]),
               const SizedBox(height: BrandSpace.md),
@@ -107,7 +107,7 @@ class NowPlayingScreen extends ConsumerWidget {
               Center(child: PlaybackTransport(view: view, controller: controller, large: true)),
               const SizedBox(height: BrandSpace.lg),
               Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
-                OutlinedButton.icon(
+                if (!request.possible) OutlinedButton.icon(
                   key: const Key('open-source-picker'), icon: const Icon(AppIcons.arrowsClockwise),
                   label: Text(l.sourceSelection),
                   onPressed: () => openSourcePicker(context, item: item),

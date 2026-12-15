@@ -29,6 +29,15 @@ String? playbackStatus(BuildContext context, PlaybackView view) =>
       _ => null,
     };
 
+String playbackQualityLabel(BuildContext context, PlaybackQuality quality) {
+  final parts = [
+    if (quality.height case final height?) '${height}p',
+    ?quality.codec,
+    if (quality.bitrate case final bitrate?) '${bitrate.round()} kbps',
+  ];
+  return parts.isEmpty ? AppLocalizations.of(context)!.audioStream : parts.join(' · ');
+}
+
 String playbackTime(Duration value) {
   String pad(int part) => part.toString().padLeft(2, '0');
   final seconds = pad(value.inSeconds % 60);
