@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show NumberFormat;
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
