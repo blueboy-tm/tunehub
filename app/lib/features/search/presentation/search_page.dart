@@ -296,6 +296,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                                   onPressed: () => setState(() => _showSources = !_showSources),
                                                   icon: Icon(_showSources ? AppIcons.info : AppIcons.dotsThree),
                                                   label: Text(
+                                                    _showSources ? l.searchSourceStatus :
                                                     view.searching ? l.searchSourceProgress :
                                                     view.hasProviderFailure || view.error != null
                                                         ? l.searchSourceIncomplete

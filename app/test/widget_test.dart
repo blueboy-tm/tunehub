@@ -211,6 +211,71 @@ Future<void> _selectSortOption(WidgetTester tester, MusicSort value) async {
 }
 
 void main() {
+  testWidgets('home shows only saved recent content and history without search traffic', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final repository = LocalRepository(MemoryIdentityCacheStore());
+    await repository.remember(Collection.recent, {
+      'key': 'saved-artist', 'kind': 'artist', 'name': 'Saved artist',
+      'links': {'Spotify': 'https://open.spotify.com/artist/saved'},
+    }, 'key');
+    final discovery = model([provider], repository: repository);
+    discovery.updateSettings(languageTag: 'en');
+    discovery.history = ['Saved query'];
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.pumpAndSettle();
+    expect(find.text('Find your next favorite'), findsOneWidget);
+    expect(find.text('Saved query'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Saved artist'), 180,
+        scrollable: find.descendant(of: find.byKey(const PageStorageKey('search-home')),
+            matching: find.byType(Scrollable)));
+    expect(find.text('Saved artist'), findsOneWidget);
+    expect(provider.queries, isEmpty);
+    expect(provider.lookups, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Enter does not restart search; source status expands locally', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    final field = find.byKey(const Key('search-field'));
+    await tester.enterText(field, 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final rows = discovery.searchRows;
+    final calls = List.of(provider.queries);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(discovery.searchRows, same(rows));
+    expect(provider.queries, calls);
+    expect(find.byType(ProviderStatus), findsNothing);
+    final status = find.byKey(const Key('search-source-status'));
+    await tester.tap(status);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProviderStatus), findsOneWidget);
+    expect(provider.queries, calls);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('track long press opens common actions without starting playback', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final tile = find.widgetWithText(ItemTile, 'Song');
+    await tester.ensureVisible(tile);
+    await tester.longPress(find.descendant(of: tile, matching: find.text('Song')));
+    await tester.pumpAndSettle();
+    expect(find.text('View details'), findsOneWidget);
+    expect(find.text('Play'), findsNothing);
+    expect(provider.queries, ['Song']);
+    expect(provider.lookups, 0);
+  });
+
   testWidgets('search sort is local, resets and keeps its choice per category', (tester) async {
     final provider = CountingProvider('Spotify');
     final response = Completer<ProviderResult>();

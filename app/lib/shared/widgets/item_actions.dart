@@ -44,12 +44,16 @@ class ItemActions extends ConsumerWidget {
               row.source['candidate'] != true &&
               !(row.matchStatus?.startsWith('possible') ?? false)).take(3),
     ];
+    final relatedActions = {
+      for (final row in related)
+        'related:${row.kind.name}:${row.links.entries.first.key}:${row.links.entries.first.value}': row,
+    };
     final everyday = {
       if (selectPlaybackSource(item, selection) != null) 'play': l.play,
       if (entry == null) 'details': l.viewDetails,
-      for (final (index, row) in related.indexed)
-        'related:$index': row.kind == MusicKind.artist
-            ? l.viewKnownArtist(row.name) : l.viewKnownAlbum(row.name),
+      for (final action in relatedActions.entries)
+        action.key: action.value.kind == MusicKind.artist
+            ? l.viewKnownArtist(action.value.name) : l.viewKnownAlbum(action.value.name),
       for (final provider in pages.keys)
         'page:$provider': l.originalProviderPage(providerNames[provider] ?? provider),
     };
@@ -76,13 +80,15 @@ class ItemActions extends ConsumerWidget {
           PopupMenuItem(value: e.key, child: Text(e.value)),
       ],
       onSelected: (action) async {
+        if (!context.mounted) return;
         if (action == 'play') {
           await ref.read(playbackControllerProvider.notifier).playTrack(item);
           return;
         }
         if (action.startsWith('related:')) {
-          final row = related[int.parse(action.substring(8))];
-          if (row.links.keys.any(ref.read(providerPolicyControllerProvider).enabled.contains)) {
+          final row = relatedActions[action];
+          if (row != null && row.links.keys.any(
+              ref.read(providerPolicyControllerProvider).enabled.contains)) {
             showDetail(context, row);
           }
           return;

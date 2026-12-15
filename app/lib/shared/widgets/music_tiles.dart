@@ -140,6 +140,8 @@ class _ItemTileState extends ConsumerState<ItemTile> {
       onSecondaryTap: () => _menuKey.currentState?.showButtonMenu(),
       child: ListTile(
       selected: current,
+      shape: widget.compact ? RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(BrandRadius.card)) : null,
       selectedTileColor: Theme.of(context).colorScheme.primary.withValues(alpha: .08),
       leading: position == null || image != null
           ? Artwork(access: access, item: item, size: 44)
@@ -154,6 +156,7 @@ class _ItemTileState extends ConsumerState<ItemTile> {
       ),
       subtitle: Text(
         [
+          if (current) playing ? l.playingThisTrack : l.currentTrack,
           if (item.kind == MusicKind.track && !playable)
             AppLocalizations.of(context)!.noPlayableSource,
           if (item.source['candidate'] == true)
@@ -165,12 +168,11 @@ class _ItemTileState extends ConsumerState<ItemTile> {
               .where(item.links.containsKey)
               .map((key) => providerNames[key])
               .join(' · '),
-          if (current) playing ? l.playingThisTrack : l.currentTrack,
         ].where((value) => value.isNotEmpty).join('\n'),
         maxLines: widget.compact ? 3 : null,
         overflow: widget.compact ? TextOverflow.ellipsis : null,
       ),
-      trailing: widget.compact && playable
+      trailing: widget.compact && playable && MediaQuery.sizeOf(context).width >= 340
           ? Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
                 tooltip: playing ? l.pause : l.playItem(item.name),
@@ -179,7 +181,9 @@ class _ItemTileState extends ConsumerState<ItemTile> {
                   final controller = ref.read(playbackControllerProvider.notifier);
                   final view = ref.read(playbackControllerProvider);
                   final source = view.request?.source;
-                  final same = source != null && item.links[source.provider] == source.url;
+                  final policy = ref.read(providerPolicyControllerProvider);
+                  final same = source != null && policy.enabled.contains(source.provider) &&
+                      item.links[source.provider] == source.url;
                   if (same && view.phase == PlaybackPhase.active) {
                     if (view.snapshot.playing) {
                       controller.pause();
