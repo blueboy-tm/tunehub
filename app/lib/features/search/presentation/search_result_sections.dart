@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
@@ -32,7 +33,8 @@ Map<MusicKind, List<CatalogSortRow>> groupSearchResults(
   return groups;
 }
 
-/// A lazy section of the single vertical search viewport. The full category
+/// A lazy section of the vertical search viewport, with independent artwork
+/// rails. The full category
 /// remains available through the existing filter; no new provider work.
 class SearchResultSection extends StatelessWidget {
   const SearchResultSection({
@@ -55,17 +57,20 @@ class SearchResultSection extends StatelessWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context)!;
     final title = kindName(context, kind);
-    final grid = kind != MusicKind.track && width >= 324 &&
+    final rail = kind != MusicKind.track && width >= 280 &&
         MediaQuery.textScalerOf(context).scale(14) <= 19.6;
-    final columns = width >= 850 ? 5 : width >= 640 ? 4 : 3;
-    final limit = kind == MusicKind.track ? 4 : grid ? columns : 3;
+    // A partial next card hints at swiping on phones. Do not squeeze the
+    // artwork to a fixed number of columns on wide or narrow screens.
+    final tileWidth = width >= 850 ? 176.0 : width >= 640 ? 160.0 : 144.0;
+    final limit = kind == MusicKind.track ? 4 : rail ? 12 : 3;
     final preview = rows.take(limit).toList(growable: false);
     final indexes = {
       for (final (index, row) in preview.indexed) ValueKey(row.id): index,
     };
-    final tileWidth = (width - (columns - 1) * BrandSpace.md) / columns;
+    final showMore = rows.length > limit ||
+        (rail && rows.length * (tileWidth + BrandSpace.md) - BrandSpace.md > width);
 
-    Widget rowAt(int index, {required bool card}) {
+    Widget rowAt(int index) {
       final row = preview[index];
       return CatalogAnchorRow(
         key: ValueKey(row.id),
@@ -73,9 +78,7 @@ class SearchResultSection extends StatelessWidget {
         section: ('search', kind),
         identity: row.id,
         aliases: row.item.links.values.toSet(),
-        child: card
-            ? _SearchArtworkCard(item: row.item)
-            : ItemTile(item: row.item, compact: true),
+        child: ItemTile(item: row.item, compact: true),
       );
     }
 
@@ -92,7 +95,7 @@ class SearchResultSection extends StatelessWidget {
                     child: Text(title, style: theme.textTheme.titleLarge),
                   ),
                 ),
-                if (rows.length > limit)
+                if (showMore)
                   TextButton(
                     key: ValueKey(('search-view-more', kind)),
                     onPressed: onViewMore,
@@ -109,27 +112,51 @@ class SearchResultSection extends StatelessWidget {
             ),
           ),
         ),
-        if (grid)
-          SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              crossAxisSpacing: BrandSpace.md,
-              mainAxisSpacing: BrandSpace.md,
-              // Reserve enough space for two title lines, release credits,
-              // provider marks and the full-size contextual action target.
-              mainAxisExtent: tileWidth + (kind == MusicKind.artist ? 124 : 140),
-            ),
-            delegate: SliverChildBuilderDelegate(
-              (_, index) => rowAt(index, card: true),
-              childCount: preview.length,
-              findChildIndexCallback: (key) => indexes[key],
+        if (rail)
+          SliverToBoxAdapter(
+            // Anchor the rail as one vertical row. Its children belong to a
+            // different (horizontal) scroll position and must not participate
+            // in the vertical CatalogAnchor geometry.
+            child: CatalogAnchorRow(
+              anchor: anchor,
+              section: ('search', kind),
+              identity: ('search-rail', kind),
+              aliases: const <String>{},
+              child: SizedBox(
+                height: tileWidth + (kind == MusicKind.artist ? 110 : 132),
+                child: ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(context).copyWith(
+                    dragDevices: {
+                      ...ScrollConfiguration.of(context).dragDevices,
+                      PointerDeviceKind.mouse,
+                    },
+                  ),
+                  child: ListView.builder(
+                    key: PageStorageKey(('search-rail', kind)),
+                    primary: false,
+                    scrollDirection: Axis.horizontal,
+                    padding: EdgeInsets.zero,
+                    itemExtent: tileWidth + BrandSpace.md,
+                    itemCount: preview.length,
+                    findChildIndexCallback: (key) => indexes[key],
+                    itemBuilder: (_, index) {
+                      final row = preview[index];
+                      return Padding(
+                        key: ValueKey(row.id),
+                        padding: const EdgeInsetsDirectional.only(end: BrandSpace.md),
+                        child: _SearchArtworkCard(item: row.item),
+                      );
+                    },
+                  ),
+                ),
+              ),
             ),
           )
         else
           SliverList.builder(
             itemCount: preview.length,
             findChildIndexCallback: (key) => indexes[key],
-            itemBuilder: (_, index) => rowAt(index, card: false),
+            itemBuilder: (_, index) => rowAt(index),
           ),
         const SliverToBoxAdapter(child: SizedBox(height: BrandSpace.sm)),
       ],

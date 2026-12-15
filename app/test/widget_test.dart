@@ -411,10 +411,43 @@ void main() {
     expect(tracks, findsOneWidget);
     final artistRows = rows.where((row) => row.kind == MusicKind.artist).toList();
     expect(artistRows.length, greaterThan(3));
-    final hiddenArtist = artistRows[3].name;
-    expect(find.descendant(of: artists, matching: find.text(hiddenArtist)), findsNothing);
+    final hiddenArtist = artistRows.last.name;
+    final artistRail = find.byKey(const PageStorageKey(('search-rail', MusicKind.artist)));
+    final releaseRail = find.byKey(const PageStorageKey(('search-rail', MusicKind.album)));
+    final vertical = find.descendant(
+      of: find.byKey(const PageStorageKey(('search-scroll', 'Mix', null, null))),
+      matching: find.byWidgetPredicate((widget) =>
+          widget is Scrollable && axisDirectionToAxis(widget.axisDirection) == Axis.vertical),
+    );
+    Finder horizontal(Finder rail) => find.descendant(
+      of: rail, matching: find.byType(Scrollable),
+    );
+    expect(tester.widget<ListView>(artistRail).scrollDirection, Axis.horizontal);
+    expect(find.descendant(of: artists, matching: find.text(hiddenArtist)).hitTestable(),
+        findsNothing);
+    await tester.ensureVisible(artistRail);
+    await tester.pumpAndSettle();
+    final verticalPosition = tester.state<ScrollableState>(vertical).position;
+    final before = verticalPosition.pixels;
+    await tester.drag(artistRail, const Offset(-220, 0));
+    await tester.pumpAndSettle();
+    final artistPosition = tester.state<ScrollableState>(horizontal(artistRail)).position;
+    expect(artistPosition.pixels, greaterThan(0));
+    expect(verticalPosition.pixels, closeTo(before, .1));
+    final releaseRows = rows.where((row) => row.kind == MusicKind.album).toList();
+    expect(releaseRows.length, greaterThan(3));
+    await tester.scrollUntilVisible(releaseRail, 150, scrollable: vertical);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListView>(releaseRail).scrollDirection, Axis.horizontal);
+    final releasePosition = tester.state<ScrollableState>(horizontal(releaseRail)).position;
+    expect(releasePosition.pixels, 0);
+    await tester.drag(releaseRail, const Offset(-220, 0));
+    await tester.pumpAndSettle();
+    expect(releasePosition.pixels, greaterThan(0));
+    expect(provider.queries, calls);
     final more = find.byKey(const ValueKey(('search-view-more', MusicKind.artist)));
     await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
     await tester.tap(more);
     await tester.pumpAndSettle();
     expect(artists, findsNothing);
