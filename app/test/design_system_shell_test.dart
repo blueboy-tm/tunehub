@@ -257,6 +257,67 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('keyboard inset is applied once and bottom chrome stays mounted', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetViewInsets);
+    const query = Key('keyboard-query');
+    const results = Key('keyboard-results');
+    const player = Key('keyboard-player');
+    double? innerInset;
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.dark).copyWith(platform: TargetPlatform.iOS),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: AdaptiveShell(
+        search: (_) => Scaffold(body: Column(children: [
+          const TextField(key: query),
+          Expanded(child: Builder(builder: (context) {
+            innerInset = MediaQuery.viewInsetsOf(context).bottom;
+            return ListView.builder(
+              key: results,
+              itemExtent: 48,
+              itemCount: 100,
+              itemBuilder: (_, index) => Text('Result $index'),
+            );
+          })),
+        ])),
+        recent: (_) => const Scaffold(body: SizedBox()),
+        settings: (_) => const Scaffold(body: SizedBox()),
+        player: const SizedBox(key: player, height: 80, child: Text('Player fixture')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final playerElement = tester.element(find.byKey(player));
+    final listElement = tester.element(find.byKey(results));
+    await tester.enterText(find.byKey(query), 'retained query');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(innerInset, 0);
+    expect(find.byKey(const Key('shell-bottom-navigation')), findsNothing);
+    expect(find.byKey(player), findsNothing);
+    expect(tester.element(find.byKey(player, skipOffstage: false)), same(playerElement));
+    expect(tester.element(find.byKey(results)), same(listElement));
+    expect(tester.getBottomRight(find.byKey(results)).dy, closeTo(524, .1));
+    expect(tester.getSize(find.byKey(results)).height, greaterThan(400));
+    await tester.drag(find.byKey(results), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    final scrollable = find.descendant(
+      of: find.byKey(results), matching: find.byType(Scrollable),
+    );
+    expect(tester.state<ScrollableState>(scrollable).position.pixels,
+        greaterThan(0));
+    tester.view.viewInsets = const FakeViewPadding();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('shell-bottom-navigation')), findsOneWidget);
+    expect(tester.element(find.byKey(player)), same(playerElement));
+    expect(tester.element(find.byKey(results)), same(listElement));
+    expect(find.text('retained query'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('long list remains mounted and retains its offset across tab and width changes', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 840);

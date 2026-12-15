@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:tunehub_app/features/playback/application/background_playback.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -343,6 +344,72 @@ void main() {
     expect(backend.snapshot.position, const Duration(seconds: 30));
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
+  });
+
+  testWidgets('mini and full player transport use Wave colors and separated targets', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final theme = Brand.theme(Brightness.dark);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: theme,
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Builder(builder: (context) => Align(
+          alignment: Alignment.bottomCenter,
+          child: MiniPlayer(onOpen: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()),
+          )),
+        ))),
+      ),
+    ));
+    await container.read(playbackControllerProvider.notifier).playTrack(
+      track('Fixture track', {'SC': sc}),
+    );
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const Key('playback-toggle'));
+    final stop = find.byKey(const Key('playback-stop'));
+    final expand = find.byKey(const Key('mini-player-expand'));
+    void expectColors() {
+      final playStyle = tester.widget<IconButton>(toggle).style!;
+      final stopStyle = tester.widget<IconButton>(stop).style!;
+      expect(playStyle.backgroundColor!.resolve({}),
+          theme.filledButtonTheme.style!.backgroundColor!.resolve({}));
+      expect(playStyle.foregroundColor!.resolve({}), Colors.white);
+      expect(stopStyle.foregroundColor!.resolve({}), theme.colorScheme.primary);
+      expect(stopStyle.shape!.resolve({}), isA<CircleBorder>());
+    }
+    expectColors();
+    expect(tester.getRect(toggle).left - tester.getRect(expand).right,
+        greaterThanOrEqualTo(BrandSpace.md));
+    expect(tester.getRect(stop).left - tester.getRect(toggle).right,
+        greaterThanOrEqualTo(BrandSpace.sm));
+    expect(tester.getSize(toggle).width, greaterThanOrEqualTo(48));
+    expect(tester.getSize(stop).width, greaterThanOrEqualTo(48));
+    await tester.tap(find.byTooltip('Open Now Playing'));
+    await tester.pumpAndSettle();
+    expectColors();
+    expect(tester.getRect(stop).left - tester.getRect(toggle).right,
+        greaterThanOrEqualTo(BrandSpace.lg));
+    expect(tester.getSize(toggle).width, greaterThanOrEqualTo(72));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isFalse);
+    expect(backend.opens, 1);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('fullscreen video controls occupy only the bottom strip', (tester) async {
