@@ -6,6 +6,9 @@ import 'package:tunehub_app/shared/localization/app_locale.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/search/presentation/search_page.dart';
+import 'package:tunehub_app/features/history/presentation/recently_viewed_page.dart';
+import 'package:tunehub_app/features/settings/presentation/settings_page.dart';
+import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
@@ -88,16 +91,14 @@ class _AppViewState extends ConsumerState<_AppView> {
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       localeListResolutionCallback: resolveAppLocale,
-      builder: (context, child) => Overlay.wrap(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: child ?? const SizedBox.shrink()),
-            if (!_showingNowPlaying) MiniPlayer(onOpen: _openNowPlaying),
-          ],
-        ),
+      home: AdaptiveShell(
+        search: (_) => const HomeScreen(),
+        recent: (_) => const RecentlyViewed(),
+        settings: (_) => const SettingsScreen(),
+        player: _showingNowPlaying
+            ? const SizedBox.shrink()
+            : MiniPlayer(onOpen: _openNowPlaying),
       ),
-      home: const HomeScreen(),
     );
   }
 }

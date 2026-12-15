@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: 3.3.2
+  flutter_svg: 2.5.1
   flutter_localizations:
     sdk: flutter
   intl: 0.20.3
@@ -37,3 +38,10 @@ flutter:
   uses-material-design: true
   assets:
     - packages/tunehub_ytdlp/runtime.lock.json
+    - assets/branding/tunehub/svg/mark-color.svg
+    - assets/branding/tunehub/svg/logo-dark.svg
+    - assets/branding/tunehub/svg/logo-light.svg
+    - assets/branding/providers/youtube/icon.svg
+    - assets/branding/providers/youtube_music/icon.svg
+    - assets/branding/providers/spotify/icon.svg
+    - assets/branding/providers/soundcloud/icon.svg

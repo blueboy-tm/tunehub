@@ -10,6 +10,8 @@ import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
 
 class ProviderStatus extends ConsumerWidget {
   final Map statuses;
@@ -55,22 +57,28 @@ class ProviderStatus extends ConsumerWidget {
               'matched' => l10n.providerStatusMatched,
               _ => l10n.providerStatusUnknown,
             };
+            final theme = Theme.of(context);
+            final statusColors = theme.extension<BrandStatusColors>();
+            final statusColor = switch (status) {
+              'ok' || 'resolved' => statusColors?.success,
+              'partial' || 'error' => statusColors?.warning,
+              _ => theme.colorScheme.onSurfaceVariant,
+            };
+            final label = l10n.providerStatusLabel(providerNames[provider] ?? provider, statusLabel);
             return Tooltip(
-              message: l10n.providerStatusLabel(providerNames[provider] ?? provider, statusLabel),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    icon,
-                    size: 15,
-                    color: Theme.of(context).colorScheme.primary,
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    provider == 'YM' ? 'YT Music' : providerNames[provider]!,
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
+              message: label,
+              excludeFromSemantics: true,
+              child: Semantics(
+                label: label,
+                excludeSemantics: true,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ProviderMark(provider: provider),
+                    const SizedBox(width: BrandSpace.xs),
+                    Icon(icon, size: 16, color: statusColor),
+                  ],
+                ),
               ),
             );
           },

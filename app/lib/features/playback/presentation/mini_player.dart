@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
+import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
 
 import '../application/playback_controller.dart';
 import 'playback_controls.dart';
@@ -25,13 +28,14 @@ class MiniPlayer extends ConsumerWidget {
       else if (request.item.artists.isNotEmpty)
         request.item.artists.join(', '),
     ].join(' · ');
+    final artwork = ref.watch(artworkAccessProvider);
     return Material(
-      elevation: 8,
+      elevation: 0,
       color: Theme.of(context).colorScheme.surfaceContainerHigh,
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: BrandSpace.md, vertical: BrandSpace.xs),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -44,7 +48,7 @@ class MiniPlayer extends ConsumerWidget {
                       message: AppLocalizations.of(context)!.openNowPlaying,
                       child: ListTile(
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.music_note),
+                        leading: Artwork(access: artwork, item: request.item, size: 44),
                         trailing: const Icon(Icons.open_in_full, size: 16),
                         title: Text(
                           request.item.name,

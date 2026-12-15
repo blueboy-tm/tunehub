@@ -8,6 +8,7 @@ import 'package:tunehub_app/core/localization/locale_preference.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/localization/app_locale.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -44,6 +45,7 @@ class SettingsScreen extends ConsumerWidget {
                           start: 12,
                           end: 44,
                         ),
+                        secondary: ProviderMark(provider: provider),
                         title: Text(providerNames[provider]!),
                         value: policy.enabled.contains(provider),
                         onChanged: (value) =>

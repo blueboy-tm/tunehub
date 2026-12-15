@@ -3,7 +3,7 @@ import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
-import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/features/search/application/search_controller.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
@@ -34,10 +34,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final controller = ref.read(searchControllerProvider.notifier);
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          Brand.name,
-          style: TextStyle(fontWeight: FontWeight.w800),
-        ),
+        title: const TuneHubLogo(height: 32),
         actions: [
           IconButton(
             tooltip: AppLocalizations.of(context)!.searchHistory,
