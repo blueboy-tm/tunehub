@@ -187,6 +187,21 @@ class DetailEntry extends ChangeNotifier {
 
   void notifyCacheChange() => notifyListeners();
 
+  bool get hasPendingLoad => _pending != null;
+
+  /// Playback uses the existing bounded identity/catalog path and joins
+  /// already-running Detail work, including on explicit retry.
+  Future<void> discoverForPlayback({bool retry = false}) =>
+      _pending ?? load(force: retry);
+
+  /// Only cancel work started by playback if nobody else observes it.
+  /// Shared detail work is allowed to finish, but the player detaches.
+  void cancelPlaybackDiscovery(Future<void> work) {
+    if (!_disposed && !observed && identical(_pending, work)) {
+      invalidate(keepSources: true);
+    }
+  }
+
   Future<void> load({
     bool force = false,
     bool more = false,

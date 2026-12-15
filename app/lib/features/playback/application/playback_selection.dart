@@ -33,6 +33,14 @@ PlaybackSource? selectPlaybackSource(MusicItem item, ProviderSelection policy) {
   return null;
 }
 
+/// A known enabled reference is required; no global name-only search.
+/// Explicit candidates are never resolved into a different recording.
+bool canDiscoverPlayback(MusicItem item, ProviderSelection policy) =>
+    item.kind == MusicKind.track && item.source['candidate'] != true &&
+    !(item.matchStatus?.startsWith('possible') ?? false) &&
+    item.links.keys.any(policy.enabled.contains) &&
+    const {'YM', 'Y', 'SC'}.any((p) => policy.enabled.contains(p) && !item.links.containsKey(p));
+
 /// An eligible rendition and, for a video-only source, its matching audio
 /// from the same extraction. Each stream is relayed independently.
 class PlaybackVariant {

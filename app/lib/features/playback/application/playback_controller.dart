@@ -14,6 +14,8 @@ import '../domain/playback_backend.dart';
 import 'background_playback.dart';
 import 'playback_diagnostics.dart';
 import 'playback_selection.dart';
+import 'playback_discovery.dart';
+import '../../discovery/application/detail_entry.dart';
 
 typedef ResolvePlayback =
     Future<ExtractedMedia> Function(PlaybackSource source);
@@ -49,6 +51,117 @@ class PlaybackController extends Notifier<PlaybackView> {
   ExtractedMedia? _recentMedia;
   (String, String)? _recentSource;
   Timer? _expiry;
+  int _discoveryEpoch = 0;
+  DetailEntry? _discoveryEntry;
+  VoidCallback? _discoveryListener;
+  Future<void>? _discoveryWork;
+  bool _ownsDiscovery = false;
+  bool _findingSource = false;
+  MusicItem? _discoverySeed;
+
+  void _detachDiscovery({bool publish = true}) {
+    _discoveryEpoch++;
+    final entry = _discoveryEntry;
+    final listener = _discoveryListener;
+    final work = _discoveryWork;
+    if (entry != null && listener != null) entry.removeListener(listener);
+    if (entry != null && work != null && _ownsDiscovery) {
+      entry.cancelPlaybackDiscovery(work);
+    }
+    _discoveryEntry = null;
+    _discoveryListener = null;
+    _discoveryWork = null;
+    _ownsDiscovery = false;
+    _findingSource = false;
+    _discoverySeed = null;
+    if (publish && !_disposed) {
+      ref.read(playbackDiscoveryProvider.notifier).publish(const PlaybackDiscoveryView());
+    }
+  }
+
+  void cancelSourceDiscovery() => _detachDiscovery();
+
+  Future<void> retrySourceDiscovery() async {
+    final seed = _discoverySeed;
+    if (seed != null && ref.read(playbackDiscoveryProvider).exhausted) {
+      await _playTrack(seed, retryDiscovery: true);
+    }
+  }
+
+  Future<void> _discover(MusicItem seed, {required bool finding, required bool retry}) async {
+    final factory = ref.read(playbackDiscoveryEntryProvider);
+    if (factory == null) return;
+    final epoch = _discoveryEpoch;
+    final policy = ref.read(providerPolicyControllerProvider);
+    bool current() => !_disposed && epoch == _discoveryEpoch &&
+        identical(policy, ref.read(providerPolicyControllerProvider));
+    _discoverySeed = seed;
+    _findingSource = finding;
+    final entry = factory(seed);
+    if (entry == null) {
+      if (finding && current()) {
+        _findingSource = false;
+        ref.read(playbackDiscoveryProvider.notifier).publish(
+            PlaybackDiscoveryView(item: seed, exhausted: true));
+      }
+      return;
+    }
+    _discoveryEntry = entry;
+    var running = true;
+    // Require the original exact enabled anchor to survive projection. Never
+    // select an unrelated alternate or a possible candidate by name.
+    MusicItem projected() {
+      final candidate = entry.visibleItem;
+      if (candidate != null && candidate.source['candidate'] != true &&
+          !(candidate.matchStatus?.startsWith('possible') ?? false) &&
+          seed.links.entries.any((link) => policy.enabled.contains(link.key) &&
+              candidate.links[link.key] == link.value)) {
+        return candidate;
+      }
+      return seed;
+    }
+    void publish() {
+      if (!current()) return;
+      final item = projected();
+      if (_findingSource) {
+        final source = selectPlaybackSource(item, policy);
+        if (source != null) {
+          _findingSource = false;
+          unawaited(_start(PlaybackRequest(item, source)));
+        }
+      }
+      final request = state.request;
+      // Late metadata must never relabel a different or explicitly chosen
+      // alternate recording. Keep the active request object stable.
+      final visible = !_findingSource && !finding && request != null &&
+              item.links[request.source.provider] != request.source.url
+          ? seed : item;
+      ref.read(playbackDiscoveryProvider.notifier).publish(PlaybackDiscoveryView(
+        item: visible, running: running, finding: _findingSource,
+        exhausted: !running && _findingSource,
+        possibleSources: List.unmodifiable(entry.possibleSources),
+      ));
+    }
+    _discoveryListener = publish;
+    entry.addListener(publish);
+    publish();
+    _ownsDiscovery = !entry.hasPendingLoad;
+    try {
+      final work = entry.discoverForPlayback(retry: retry);
+      _discoveryWork = work;
+      await work;
+    } catch (_) {
+      // Resolution failures are surfaced as exhausted, never raw payloads.
+    } finally {
+      if (current()) {
+        running = false;
+        publish();
+        _findingSource = false;
+        _ownsDiscovery = false;
+        _discoveryWork = null;
+      }
+    }
+  }
 
   void _forgetResolution() {
     _expiry?.cancel();
@@ -69,6 +182,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     ref.listen(providerPolicyControllerProvider, (_, next) {
       _forgetResolution();
+      _detachDiscovery();
       final request = state.request;
       if (request != null && !next.enabled.contains(request.source.provider)) {
         unawaited(stop());
@@ -79,6 +193,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     ref.onDispose(() {
       _forgetResolution();
       _disposed = true;
+      _detachDiscovery(publish: false);
       background?.unbind();
       _generation++;
       _cancelQualitySwitch();
@@ -116,18 +231,31 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
 
-  Future<void> playTrack(MusicItem item) async {
-    final source = selectPlaybackSource(
-      item,
-      ref.read(providerPolicyControllerProvider),
-    );
-    if (source == null) {
-      debugDiagnostic('playback.source_selection', () => 'no_eligible_source');
-      return;
+  Future<void> playTrack(MusicItem item) => _playTrack(item);
+
+  Future<void> _playTrack(MusicItem item, {bool retryDiscovery = false}) async {
+    if (item.kind != MusicKind.track) return;
+    final policy = ref.read(providerPolicyControllerProvider);
+    final source = selectPlaybackSource(item, policy);
+    final mayFind = canDiscoverPlayback(item, policy) &&
+        ref.read(playbackDiscoveryEntryProvider) != null;
+    if (source == null && !mayFind) return;
+    // Cancel previous pending preparation, but leave an already working
+    // session audible while a different track has no known playable source.
+    if (source == null && (state.loading || state.switchingQuality)) {
+      unawaited(stop());
     }
-    await _start(
-      PlaybackRequest(item, source, possible: item.source['candidate'] == true),
-    );
+    _detachDiscovery();
+    if (source != null) {
+      final start = _start(PlaybackRequest(item, source,
+          possible: item.source['candidate'] == true));
+      if (mayFind) {
+        unawaited(_discover(item, finding: false, retry: false));
+      }
+      await start;
+    } else {
+      await _discover(item, finding: true, retry: retryDiscovery);
+    }
   }
 
   /// A possible source is explicitly selected, retaining its own native ID,
@@ -142,6 +270,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }) async {
     final policy = ref.read(providerPolicyControllerProvider);
     if (id.isEmpty || !canPlaySource(provider, url, policy.enabled)) return;
+    _detachDiscovery();
     final source = PlaybackSource(provider, url, nativeId: id);
     await _start(
       PlaybackRequest(
@@ -686,6 +815,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<void> stop() {
+    _detachDiscovery();
     _cancelQualitySwitch();
     _variants = const [];
     final generation = ++_generation;
