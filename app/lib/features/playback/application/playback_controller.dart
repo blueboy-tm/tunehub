@@ -721,11 +721,11 @@ class PlaybackController extends Notifier<PlaybackView> {
             throw const ExtractionException('provider_disabled');
           }
           stage = 'playback.format_selection';
-          now = DateTime.now().toUtc();
           // Resolve the saved preference in parallel with extraction where
           // possible; storage failure falls back to Best without blocking play.
           await preference;
           if (!_current(generation) || !_enabled(request)) return;
+          now = DateTime.now().toUtc();
           _variants = _eligibleVariants(media, request, now);
           variant = _variants.firstOrNull;
           if (!reuse && variant != null && media.cookieFile == null) {
@@ -1088,7 +1088,9 @@ class PlaybackController extends Notifier<PlaybackView> {
         } finally {
           try {
             if (_current(generation) && identical(playing, _backend) && state.switchingQuality) {
-              if (current() && pausedPrevious) await playing.play();
+              if (current() && pausedPrevious && !_pauseRequested) {
+                await playing.play();
+              }
               if (_current(generation) && identical(playing, _backend)) {
                 debugDiagnostic(
                   'playback.quality_switch',

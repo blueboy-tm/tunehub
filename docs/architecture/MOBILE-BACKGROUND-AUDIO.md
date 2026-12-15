@@ -22,8 +22,14 @@ Native notification artwork is downscaled to 512 pixels where supported.
 
 Scope: continuing an already playing audio track when pressing Home,
 switching apps or locking the screen, plus play/pause/seek/stop controls.
-Existing video-widget background pause behavior is deliberately unchanged;
-no PiP, next/previous queue or automatic playback after process death.
+Goal 6.8 candidate explicitly disables the Video widget's automatic background
+pause and foreground resume. On mobile hidden/paused lifecycle events the
+existing serialized playback controller requests mpv vid=no; resumed requests
+vid=auto, without calling play/pause or changing the logical session. This is
+best-effort and must be verified on real Release devices (including separate
+video/audio streams); suppressing decode does not guarantee lower network
+usage or native resource cost. No PiP, next/previous queue or automatic
+playback after process death.
 Android task-removal survival depends on OS/OEM behavior. Force stop and
 iOS force quit are not supported.
 

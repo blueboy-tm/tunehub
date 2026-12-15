@@ -16,16 +16,17 @@ final qualityPreferenceProvider =
     AsyncNotifierProvider<QualityPreferences, QualityPreference>(QualityPreferences.new);
 
 class QualityPreferences extends AsyncNotifier<QualityPreference> {
+  bool _saving = false;
   @override
   Future<QualityPreference> build() async =>
       await ref.watch(playbackQualityStorageProvider)?.readQualityPreference() ??
       QualityPreference.best;
 
   Future<bool> select(QualityPreference value) async {
-    if (state.isLoading) return false;
+    if (state.isLoading || _saving) return false;
     final previous = state.value ?? QualityPreference.best;
     if (previous == value) return true;
-    state = const AsyncLoading();
+    _saving = true;
     try {
       await ref.read(playbackQualityStorageProvider)?.writeQualityPreference(value);
       if (ref.mounted) state = AsyncData(value);
@@ -34,6 +35,8 @@ class QualityPreferences extends AsyncNotifier<QualityPreference> {
       // Keep saved policy on write failure, expose an actionable error to UI.
       if (ref.mounted) state = AsyncData(previous);
       return false;
+    } finally {
+      _saving = false;
     }
   }
 }

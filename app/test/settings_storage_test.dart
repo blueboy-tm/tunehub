@@ -2,9 +2,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/settings/data/settings_storage.dart';
+import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 void main() {
+  test('quality preference is durable, separate from caches and defaults safely', () async {
+    final cache = MemoryIdentityCacheStore();
+    final preferences = MemoryIdentityCacheStore();
+    final repository = LocalRepository(cache, preferences: preferences);
+    final settings = SettingsStorage(repository);
+    expect(await settings.readQualityPreference(), QualityPreference.best);
+    await settings.writeQualityPreference(QualityPreference.balanced);
+    final restored = SettingsStorage(LocalRepository(cache, preferences: preferences));
+    expect(await restored.readQualityPreference(), QualityPreference.balanced);
+    expect(await cache.read('v1:settings:playback_quality'), isNull);
+    await repository.write(Collection.settings, 'playback_quality', {'preference': 'unsupported'});
+    expect(await restored.readQualityPreference(), QualityPreference.best);
+  });
+
   test(
     'settings storage preserves existing keys and bounds across restart',
     () async {

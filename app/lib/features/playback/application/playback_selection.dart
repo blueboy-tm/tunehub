@@ -92,7 +92,7 @@ List<PlaybackVariant> playbackVariants(
   ExtractedMedia media,
   DateTime now, {
   required bool video,
-  DevicePlaybackProfile profile = DevicePlaybackProfile.desktop,
+  DevicePlaybackProfile profile = DevicePlaybackProfile.conservative,
   QualityPreference preference = QualityPreference.best,
 }) {
   if (media.cookieFile != null || _drm(media.raw['has_drm'])) return const [];
@@ -182,9 +182,15 @@ List<PlaybackVariant> preferQuality(List<PlaybackVariant> variants, QualityPrefe
       : (preference == QualityPreference.balanced ? 720 : 360);
   num? cost(PlaybackVariant v) => audio ? v.quality.bitrate : v.quality.height;
   final preferred = variants.where((v) => cost(v) != null && cost(v)! <= cap).firstOrNull;
-  final known = variants.where((v) => cost(v) != null).toList()
-      ..sort((a, b) => cost(a)!.compareTo(cost(b)!));
-  final first = preferred ?? known.firstOrNull ?? variants.first;
+  // Stable fallback: ties retain the best-quality ranking.
+  PlaybackVariant? lowest;
+  for (final variant in variants) {
+    final rate = cost(variant);
+    if (rate != null && (lowest == null || rate < cost(lowest)!)) {
+      lowest = variant;
+    }
+  }
+  final first = preferred ?? lowest ?? variants.first;
   return [first, ...variants.where((v) => !identical(v, first))];
 }
 

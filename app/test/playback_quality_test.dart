@@ -10,6 +10,9 @@ import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/features/playback/application/quality_preferences.dart';
+import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
+import 'package:tunehub_app/features/settings/data/settings_storage.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
@@ -46,7 +49,10 @@ class _Policy extends ProviderPolicyController {
   ProviderSelection build() => ProviderSelection(active: ['Y']);
 }
 
-class _Player implements VideoPlaybackBackend {
+class _Player implements VideoRenderingBackend {
+  final renderChanges = <bool>[];
+  @override
+  Future<void> setVideoRendering(bool visible) async => renderChanges.add(visible);
   final _updates = StreamController<PlaybackSnapshot>.broadcast();
   final _errors = StreamController<PlaybackFailure>.broadcast();
   @override
@@ -170,6 +176,165 @@ class _QualityUiController extends PlaybackController {
 }
 
 void main() {
+  test('device profiles exclude unsupported or excessive video and audio codecs', () {
+    final media = _media([
+      _format('opus', rate: 160),
+      _format('dolby', audio: 'ac3', rate: 384),
+      _format('unknown', audio: 'unknown', rate: 999),
+      _format('h264-720', audio: 'none', video: 'h264', height: 720),
+      _format('h264-1080', audio: 'none', video: 'h264', height: 1080),
+      _format('vp9-4k', audio: 'none', video: 'vp9', height: 2160),
+      _format('vp9-1080', audio: 'none', video: 'vp9', height: 1080),
+      _format('av1', audio: 'none', video: 'av1', height: 360),
+    ]);
+    final mobile = playbackVariants(media, _now, video: true);
+    expect(mobile.map((v) => v.format.id), ['opus', 'h264-720']);
+    final desktop = playbackVariants(media, _now, video: true,
+        profile: DevicePlaybackProfile.desktop);
+    expect(desktop.where((v) => v.quality.mode == PlaybackMode.audio)
+        .map((v) => v.format.id), containsAll(['opus', 'dolby']));
+    expect(desktop.where((v) => v.quality.mode == PlaybackMode.video)
+        .map((v) => v.quality.height), [1080, 720]);
+    expect(desktop.map((v) => v.format.id), isNot(contains('av1')));
+    expect(desktop.map((v) => v.format.id), isNot(contains('vp9-4k')));
+  });
+
+  test('presets choose real renditions without dropping eligible overrides', () {
+    final media = _media([
+      _format('high', rate: 256),
+      _format('balanced', rate: 128),
+      _format('saver', rate: 80),
+      _format('360', audio: 'none', video: 'h264', height: 360),
+      _format('720', audio: 'none', video: 'h264', height: 720),
+      _format('1080', audio: 'none', video: 'h264', height: 1080),
+    ]);
+    for (final (preference, audio, height) in [
+      (QualityPreference.best, 'high', 1080),
+      (QualityPreference.balanced, 'balanced', 720),
+      (QualityPreference.dataSaver, 'saver', 360),
+    ]) {
+      final variants = playbackVariants(media, _now, video: true,
+          profile: DevicePlaybackProfile.desktop, preference: preference);
+      expect(variants.first.format.id, audio);
+      final videos = variants.where((v) => v.quality.mode == PlaybackMode.video);
+      expect(videos.first.quality.height, height);
+      expect(videos.first.audio?.id, audio);
+      expect(variants, hasLength(6));
+    }
+    final onlyHigh = playbackVariants(_media([_format('high', rate: 256),
+        _format('lower', rate: 192)]), _now, video: false,
+        preference: QualityPreference.dataSaver);
+    expect(onlyHigh.first.format.id, 'lower');
+  });
+
+  test('saved preference selects new tracks; per-track override never persists video or quality', () async {
+    final settings = SettingsStorage(LocalRepository(MemoryIdentityCacheStore()));
+    await settings.writeQualityPreference(QualityPreference.dataSaver);
+    final players = <_Player>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(_Policy.new),
+      playbackQualityStorageProvider.overrideWithValue(settings),
+      playbackResolverProvider.overrideWithValue((_) async => _media([
+        _format('high', rate: 256),
+        _format('saver', rate: 80),
+        _format('video', audio: 'none', video: 'h264', height: 720),
+      ])),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = _Player();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(_track());
+    expect(players.single.format?.id, 'saver');
+    final choices = container.read(playbackControllerProvider).qualities;
+    await controller.switchQuality(choices.firstWhere((q) => q.mode == PlaybackMode.video));
+    expect(players.last.video?.id, 'video');
+    expect(await settings.readQualityPreference(), QualityPreference.dataSaver);
+    await controller.playTrack(_track());
+    expect(players.last.video, isNull);
+    expect(players.last.format?.id, 'saver');
+    expect(await container.read(qualityPreferenceProvider.notifier).select(QualityPreference.best), isTrue);
+    expect(await settings.readQualityPreference(), QualityPreference.best);
+    expect(players.last.format?.id, 'saver');
+    await controller.playTrack(_track());
+    expect(players.last.format?.id, 'high');
+    await controller.stop();
+  });
+
+  test('video lifecycle retains same backend and honors explicit pause on return', () async {
+    final players = <_Player>[];
+    var extractions = 0;
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(_Policy.new),
+      playbackResolverProvider.overrideWithValue((_) async {
+        extractions++;
+        return _media([_format('audio', rate: 128),
+          _format('video', audio: 'none', video: 'h264', height: 720)]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = _Player();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(_track());
+    await controller.switchQuality(container.read(playbackControllerProvider)
+        .qualities.firstWhere((q) => q.mode == PlaybackMode.video));
+    final player = players.last;
+    final request = container.read(playbackControllerProvider).request;
+    await controller.seek(const Duration(seconds: 35));
+    await controller.setVideoForeground(false);
+    expect(player.renderChanges, [true, false]);
+    expect(player.snapshot.playing, isTrue);
+    await controller.seek(const Duration(seconds: 60));
+    await controller.setVideoForeground(false);
+    expect(player.renderChanges, [true, false]);
+    await controller.pause();
+    await controller.setVideoForeground(true);
+    expect(player.renderChanges, [true, false, true]);
+    expect(player.snapshot.playing, isFalse);
+    expect(player.snapshot.position, const Duration(seconds: 60));
+    expect(container.read(playbackControllerProvider).request, same(request));
+    expect(players, hasLength(2));
+    expect(extractions, 1);
+    await controller.play();
+    expect(player.snapshot.playing, isTrue);
+    await controller.stop();
+  });
+
+  test('video selected while backgrounded suppresses rendering on the new backend', () async {
+    final players = <_Player>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(_Policy.new),
+      playbackResolverProvider.overrideWithValue((_) async => _media([
+        _format('audio', rate: 128),
+        _format('video', audio: 'none', video: 'h264', height: 720),
+      ])),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = _Player();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(_track());
+    await controller.setVideoForeground(false);
+    expect(players.single.renderChanges, isEmpty);
+    await controller.switchQuality(container.read(playbackControllerProvider)
+        .qualities.firstWhere((q) => q.mode == PlaybackMode.video));
+    expect(players.last.renderChanges, [false]);
+    expect(players.last.snapshot.playing, isTrue);
+    await controller.setVideoForeground(true);
+    expect(players.last.renderChanges, [false, true]);
+    await controller.stop();
+  });
+
   test(
     'reuses a fresh resolution on replay and invalidates on policy change',
     () async {
