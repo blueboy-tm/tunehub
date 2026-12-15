@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=TuneHub
+Exec=tunehub
+Icon=dev.tunehub.app
+Terminal=false
+Categories=AudioVideo;Audio;Player;

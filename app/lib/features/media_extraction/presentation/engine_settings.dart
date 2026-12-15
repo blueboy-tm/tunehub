@@ -118,8 +118,7 @@ class EngineSettings extends ConsumerWidget {
             onTap: desktopBusy ? null : () => _install(context, controller, approved),
           ),
         if (inventory.value case final value?
-            when value.strategy == UpdateStrategy.reviewedDesktopBundle &&
-                value.active != null &&
+            when value.active != null &&
                 value.active != value.bundled)
           ListTile(
             title: Text(

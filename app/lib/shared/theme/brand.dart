@@ -96,7 +96,7 @@ abstract final class Brand {
     );
     OutlineInputBorder inputBorder(Color color, {double width = 1}) =>
         OutlineInputBorder(
-          borderRadius: BorderRadius.circular(BrandRadius.card),
+          borderRadius: BorderRadius.circular(BrandRadius.control),
           borderSide: BorderSide(color: color, width: width),
         );
     return base.copyWith(
@@ -123,15 +123,22 @@ abstract final class Brand {
       dividerTheme: DividerThemeData(color: divider, thickness: 1, space: 1),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        fillColor: dark ? raised : surface,
+        fillColor: WidgetStateColor.resolveWith((states) =>
+            states.contains(WidgetState.disabled) ? canvas : raised),
         prefixIconColor: muted,
         suffixIconColor: muted,
+        labelStyle: TextStyle(color: muted),
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith((states) =>
+            TextStyle(color: states.contains(WidgetState.error) ? error :
+                states.contains(WidgetState.focused) ? focus : muted)),
+        hintStyle: TextStyle(color: muted),
         border: inputBorder(outline),
         enabledBorder: inputBorder(outline),
+        disabledBorder: inputBorder(divider),
         focusedBorder: inputBorder(focus, width: 2),
         errorBorder: inputBorder(error),
         focusedErrorBorder: inputBorder(error, width: 2),
-        contentPadding: const EdgeInsets.symmetric(horizontal: BrandSpace.xl, vertical: BrandSpace.lg),
+        contentPadding: const EdgeInsets.symmetric(horizontal: BrandSpace.lg, vertical: BrandSpace.lg),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(

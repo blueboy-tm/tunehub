@@ -36,8 +36,16 @@ class SourceDiscoveryPanel extends ConsumerWidget {
     final matches = discovery.matches(request);
     final possiblePlayback = request != null && request.possible &&
         item.links[request.source.provider] == request.source.url;
-    final eligible = (matches || allowStart) && !possiblePlayback
+    final verified = (matches || allowStart) && !possiblePlayback
         ? verifiedPlaybackSources(item, policy) : const <PlaybackSource>[];
+    // A committed direct source remains visible even if the item's metadata
+    // carries a possible-match status. This proves only that exact source.
+    final eligible = playback.phase == PlaybackPhase.active &&
+            matches && request != null &&
+            canPlaySource(request.source.provider, request.source.url, policy.enabled) &&
+            !verified.any((source) => source.provider == request.source.provider)
+        ? [...verified, request.source]
+        : verified;
     final ordered = sourceOrder.isEmpty ? eligible : [
       for (final provider in sourceOrder)
         ...eligible.where((s) => s.provider == provider),

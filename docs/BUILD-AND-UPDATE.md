@@ -209,7 +209,8 @@ flutter build windows --release
 These are alternatives, not a cross-compilation sequence. The desktop build
 integration prepares the pinned runtime; for manual CLI preparation or
 target-specific details see [desktop extraction/build](architecture/MEDIA-EXTRACTION.md).
-Desktop signed updates require the trusted raw Ed25519 public key via the
+The sandboxed macOS app gets new engine versions in signed app builds.
+Linux and Windows in-app engine updates require the trusted raw Ed25519 public key via the
 `TUNEHUB_DESKTOP_ENGINE_KEYS` Dart build definition (see
 [desktop trust](architecture/DESKTOP-SIGNED-RUNTIME.md)). Desktop and Android
 keys are separate trust domains. Distribution signing/notarization and native

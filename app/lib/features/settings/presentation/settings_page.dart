@@ -40,8 +40,9 @@ class SettingsScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(BrandSpace.lg),
           children: [
             _SettingsGroup(title: l.settingsAppearance, children: [
-              _ChoiceSetting(title: l.theme, child: DropdownButton<ThemeMode>(
-                key: const Key('theme-setting'), isExpanded: true,
+              _ChoiceSetting(title: l.theme, child: _SettingDropdown<ThemeMode>(
+                key: const Key('theme-setting'),
+                label: l.theme,
                 value: preferences.theme,
                 items: [
                   DropdownMenuItem(value: ThemeMode.system, child: Text(l.systemTheme)),
@@ -50,8 +51,9 @@ class SettingsScreen extends ConsumerWidget {
                 ],
                 onChanged: (mode) => prefs.update(theme: mode),
               )),
-              _ChoiceSetting(title: l.language, child: DropdownButton<String>(
-                key: const Key('language-setting'), isExpanded: true,
+              _ChoiceSetting(title: l.language, child: _SettingDropdown<String>(
+                key: const Key('language-setting'),
+                label: l.language,
                 value: localeSelectionValue(preferences.localeTag),
                 items: [
                   DropdownMenuItem(value: LocalePreference.system, child: Text(l.systemLanguage)),
@@ -192,12 +194,52 @@ class _ChoiceSetting extends StatelessWidget {
         if (subtitle != null) Text(subtitle!),
       ]);
       if (constraints.maxWidth < 480 || MediaQuery.textScalerOf(context).scale(14) > 21) {
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [label, child]);
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          label, const SizedBox(height: BrandSpace.sm), child,
+        ]);
       }
       return Row(children: [Expanded(child: label), const SizedBox(width: BrandSpace.md),
         SizedBox(width: 220, child: child)]);
     }),
   );
+}
+
+class _SettingDropdown<T> extends StatelessWidget {
+  const _SettingDropdown({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onChanged,
+  });
+
+  final String label;
+  final T value;
+  final List<DropdownMenuItem<T>> items;
+  final ValueChanged<T?>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      label: label,
+      child: DropdownButtonFormField<T>(
+        initialValue: value,
+        isExpanded: true,
+        isDense: false,
+        decoration: const InputDecoration(
+          contentPadding: EdgeInsetsDirectional.symmetric(horizontal: BrandSpace.md),
+        ),
+        dropdownColor: theme.colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(BrandRadius.control),
+        icon: const Icon(AppIcons.priorityDown),
+        iconEnabledColor: theme.colorScheme.onSurfaceVariant,
+        style: theme.textTheme.bodyMedium,
+        items: items,
+        onChanged: onChanged,
+      ),
+    );
+  }
 }
 
 final _packageInfoProvider = FutureProvider<PackageInfo>(
@@ -240,9 +282,9 @@ class _QualityPreferenceSetting extends ConsumerWidget {
     return _ChoiceSetting(
       title: l.defaultPlaybackQuality,
       subtitle: l.qualityPreferenceHint,
-      child: DropdownButton<QualityPreference>(
-        isExpanded: true,
+      child: _SettingDropdown<QualityPreference>(
         key: const Key('default-playback-quality'),
+        label: l.defaultPlaybackQuality,
         value: preference.value ?? QualityPreference.best,
         items: [for (final value in QualityPreference.values)
           DropdownMenuItem(value: value, child: Text(label(value)))],

@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/diagnostics/debug_diagnostics.dart';
@@ -18,12 +20,14 @@ class BackgroundPlayback extends BaseAudioHandler {
     required Future<bool> Function() activateSession,
     required Future<void> Function() deactivateSession,
     this.resolveArtwork,
+    this.keepAndroidPlaybackStarting = false,
   }) : _activateSession = activateSession,
        _deactivateSession = deactivateSession;
 
   final Future<bool> Function() _activateSession;
   final Future<void> Function() _deactivateSession;
   final ResolveBackgroundArtwork? resolveArtwork;
+  final bool keepAndroidPlaybackStarting;
   int _artworkGeneration = 0;
   Uri? _artUri;
   bool _sessionActive = false;
@@ -45,12 +49,15 @@ class BackgroundPlayback extends BaseAudioHandler {
       activateSession: () => session.setActive(true),
       deactivateSession: () async { await session.setActive(false); },
       resolveArtwork: (request, current) => loadBackgroundArtwork(artwork, request, current),
+      keepAndroidPlaybackStarting: defaultTargetPlatform == TargetPlatform.android,
     );
     await AudioService.init(
       builder: () => handler,
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'dev.tunehub.app.playback',
         androidNotificationChannelName: 'TuneHub playback',
+        androidNotificationIcon: 'drawable/ic_playback_notification',
+        notificationColor: Color(0xff7336db),
         // Keep the existing media notification available for background
         // resume. Stop/finish/failure publish idle, removing the service.
         androidStopForegroundOnPause: false,
@@ -206,6 +213,9 @@ class BackgroundPlayback extends BaseAudioHandler {
         : snapshot.buffering
         ? AudioProcessingState.buffering
         : AudioProcessingState.ready;
+    // Android starts the foreground service on play intent. Publish that
+    // intent while resolving or opening, before the activity can go away.
+    final playing = snapshot.playing || (keepAndroidPlaybackStarting && view.loading);
     final previous = playbackState.value;
     final switching = view.switchingQuality || view.switchingSource || view.recovering;
     final controlsChanged = _canSeek != view.canSeek || _switching != switching;
@@ -215,20 +225,21 @@ class BackgroundPlayback extends BaseAudioHandler {
     // Do not send each one across the system media-session platform channel.
     if (!changedTrack && !controlsChanged &&
         previous.processingState == processing &&
-        previous.playing == snapshot.playing &&
+        previous.playing == playing &&
         previous.updatePosition.inSeconds == snapshot.position.inSeconds &&
         previous.bufferedPosition.inSeconds == snapshot.buffered.inSeconds &&
-        (snapshot.playing || previous.updatePosition == snapshot.position)) {
+        (playing || previous.updatePosition == snapshot.position)) {
       return;
     }
     playbackState.add(PlaybackState(
       processingState: processing,
-      playing: snapshot.playing,
+      playing: playing,
       controls: [
-        if (!view.loading && !view.switchingQuality)
-          snapshot.playing ? MediaControl.pause : MediaControl.play,
+        if ((!view.loading || playing) && !view.switchingQuality)
+          playing ? MediaControl.pause : MediaControl.play,
         MediaControl.stop,
       ],
+      speed: view.loading ? 0.0 : 1.0,
       systemActions: {if (view.canSeek) MediaAction.seek},
       updatePosition: snapshot.position,
       bufferedPosition: snapshot.buffered,

@@ -437,6 +437,30 @@ void main() {
 
     tearDown(() => root.delete(recursive: true));
 
+    test('an app-only update policy keeps desktop inventory and rollback', () async {
+      final engine = store();
+      await engine.install(first, firstDigest);
+      final service = EngineUpdateService(
+        catalog: () async => engine.catalog,
+        target: target,
+        readLatest: () async => '2026.03.01',
+        desktop: () async => engine,
+        desktopInstallSupported: false,
+      );
+      final inventory = await service.inventory();
+      expect(inventory.strategy, UpdateStrategy.signedApplication);
+      expect(inventory.integrity, RuntimeIntegrity.verified);
+      expect(inventory.active?.ytDlp, '2026.02.01');
+      expect(inventory.bundled.ytDlp, '2026.01.01');
+      expect(await service.approvedUpdate(inventory), isNull);
+      expect(await service.compatibility(inventory, '2026.03.01'),
+          UpdateCompatibility.appUpdateRequired);
+      await expectLater(service.install(second, secondDigest),
+          _failure('runtime_requires_app_update'));
+      await service.rollback();
+      expect((await service.inventory()).active?.ytDlp, '2026.01.01');
+    });
+
     test(
       'rejects an untrusted manifest and a modified payload without activation',
       () async {

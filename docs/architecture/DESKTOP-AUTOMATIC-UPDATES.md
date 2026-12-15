@@ -1,5 +1,9 @@
 # Phase 2.7.4C — Automatic desktop engine updates
 
+Current app eligibility is documented in [Engine updates](ENGINE-UPDATES.md).
+The sandboxed macOS app performs informational checks and receives engine
+changes in signed app builds.
+
 Eligible desktop installations default to automatic updates when no engine
 update preference has been saved. Eligibility requires a desktop build with
 a usable TuneHub release public key. The existing `engine_updates` record

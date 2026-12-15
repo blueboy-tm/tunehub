@@ -18,8 +18,8 @@ retains the previously seen version and reports the failed attempt. Extraction
 does not query the releases endpoint.
 
 An upstream version is informational until its exact desktop component set is
-approved for the current target. Store Android builds and iOS obtain engine
-changes through signed app updates. Eligible Android standalone builds check
+approved for the current target. Store Android, iOS and sandboxed macOS builds
+obtain engine changes through signed app updates. Eligible Android standalone builds check
 their own release endpoint for signed modular engine offers. See the
 [Google Play executable code policy](https://support.google.com/googleplay/android-developer/answer/16559646)
 and [Apple App Review guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements).
@@ -69,8 +69,15 @@ and smoke tests before distributing the new bundled version.
 The steps below describe app-approved folder imports. The store also accepts
 [independently signed desktop approvals](DESKTOP-SIGNED-RUNTIME.md). Settings
 offers [manual signed downloads](DESKTOP-RUNTIME-DOWNLOADER.md) and
-[automatic signed updates](DESKTOP-AUTOMATIC-UPDATES.md) on desktop builds
+[automatic signed updates](DESKTOP-AUTOMATIC-UPDATES.md) on Linux and Windows builds
 configured with a TuneHub release public key.
+
+The checked-in macOS app uses App Sandbox. macOS applies quarantine to
+app-created executables and denies the updater's quarantine writes. Settings
+uses the signed application update policy before downloading an engine. It
+still verifies and displays the installed runtime and offers rollback for
+an existing managed engine. The desktop package retains signed archive
+verification and store support for release tooling and native fixtures.
 
 1. Review official release provenance and hashes from the pinned upstream
    repositories. The [yt-dlp release project](https://github.com/yt-dlp/yt-dlp#release-files)
@@ -85,8 +92,8 @@ configured with a TuneHub release public key.
    application bundle. The current list is empty pending a reviewed successor.
 3. Distribute the prepared tree through the normal release channel. When an
    approved successor is available, Settings accepts the full path to its local
-   prepared folder. The app must have read access to the path. A sandboxed
-   macOS app currently needs the prepared folder within its container.
+   prepared folder on supported desktop builds. The app must have read
+   access to the path.
 4. The desktop store verifies the source and staged copy, publishes an immutable
    version directory, then atomically renames a flushed activation record into
    place. Extraction, activation and rollback share a lease. A caller timeout

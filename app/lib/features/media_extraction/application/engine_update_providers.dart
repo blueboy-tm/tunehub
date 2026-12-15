@@ -58,6 +58,9 @@ final engineUpdateServiceProvider = Provider<EngineUpdateService>((ref) {
     target: target.replaceFirst('_', '-'),
     readLatest: UpstreamEngineRelease().latest,
     desktop: mobile ? null : ref.watch(desktopRuntimeStoreProvider),
+    // Both macOS app configurations run in App Sandbox. New engine
+    // executables are delivered inside the signed application bundle.
+    desktopInstallSupported: !Platform.isMacOS,
     readIosEngine: Platform.isIOS ? const IosEngineInventory().read : null,
   );
 });
@@ -89,7 +92,7 @@ final androidEngineUpdatesProvider = Provider<AndroidEngineUpdates?>((ref) {
 
 final desktopRuntimeDownloaderProvider =
     Provider<Future<DesktopRuntimeDownloader> Function()?>((ref) {
-      if ((!Platform.isMacOS && !Platform.isLinux && !Platform.isWindows) ||
+      if ((!Platform.isLinux && !Platform.isWindows) ||
           !DesktopRuntimeTrust.fromBuild().canVerify) {
         return null;
       }

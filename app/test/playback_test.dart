@@ -267,6 +267,13 @@ void main() {
     expect(players.single.opens, 1);
     expect(tester.widget<ListTile>(scRow).selected, isTrue);
     expect(find.descendant(of: scRow, matching: find.text('Current stream')), findsOneWidget);
+    container.read(playbackDiscoveryProvider.notifier).publish(
+      PlaybackDiscoveryView(item: track('Selected recording', {'Spotify': spotify})),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(scRow).selected, isTrue);
+    expect(find.text('No verified playable options yet.'), findsNothing);
+    expect(find.text('Spotify'), findsNothing);
     await tester.tap(find.byKey(const Key('close-player-sheet')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('open-fixture-picker')), findsOneWidget);
@@ -619,6 +626,7 @@ void main() {
     final background = BackgroundPlayback(
       activateSession: () async => true,
       deactivateSession: () async {},
+      keepAndroidPlaybackStarting: true,
     );
     final backend = FakeBackend();
     final container = ProviderContainer(overrides: [
@@ -632,12 +640,15 @@ void main() {
     final pending = controller.playTrack(track('Fixture', {'SC': sc}));
     await pumpEventQueue();
     expect(background.playbackState.value.processingState, AudioProcessingState.loading);
+    expect(background.playbackState.value.playing, isTrue);
+    expect(background.playbackState.value.controls, contains(MediaControl.pause));
     final paused = background.pause();
     gate.complete(media([format('251')]));
     await Future.wait([pending, paused]);
     expect(backend.opens, 0);
     expect(backend.disposed, isTrue);
     expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+    expect(background.playbackState.value.playing, isFalse);
     expect(background.mediaItem.value, isNull);
   });
 

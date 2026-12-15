@@ -19,6 +19,10 @@ not provider URLs or credentials. Artwork uses existing provider-policy-aware
 selection and cache, with bounded attempts; it loads independently of audio.
 Track changes, stop and provider-policy changes invalidate late artwork.
 Native notification artwork is downscaled to 512 pixels where supported.
+On Android, an explicit play of a selected source publishes play intent
+with a loading state as soon as extraction starts. This lets Android
+promote the media service while the activity is still in the foreground.
+Pause and stop cancel an unfinished open.
 
 Scope: continuing an already playing audio track when pressing Home,
 switching apps or locking the screen, plus play/pause/seek/stop controls.
@@ -41,6 +45,8 @@ Run flutter analyze and flutter test test/playback_test.dart
 test/playback_quality_test.dart. Then install Release on each device.
 
 - Start YM/Y/SC audio and confirm audible output; Home and lock for 60+ seconds.
+- On Android, press Home while a selected source is still being prepared.
+  Verify the foreground service stays active and audio starts when ready.
 - Confirm playback position advances and returning to app uses the same track.
 - Use lock-screen/notification play/pause/seek/stop. Stop and end-of-track
   must remove the active notification; no new extraction on resume.

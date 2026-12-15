@@ -1,5 +1,9 @@
 # Phase 2.7.4B — Desktop signed runtime downloader
 
+Current app eligibility is documented in [Engine updates](ENGINE-UPDATES.md).
+The protocol and fixture coverage below include macOS. The sandboxed macOS
+app delivers engine changes in signed app builds.
+
 Desktop Settings can check for an approved successor and manually download and
 activate it. The app uses the existing [signed runtime trust and store](DESKTOP-SIGNED-RUNTIME.md).
 A build configured with a TuneHub desktop release public key can accept

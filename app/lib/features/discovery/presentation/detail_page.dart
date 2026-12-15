@@ -271,7 +271,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                       ),
                       sliver: SliverToBoxAdapter(
                         child: Wrap(
-                          spacing: 8,
+                          spacing: BrandSpace.sm,
+                          runSpacing: BrandSpace.sm,
                           children: [
                             for (final type in [
                               ReleaseType.track,
@@ -583,9 +584,11 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                 icon: const Icon(AppIcons.play),
                 label: Text(playable ? l.play : canFind ? l.findPlayableSource : l.noPlayableSource),
               ),
-              if (sourcePicker != null && (playable || canFind))
+              if (sourcePicker != null && (playable || canFind)) ...[
+                const SizedBox(height: BrandSpace.sm),
                 OutlinedButton.icon(onPressed: () => sourcePicker(context, item),
                     icon: const Icon(AppIcons.arrowsClockwise), label: Text(l.sourceSelection)),
+              ],
             ],
           ],
         );

@@ -38,10 +38,17 @@ export formats. Do not pretend the complete 134-file kit was imported.
 SVG masters are sufficient for starting UI development. Do not recreate
 the wordmark via text, mirror it for RTL, recolor gradients or alter aspect
 ratio. Use appropriate variant, clear space, accessible name and size.
-Native launcher icons remain current until a focused platform integration
-task in 6.2/6.11; use supplied platform exports or reproducible rasterization
-of verified masters, validate adaptive masks and iOS opacity; do not add
-rounded corners to iOS icons. Review branding rights before distribution.
+The native launchers use the supplied exports from the ZIP identified above.
+Android uses the kit's legacy PNGs and density-specific adaptive layers for
+API 26 and up, with a foreground inset to keep the orbit inside the 66 dp
+safe zone. iOS uses the opaque square exports at matching sizes and
+`sips -z <pixels> <pixels>` on the 1024 px iOS export for the remaining
+catalog slots. macOS uses the rounded desktop PNGs, and Windows consumes the
+desktop ICO through the existing resource. The Linux bundle carries the
+256 px desktop PNG and a desktop entry under `share/`. A system installer
+can register those files in the standard icon and applications directories
+and put the `tunehub` executable on PATH. The portable GTK window loads its
+bundled icon.
 
 ## Provider vectors
 

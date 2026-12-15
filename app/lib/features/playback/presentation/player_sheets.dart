@@ -75,10 +75,12 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
     final request = view.request;
     final resolved = discovery.item;
     final same = resolved != null && samePlaybackRecording(seed, resolved, policy);
-    final current = same ? discovery : request != null && !request.possible &&
-        samePlaybackRecording(seed, request.item, policy)
-        ? PlaybackDiscoveryView(item: request.item)
-        : PlaybackDiscoveryView(item: seed);
+    final seedIsPlaying = request != null &&
+        (identical(seed, request.item) ||
+            samePlaybackRecording(seed, request.item, policy));
+    final current = same && (!seedIsPlaying || discovery.matches(request))
+        ? discovery
+        : PlaybackDiscoveryView(item: seedIsPlaying ? request.item : seed);
     final item = current.item!;
     for (final provider in policy.priority.where(item.links.containsKey)) {
       if (!_order.contains(provider)) _order.add(provider);

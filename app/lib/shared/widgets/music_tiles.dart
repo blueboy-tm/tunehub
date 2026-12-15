@@ -136,6 +136,14 @@ class _ItemTileState extends ConsumerState<ItemTile> {
       ArtworkContext.thumbnail,
     ).firstOrNull;
     final actions = ItemActions(item: item, menuKey: _menuKey);
+    final subtitle = [
+      if (current) playing ? l.playingThisTrack : l.currentTrack,
+      if (item.kind == MusicKind.track && !playable) l.noPlayableSource,
+      if (item.source['candidate'] == true) l.unverifiedCandidate,
+      if (item.source['credit_role'] == 'featured') l.featuredArtist,
+      if (item.artists.isNotEmpty) item.artists.join(', '),
+    ].join('\n');
+    final providers = selection.priority.where(item.links.containsKey).toList();
     return GestureDetector(
       onSecondaryTap: () => _menuKey.currentState?.showButtonMenu(),
       child: ListTile(
@@ -154,23 +162,34 @@ class _ItemTileState extends ConsumerState<ItemTile> {
             ? AppLocalizations.of(context)!.numberedTrack(position, item.name)
             : item.name,
       ),
-      subtitle: Text(
-        [
-          if (current) playing ? l.playingThisTrack : l.currentTrack,
-          if (item.kind == MusicKind.track && !playable)
-            AppLocalizations.of(context)!.noPlayableSource,
-          if (item.source['candidate'] == true)
-            AppLocalizations.of(context)!.unverifiedCandidate,
-          if (item.source['credit_role'] == 'featured')
-            AppLocalizations.of(context)!.featuredArtist,
-          if (item.artists.isNotEmpty) item.artists.join(', '),
-          selection.priority
-              .where(item.links.containsKey)
-              .map((key) => providerNames[key])
-              .join(' · '),
-        ].where((value) => value.isNotEmpty).join('\n'),
-        maxLines: widget.compact ? 3 : null,
-        overflow: widget.compact ? TextOverflow.ellipsis : null,
+      subtitle: subtitle.isEmpty && providers.isEmpty ? null : Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (subtitle.isNotEmpty)
+            Text(subtitle, maxLines: widget.compact ? 3 : null,
+                overflow: widget.compact ? TextOverflow.ellipsis : null),
+          if (providers.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(top: subtitle.isEmpty ? 0 : BrandSpace.xs),
+              child: Wrap(
+                spacing: BrandSpace.sm,
+                runSpacing: BrandSpace.xs,
+                children: [
+                  for (final provider in providers)
+                    Tooltip(
+                      message: providerNames[provider] ?? provider,
+                      excludeFromSemantics: true,
+                      child: ProviderMark(
+                        provider: provider,
+                        size: 14,
+                        muted: !selection.enabled.contains(provider),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+        ],
       ),
       trailing: widget.compact && playable && MediaQuery.sizeOf(context).width >= 340
           ? Row(mainAxisSize: MainAxisSize.min, children: [

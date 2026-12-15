@@ -17,6 +17,7 @@ class EngineUpdateService {
     required this.target,
     required this.readLatest,
     this.desktop,
+    this.desktopInstallSupported = true,
     this.readIosEngine,
     this.clock = DateTime.now,
   });
@@ -25,6 +26,7 @@ class EngineUpdateService {
   final String target;
   final Future<String> Function() readLatest;
   final Future<DesktopRuntimeStore> Function()? desktop;
+  final bool desktopInstallSupported;
   final Future<IosEngineStatus> Function()? readIosEngine;
   final DateTime Function() clock;
   EngineReleaseCheck? _cached;
@@ -142,7 +144,9 @@ class EngineUpdateService {
       bundled: bundled,
       active: active,
       integrity: integrity,
-      strategy: UpdateStrategy.reviewedDesktopBundle,
+      strategy: desktopInstallSupported
+          ? UpdateStrategy.reviewedDesktopBundle
+          : UpdateStrategy.signedApplication,
     );
   }
 
@@ -194,7 +198,7 @@ class EngineUpdateService {
 
   Future<void> install(Directory source, String manifestDigest) async {
     final loadDesktop = desktop;
-    if (loadDesktop == null) {
+    if (loadDesktop == null || !desktopInstallSupported) {
       throw const RuntimeException('runtime_requires_app_update');
     }
     await (await loadDesktop()).install(source, manifestDigest);
