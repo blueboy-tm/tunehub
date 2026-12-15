@@ -367,5 +367,17 @@
   "storageSettingsHint": "مدیریت کش قابل پاک‌سازی و محدودیت‌های حافظه.",
   "appVersionUnavailable": "نسخه ساخت برنامه در این پلتفرم گزارش نشده است.",
   "openSourceLicenses": "مجوزهای کتابخانه‌های ثالث",
-  "runtimeTechnicalDetails": "جزئیات فنی موتور"
+  "runtimeTechnicalDetails": "جزئیات فنی موتور",
+  "cacheUsageOverview": "مصرف کش",
+  "refreshCacheUsage": "تازه‌سازی مصرف کش",
+  "cacheDatabaseFiles": "فایل‌های کش اطلاعات",
+  "cacheMeasurementUnavailable": "اندازه‌گیری نشده",
+  "cacheSeparateMeasurements": "فایل‌های دیسک و حافظه تصاویر جداگانه اندازه‌گیری می‌شوند؛ تخمین دسته‌ها با هم جمع نمی‌شوند.",
+  "cacheCategoryScopeHint": "آمار زیر مربوط به همه منابع است. منبع و دسته‌های پاک‌سازی را انتخاب کنید. کش‌های مشترک حافظه ممکن است با هم پاک شوند.",
+  "clearSelectedConfirmation": "کش انتخاب‌شده پاک شود؟",
+  "cacheClearScope": "محدوده انتخاب‌شده: {scope}",
+  "cacheCountAndSize": "{count} مورد · {size}",
+  "cacheEstimatedCountAndSize": "{count} مورد · حدود {size}",
+  "kibibytes": "{value} KiB",
+  "gibibytes": "{value} GiB"
 }

@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' show NumberFormat;
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/cache/application/cache_controller.dart';
@@ -16,6 +20,8 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
   final selected = <CacheCategory>{};
   String? provider;
   bool busy = false;
+  bool inspecting = true;
+  bool confirming = false;
   String? error;
   Map<CacheCategory, CacheUsage> usage = {};
   int? fileBytes;
@@ -26,6 +32,11 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
   }
 
   Future<void> _inspect() async {
+    if (!mounted) return;
+    setState(() {
+      inspecting = true;
+      error = null;
+    });
     try {
       final result = await ref.read(cacheControllerProvider).inspect();
       if (mounted) {
@@ -36,6 +47,8 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => error = 'inspect');
+    } finally {
+      if (mounted) setState(() => inspecting = false);
     }
   }
 
@@ -44,15 +57,20 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     bool expired = false,
     bool all = false,
   }) async {
-    if (busy) return;
-    if (all) {
+    if (busy || inspecting || confirming) return;
+    final scope = all ? null : provider;
+    if (!expired) {
+      setState(() => confirming = true);
       final yes = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-          title: Text(AppLocalizations.of(c)!.clearAllCacheConfirmation),
-          content: Text(
+          title: Text(all ? AppLocalizations.of(c)!.clearAllCacheConfirmation
+              : AppLocalizations.of(c)!.clearSelectedConfirmation),
+          content: Text([
+            AppLocalizations.of(c)!.cacheClearScope(scope == null
+                ? AppLocalizations.of(c)!.allProviders : providerNames[scope] ?? scope),
             AppLocalizations.of(c)!.cacheClearPreservesSettings,
-          ),
+          ].join('\n\n')),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(c, false),
@@ -65,7 +83,9 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
           ],
         ),
       );
-      if (yes != true || !mounted) return;
+      if (!mounted) return;
+      setState(() => confirming = false);
+      if (yes != true) return;
     }
     setState(() {
       busy = true;
@@ -75,7 +95,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       await ref.read(cacheControllerProvider).clear(
         CacheSelection(
           categories,
-          provider: all ? null : provider,
+          provider: scope,
           expiredOnly: expired,
         ),
       );
@@ -92,20 +112,53 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     final images = PaintingBinding.instance.imageCache;
     final limits = ref.watch(cacheLimitsProvider);
     final controller = ref.read(cacheControllerProvider);
+    final l = AppLocalizations.of(context)!;
+    final locked = busy || inspecting || confirming;
     return Scaffold(
       appBar: AppBar(
         title: Text(AppLocalizations.of(context)!.storageAndCache),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: SafeArea(child: Center(child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: ListView(
+        key: const PageStorageKey('storage-scroll'),
+        padding: const EdgeInsets.all(BrandSpace.lg),
         children: [
-          if (fileBytes != null)
-            Text(
-              AppLocalizations.of(context)!.cacheFileBytes(fileBytes!),
-            ),
-          Text(
-            AppLocalizations.of(context)!.decodedImagesUsage(images.currentSize, images.currentSizeBytes),
-          ),
+          Card(child: Padding(padding: const EdgeInsets.all(BrandSpace.lg),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [Expanded(child: Text(l.cacheUsageOverview,
+                  style: Theme.of(context).textTheme.titleLarge)),
+                IconButton(tooltip: l.refreshCacheUsage,
+                    onPressed: locked ? null : _inspect, icon: const Icon(AppIcons.arrowClockwise)),
+              ]),
+              if (inspecting || busy) LinearProgressIndicator(
+                  value: MediaQuery.disableAnimationsOf(context) ? 0 : null),
+              _UsageLine(label: l.cacheDatabaseFiles,
+                  value: fileBytes == null ? l.cacheMeasurementUnavailable : cacheBytes(context, fileBytes!)),
+              _UsageLine(label: l.artworkFiles,
+                  value: usage[CacheCategory.artwork] == null ? l.cacheMeasurementUnavailable
+                      : cacheBytes(context, usage[CacheCategory.artwork]!.bytes)),
+              _UsageLine(label: l.decodedArtwork,
+                  value: cacheBytes(context, images.currentSizeBytes)),
+              Text(l.cacheSeparateMeasurements, style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          )),
+          const SizedBox(height: BrandSpace.md),
+          Text(l.cacheClearPreservesSettings),
+          Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
+            FilledButton(onPressed: locked ? null : () => _clear(CacheCategory.values.toSet(), all: true),
+                child: Text(l.clearAllCache)),
+            OutlinedButton(onPressed: locked ? null : () => _clear(CacheCategory.values.toSet(), expired: true, all: true),
+                child: Text(l.clearExpired)),
+          ]),
+          if (error != null) Padding(padding: const EdgeInsets.all(BrandSpace.sm),
+            child: Semantics(liveRegion: true, child: Text(error == 'inspect' ? l.cacheInspectFailed : l.cacheClearFailed))),
+          const SizedBox(height: BrandSpace.lg),
+          Card(child: ExpansionTile(
+            key: const PageStorageKey('storage-advanced'),
+            title: Text(l.settingsAdvanced),
+            children: [
+              Padding(padding: const EdgeInsets.all(BrandSpace.md), child: Text(l.cacheCategoryScopeHint)),
           ListTile(
             title: Text(AppLocalizations.of(context)!.searchCacheLimit),
             trailing: DropdownButton<int>(
@@ -120,7 +173,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 }.toList()..sort())
                   DropdownMenuItem(value: count, child: Text(MaterialLocalizations.of(context).formatDecimal(count))),
               ],
-              onChanged: busy
+              onChanged: locked
                   ? null
                   : (limit) {
                       if (limit != null) {
@@ -143,7 +196,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 }.toList()..sort())
                   DropdownMenuItem(value: size, child: Text(AppLocalizations.of(context)!.mebibytes(MaterialLocalizations.of(context).formatDecimal(size)))),
               ],
-              onChanged: busy
+              onChanged: locked
                   ? null
                   : (size) {
                       if (size != null) {
@@ -164,7 +217,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 for (final p in providerNames.entries)
                   DropdownMenuItem(value: p.key, child: Text(p.value)),
               ],
-              onChanged: busy
+              onChanged: locked
                   ? null
                   : (v) => setState(() => provider = v == 'all' ? null : v),
             ),
@@ -180,15 +233,14 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                 CacheCategory.decodedArtwork => AppLocalizations.of(context)!.decodedArtwork,
                 CacheCategory.artwork => AppLocalizations.of(context)!.artworkFiles,
               }),
-              subtitle: Text(
-                usage[c] == null
-                    ? '…'
-                    : c == CacheCategory.search
-                        ? AppLocalizations.of(context)!.cacheEntries(usage[c]!.entries)
-                        : AppLocalizations.of(context)!.cacheEntriesAndBytes(usage[c]!.entries, usage[c]!.bytes),
-              ),
+              subtitle: Text(c == CacheCategory.decodedArtwork
+                  ? l.cacheCountAndSize(images.currentSize, cacheBytes(context, images.currentSizeBytes))
+                  : usage[c] == null ? l.cacheMeasurementUnavailable
+                  : c == CacheCategory.search ? l.cacheEntries(usage[c]!.entries)
+                  : c == CacheCategory.artwork ? l.cacheCountAndSize(usage[c]!.entries, cacheBytes(context, usage[c]!.bytes))
+                  : l.cacheEstimatedCountAndSize(usage[c]!.entries, cacheBytes(context, usage[c]!.bytes))),
               value: selected.contains(c),
-              onChanged: busy
+              onChanged: locked
                   ? null
                   : (yes) => setState(() {
                       if (yes == true) {
@@ -198,35 +250,38 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                       }
                     }),
             ),
-          if (error != null)
-            Text(error == 'inspect'
-                ? AppLocalizations.of(context)!.cacheInspectFailed
-                : AppLocalizations.of(context)!.cacheClearFailed),
-          if (busy) const LinearProgressIndicator(),
-          FilledButton(
-            onPressed: busy || selected.isEmpty
-                ? null
-                : () => _clear({...selected}),
-            child: Text(
-              AppLocalizations.of(context)!.clearSelected,
-            ),
-          ),
-          TextButton(
-            onPressed: busy
-                ? null
-                : () => _clear(CacheCategory.values.toSet(), expired: true),
-            child: Text(AppLocalizations.of(context)!.clearExpired),
-          ),
-          TextButton(
-            onPressed: busy
-                ? null
-                : () => _clear(CacheCategory.values.toSet(), all: true),
-            child: Text(
-              AppLocalizations.of(context)!.clearAllCache,
-            ),
-          ),
+              Padding(padding: const EdgeInsets.all(BrandSpace.md), child: FilledButton(
+                onPressed: locked || selected.isEmpty ? null : () => _clear({...selected}),
+                child: Text(l.clearSelected),
+              )),
+            ],
+          )),
         ],
-      ),
+      )))),
     );
   }
+}
+
+/// IEC units; no totals that mix physical file sizes, JSON estimates and RAM.
+String cacheBytes(BuildContext context, int bytes) {
+  final value = bytes < 0 ? 0 : bytes;
+  final l = AppLocalizations.of(context)!;
+  final format = NumberFormat.decimalPatternDigits(
+      locale: Localizations.localeOf(context).toLanguageTag(), decimalDigits: 1);
+  if (value >= 1024 * 1024 * 1024) return l.gibibytes(format.format(value / (1024 * 1024 * 1024)));
+  if (value >= 1024 * 1024) return l.mebibytes(format.format(value / (1024 * 1024)));
+  if (value >= 1024) return l.kibibytes(format.format(value / 1024));
+  return l.engineByteCount(value);
+}
+
+class _UsageLine extends StatelessWidget {
+  const _UsageLine({required this.label, required this.value});
+  final String label, value;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: BrandSpace.sm),
+    child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: BrandSpace.md,
+        runSpacing: BrandSpace.xs, children: [Text(label),
+          Text(value, style: Theme.of(context).textTheme.titleMedium)]),
+  );
 }
