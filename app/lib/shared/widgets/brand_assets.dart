@@ -8,6 +8,21 @@ abstract final class BrandAssets {
   static const mark = 'assets/branding/tunehub/svg/mark-color.svg';
   static const darkLogo = 'assets/branding/tunehub/svg/logo-dark.svg';
   static const lightLogo = 'assets/branding/tunehub/svg/logo-light.svg';
+  /// Brand-family tints with contrast-adjusted light variants. These remain
+  /// candidate development colorways pending official release review.
+  static const providerColors = <String, (Color, Color)>{
+    'Y': (Color(0xffd60026), Color(0xffff4050)),
+    'YM': (Color(0xffd60026), Color(0xffff4050)),
+    'Spotify': (Color(0xff087e3c), Color(0xff1ed760)),
+    'SC': (Color(0xffb94a00), Color(0xffff7b29)),
+  };
+
+  static Color providerColor(String provider, ThemeData theme, {bool muted = false}) {
+    final pair = providerColors[provider];
+    if (muted || pair == null) return theme.colorScheme.onSurfaceVariant;
+    return theme.brightness == Brightness.dark ? pair.$2 : pair.$1;
+  }
+
   static const providers = <String, String>{
     'Y': 'assets/branding/providers/youtube/icon.svg',
     'YM': 'assets/branding/providers/youtube_music/icon.svg',
@@ -47,15 +62,16 @@ class TuneHubLogo extends StatelessWidget {
 
 /// Provider identity is independent of playback availability or policy.
 class ProviderMark extends StatelessWidget {
-  const ProviderMark({super.key, required this.provider, this.size = 24});
+  const ProviderMark({super.key, required this.provider, this.size = 24, this.muted = false});
   final String provider;
   final double size;
+  final bool muted;
 
   @override
   Widget build(BuildContext context) {
     final name = providerNames[provider] ?? provider;
     final asset = BrandAssets.providers[provider];
-    final color = Theme.of(context).colorScheme.onSurface;
+    final color = BrandAssets.providerColor(provider, Theme.of(context), muted: muted);
     Widget fallback() => FittedBox(child: Text(name));
     return Semantics(
       label: name,
@@ -70,7 +86,7 @@ class ProviderMark extends StatelessWidget {
                 fit: BoxFit.contain,
                 excludeFromSemantics: true,
                 matchTextDirection: false,
-                // Monochrome development vectors: retain recognizable shape.
+                // Brand-family color preserves the existing vector shape.
                 colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
                 placeholderBuilder: (_) => fallback(),
                 errorBuilder: (_, _, _) => fallback(),

@@ -82,6 +82,9 @@ branding require them. Before public distribution review:
 
 These references guide asset use; they do not establish permission for
 TuneHub's unofficial provider access or authorize media redistribution.
+Owner requests recognizable red YouTube/YM, green Spotify and orange SoundCloud
+candidate colorways with contrast-adjusted light/dark variants. Disabled marks
+are muted and separately labeled. Official-brand approval remains a release gate.
 No generated approximation of a service logo, no distortion, stretching,
 rotation, arbitrary gradient recoloring, busy artwork overlay or logo
 as part of TuneHub's own brand. Use permitted colorway and adequate

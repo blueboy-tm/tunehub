@@ -59,7 +59,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       const SizedBox(height: 20),
                       Row(
                         children: [
-                          Expanded(child: TextField(
+                          Expanded(
+                            child: TextField(
                         key: const Key('search-field'),
                         controller: _input,
                         focusNode: _focus,
@@ -84,9 +85,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   },
                                 ),
                         ),
-                          )),
+                            ),
+                          ),
                           const SizedBox(width: 8),
-                          IconButton(
+                          IconButton.filledTonal(
             tooltip: AppLocalizations.of(context)!.searchHistory,
             icon: const Icon(AppIcons.history),
             onPressed: () async {

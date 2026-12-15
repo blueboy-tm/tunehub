@@ -34,7 +34,12 @@ class MiniPlayer extends ConsumerWidget {
     return Material(
       elevation: 0,
       color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      child: SafeArea(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: Brand.panelGradient(Theme.of(context)),
+          border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+        ),
+        child: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: BrandSpace.md, vertical: BrandSpace.xs),
@@ -85,6 +90,7 @@ class MiniPlayer extends ConsumerWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }

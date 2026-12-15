@@ -93,3 +93,6 @@ The pinned flutter_svg renderer needs `flutter pub get` and the resolved
 `flutter test test/design_system_shell_test.dart test/widget_test.dart test/playback_test.dart`
 then the full suite. Visual review on narrow/wide physical targets and
 light/dark/RTL is required; static contrast is not native evidence.
+
+Visual refinement uses pinned `phosphor_flutter: 2.1.0` (MIT). Resolve and
+review the lockfile on the host; use `AppIcons` for explicit app icons.

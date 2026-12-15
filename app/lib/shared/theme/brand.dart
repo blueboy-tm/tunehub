@@ -11,6 +11,13 @@ abstract final class Brand {
   static const seed = violet;
   static const paper = Color(0xfff7f8fc);
 
+  /// Quiet tonal finish; no per-row blur, shaders or animated decoration.
+  static LinearGradient panelGradient(ThemeData theme) => LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [theme.colorScheme.surfaceContainerHigh, theme.colorScheme.surface],
+  );
+
   static ThemeData theme(Brightness brightness) {
     final dark = brightness == Brightness.dark;
     final canvas = dark ? night : paper;
@@ -67,6 +74,10 @@ abstract final class Brand {
     final rounded = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(BrandRadius.card),
     );
+    final selectedSurface = Color.alphaBlend(accent.withValues(alpha: dark ? .13 : .09), surface);
+    final selectionShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(BrandRadius.control),
+    );
     OutlineInputBorder inputBorder(Color color, {double width = 1}) =>
         OutlineInputBorder(
           borderRadius: BorderRadius.circular(BrandRadius.card),
@@ -74,9 +85,9 @@ abstract final class Brand {
         );
     return base.copyWith(
       textTheme: base.textTheme.copyWith(
-        headlineLarge: base.textTheme.headlineLarge?.copyWith(fontSize: 32, fontWeight: FontWeight.w700),
-        headlineMedium: base.textTheme.headlineMedium?.copyWith(fontSize: 28, fontWeight: FontWeight.w700),
-        titleLarge: base.textTheme.titleLarge?.copyWith(fontSize: 22, fontWeight: FontWeight.w600),
+        headlineLarge: base.textTheme.headlineLarge?.copyWith(fontSize: 34, fontWeight: FontWeight.w700, height: 1.15),
+        headlineMedium: base.textTheme.headlineMedium?.copyWith(fontSize: 28, fontWeight: FontWeight.w700, height: 1.2),
+        titleLarge: base.textTheme.titleLarge?.copyWith(fontSize: 24, fontWeight: FontWeight.w600, height: 1.25),
         titleMedium: base.textTheme.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
         bodyMedium: base.textTheme.bodyMedium?.copyWith(fontSize: 14),
       ),
@@ -90,19 +101,21 @@ abstract final class Brand {
       cardTheme: CardThemeData(
         color: surface,
         elevation: 0,
-        shape: rounded,
+        shape: rounded.copyWith(side: BorderSide(color: divider.withValues(alpha: .65))),
         margin: EdgeInsets.zero,
       ),
       dividerTheme: DividerThemeData(color: divider, thickness: 1, space: 1),
       inputDecorationTheme: InputDecorationThemeData(
         filled: true,
-        fillColor: surface,
+        fillColor: dark ? raised : surface,
+        prefixIconColor: muted,
+        suffixIconColor: muted,
         border: inputBorder(outline),
         enabledBorder: inputBorder(outline),
         focusedBorder: inputBorder(focus, width: 2),
         errorBorder: inputBorder(error),
         focusedErrorBorder: inputBorder(error, width: 2),
-        contentPadding: const EdgeInsets.symmetric(horizontal: BrandSpace.lg, vertical: BrandSpace.md),
+        contentPadding: const EdgeInsets.symmetric(horizontal: BrandSpace.xl, vertical: BrandSpace.lg),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
@@ -128,7 +141,8 @@ abstract final class Brand {
       ),
       chipTheme: base.chipTheme.copyWith(
         backgroundColor: surface,
-        selectedColor: raised,
+        selectedColor: selectedSurface,
+        checkmarkColor: accent,
         side: BorderSide(color: outline),
         shape: const StadiumBorder(),
         labelStyle: TextStyle(color: text),
@@ -140,17 +154,34 @@ abstract final class Brand {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: surface,
-        indicatorColor: raised,
+        indicatorColor: selectedSurface,
+        indicatorShape: selectionShape,
+        iconTheme: WidgetStateProperty.resolveWith((states) => IconThemeData(
+          size: 24,
+          color: states.contains(WidgetState.selected) ? accent : muted,
+        )),
         elevation: 0,
         labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
       ),
       navigationRailTheme: NavigationRailThemeData(
-        backgroundColor: surface,
-        indicatorColor: raised,
-        selectedIconTheme: IconThemeData(color: accent),
+        backgroundColor: Colors.transparent,
+        useIndicator: true,
+        indicatorColor: selectedSurface,
+        indicatorShape: selectionShape,
+        selectedIconTheme: IconThemeData(color: accent, size: 24),
         selectedLabelTextStyle: TextStyle(color: accent, fontWeight: FontWeight.w600),
-        unselectedIconTheme: IconThemeData(color: muted),
+        unselectedIconTheme: IconThemeData(color: muted, size: 24),
         unselectedLabelTextStyle: TextStyle(color: muted),
+      ),
+      sliderTheme: base.sliderTheme.copyWith(
+        trackHeight: 3,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 20),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: accent,
+        linearTrackColor: raised,
+        linearMinHeight: 2,
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: raised,
@@ -173,7 +204,7 @@ abstract final class BrandSpace {
 }
 
 abstract final class BrandRadius {
-  static const double control = 8, card = 12, panel = 16, hero = 24;
+  static const double control = 12, card = 16, panel = 24, hero = 24;
 }
 
 @immutable

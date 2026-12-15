@@ -6,6 +6,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 
@@ -37,6 +38,22 @@ void main() {
       final fill = theme.filledButtonTheme.style!.backgroundColor!.resolve({})!;
       final onFill = theme.filledButtonTheme.style!.foregroundColor!.resolve({})!;
       expect(contrast(fill, onFill), greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  test('provider colors are distinct from status and meet icon contrast', () {
+    for (final brightness in Brightness.values) {
+      final theme = Brand.theme(brightness);
+      final colors = theme.colorScheme;
+      expect(BrandAssets.providerColor('Y', theme), BrandAssets.providerColor('YM', theme));
+      expect(BrandAssets.providerColor('Spotify', theme), isNot(BrandAssets.providerColor('SC', theme)));
+      for (final provider in BrandAssets.providers.keys) {
+        final color = BrandAssets.providerColor(provider, theme);
+        for (final surface in [colors.surface, colors.surfaceContainerHigh, theme.scaffoldBackgroundColor]) {
+          expect(contrast(color, surface), greaterThanOrEqualTo(3), reason: '$brightness $provider');
+        }
+        expect(BrandAssets.providerColor(provider, theme, muted: true), colors.onSurfaceVariant);
+      }
     }
   });
 
@@ -111,9 +128,15 @@ void main() {
     expect(find.text('Recent fixture'), findsOneWidget);
     expect(find.text('Player fixture'), findsOneWidget);
     tester.view.physicalSize = const Size(1280, 840);
-    await tester.pumpAndSettle();
+    await tester.pump();
     final rail = find.byKey(const Key('shell-rail'));
     expect(tester.widget<NavigationRail>(rail).extended, isTrue);
+    expect(tester.getSize(rail).width, 232);
+    final expandedIconX = tester.getCenter(find.byIcon(AppIcons.historyActive)).dx;
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getSize(rail).width, 232);
+    expect(tester.getCenter(find.byIcon(AppIcons.historyActive)).dx, expandedIconX);
+    await tester.pumpAndSettle();
     tester.widget<NavigationRail>(rail).onDestinationSelected!(0);
     await tester.pumpAndSettle();
     expect(find.text('Detail fixture'), findsOneWidget);
@@ -121,8 +144,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('retained query'), findsOneWidget);
     tester.view.physicalSize = const Size(700, 840);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(tester.widget<NavigationRail>(rail).extended, isFalse);
+    expect(tester.getSize(rail).width, 80);
+    final compactIconX = tester.getCenter(find.byIcon(AppIcons.searchActive)).dx;
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getSize(rail).width, 80);
+    expect(tester.getCenter(find.byIcon(AppIcons.searchActive)).dx, compactIconX);
+    await tester.pumpAndSettle();
     expect(find.text('retained query'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });

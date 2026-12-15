@@ -67,7 +67,7 @@ Preserve system/light/dark preference.
 ## Components, spacing and motion
 
 - Use a 4 logical-pixel spacing scale (4, 8, 12, 16, 24, 32, 48).
-  Starting radii: 8 compact controls, 12 rows/cards, 16 sheets/panels,
+  Refined radii: 12 compact controls, 16 rows/cards, 24 sheets/panels,
   24 large hero; capsule for compact chips. Adjust to platform/density.
   Controls maintain at least 48×48 logical-pixel touch target even when glyphs
   are smaller; desktop pointer layouts may be denser with keyboard semantics.
@@ -94,8 +94,8 @@ Preserve system/light/dark preference.
   tabular digits for time/quality where supported. Don't globally uppercase
   translations or force tracking on connected scripts. Wordmarks outlined
   in supplied vectors, not dependent on installed fonts.
-- Use a coherent Material-compatible outline icon set (filled active
-  variants when meaningful). Play, pause, retry, stop and seek recognizable.
+- Owner requested a more premium visual finish: use pinned Phosphor 2.1.0
+  regular outlines and filled active/playback variants, centralized in AppIcons. Play, pause, retry, stop and seek recognizable.
   Provider marks are separate assets, not approximated generic media glyphs.
   See [assets](assets.md).
 - Motion: 120–180 ms micro feedback, 180–250 ms sheets/selection,

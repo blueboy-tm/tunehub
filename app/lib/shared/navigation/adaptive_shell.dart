@@ -94,33 +94,38 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                       // Replace only the rail at a breakpoint, not the content stack.
                       KeyedSubtree(
                         key: ValueKey(extended),
-                        child: SizedBox(
-                          width: extended ? 232 : 80,
-                          child: SafeArea(
-                        bottom: false,
-                        child: NavigationRail(
-                          key: const Key('shell-rail'),
-                          extended: extended,
-                          minWidth: 80,
-                          minExtendedWidth: 232,
-                          labelType: NavigationRailLabelType.none,
-                          scrollable: true,
-                          selectedIndex: _selected,
-                          onDestinationSelected: _select,
-                          leading: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: BrandSpace.md),
-                            child: TuneHubLogo(compact: !extended, height: 40),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: Brand.panelGradient(Theme.of(context)),
                           ),
-                          destinations: [
-                            for (final (icon, selected, label) in destinations)
-                              NavigationRailDestination(
-                                icon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(icon)),
-                                selectedIcon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(selected)),
-                                label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          child: SafeArea(
+                            bottom: false,
+                            child: SizedBox(
+                              width: extended ? 232 : 80,
+                              child: NavigationRail(
+                                key: const Key('shell-rail'),
+                                extended: extended,
+                                minWidth: 80,
+                                minExtendedWidth: 232,
+                                labelType: NavigationRailLabelType.none,
+                                scrollable: true,
+                                selectedIndex: _selected,
+                                onDestinationSelected: _select,
+                                leading: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: BrandSpace.xl),
+                                  child: TuneHubLogo(compact: !extended, height: 40),
+                                ),
+                                destinations: [
+                                  for (final (icon, selected, label) in destinations)
+                                    NavigationRailDestination(
+                                      icon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(icon)),
+                                      selectedIcon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(selected)),
+                                      label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+                                    ),
+                                ],
                               ),
-                          ],
-                        ),
-                      ),
+                            ),
+                          ),
                         ),
                       ),
                     SizedBox(
