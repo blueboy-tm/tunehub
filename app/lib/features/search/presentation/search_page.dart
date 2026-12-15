@@ -33,13 +33,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Rebuild and capture the old row geometry on window/viewport changes.
+    final viewportSize = MediaQuery.sizeOf(context);
     final view = ref.watch(searchControllerProvider);
     final controller = ref.read(searchControllerProvider.notifier);
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1000),
+            constraints: BoxConstraints(maxWidth: viewportSize.width.clamp(0.0, 1000.0).toDouble()),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Builder(
@@ -53,6 +55,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       .toList();
                   final scope = (view.query, _kind, _release);
                   _anchor.capture(scope);
+                  final showPartial = items.isNotEmpty &&
+                      (view.error != null || (!view.searching && view.hasProviderFailure));
                   final indexes = {
                     for (final (index, row) in items.indexed)
                       ValueKey(row.source['presentation_id'] ?? controller.keyFor(row)):
@@ -172,17 +176,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         const SizedBox(height: 8),
                         CatalogProgress(active: view.searching),
-                        if (items.isNotEmpty &&
-                            (view.error != null || (!view.searching && view.hasProviderFailure)))
-                          ListTile(
-                            dense: true,
-                            leading: const Icon(AppIcons.info),
-                            title: Text(AppLocalizations.of(context)!.partialResults),
-                            trailing: TextButton(
-                              onPressed: view.searching ? null : controller.retry,
-                              child: Text(AppLocalizations.of(context)!.retry),
-                            ),
-                          ),
                         Expanded(
                           child: items.isEmpty
                               ? ListView(
@@ -222,9 +215,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 _kind,
                                 _release,
                               )),
-                              itemCount: items.length,
+                              itemCount: items.length + (showPartial ? 1 : 0),
                               findChildIndexCallback: (key) => indexes[key],
                               itemBuilder: (context, index) {
+                                if (index == items.length) {
+                                  return ContentState(
+                                    key: const Key('search-partial'),
+                                    kind: ContentStateKind.error,
+                                    message: AppLocalizations.of(context)!.partialResults,
+                                    action: TextButton(
+                                      onPressed: view.searching ? null : controller.retry,
+                                      child: Text(AppLocalizations.of(context)!.retry),
+                                    ),
+                                  );
+                                }
                                 final result = items[index];
                                 final id = result.source['presentation_id'] ??
                                     controller.keyFor(result);

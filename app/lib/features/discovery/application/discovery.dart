@@ -262,6 +262,8 @@ class Discovery extends ChangeNotifier implements DetailSession {
     final generation = ++_queryGeneration;
     final identityEpoch = _identityEpoch;
     enrichment = null;
+    // A refresh can retain only the same query; never leak a previous query.
+    keepVisible = keepVisible && query == value.trim();
     searchOrderLocked = keepVisible && searchRows.isNotEmpty;
     query = value.trim();
     search = null;

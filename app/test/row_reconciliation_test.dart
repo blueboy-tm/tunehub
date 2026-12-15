@@ -2,6 +2,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart';
 
 void main() {
+  test('ordered insertion keeps existing presentation identities', () {
+    Map<String, dynamic> track(String id) => {
+      'kind': 'track', 'name': id,
+      'links': {'YM': 'https://example.test/$id'},
+      'presentation_id': id,
+    };
+    final before = [track('a'), track('c')];
+    final after = reconcileRows(before, [track('a'), track('b'), track('c')], authoritative: true);
+    expect(after.map((row) => row['presentation_id']), ['a', 'b', 'c']);
+  });
   test('sparse updates preserve metadata and existing row positions', () {
     final before = [
       {'name': 'First', 'kind': 'track', 'duration_ms': 1000,

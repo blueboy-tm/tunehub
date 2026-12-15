@@ -13,6 +13,7 @@ import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 class CountingProvider implements DetailProvider, IdentitySearchProvider {
@@ -264,6 +265,8 @@ void main() {
       await tester.pumpAndSettle();
       final visible = find.byType(ItemTile).hitTestable();
       final anchor = tester.widget<ItemTile>(visible.at(2)).item.name;
+      final anchorFinder = find.widgetWithText(ItemTile, anchor).hitTestable();
+      final anchorY = tester.getTopLeft(anchorFinder).dy;
       final wideBuilt = find.byType(ItemTile).evaluate().length;
       tester.view.physicalSize = const Size(540, 790);
       await tester.pumpAndSettle();
@@ -272,7 +275,8 @@ void main() {
         find.widgetWithText(ItemTile, anchor).hitTestable(),
         findsOneWidget,
       );
-      expect(position.pixels, 12000);
+      // The same identity and visual pixel offset matter, not the raw index.
+      expect(tester.getTopLeft(anchorFinder).dy, closeTo(anchorY, 2));
       expect(entry.rows(MusicKind.track), same(projected));
       expect(wideBuilt, lessThan(32));
       expect(narrowBuilt, lessThan(32));
@@ -497,6 +501,8 @@ void main() {
       const field = Key('search-field');
       await tester.enterText(find.byKey(field), 'first');
       await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('search-skeleton')), findsOneWidget);
+      expect(find.byType(ItemTile), findsNothing);
       await tester.enterText(find.byKey(field), 'second');
       await tester.pump(const Duration(milliseconds: 60));
       await tester.pumpAndSettle();
@@ -543,6 +549,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, 'آهنگ'), findsOneWidget);
       expect(discovery.search?.providers['SC']?['status'], 'error');
+      expect(find.byType(CatalogSkeleton), findsNothing);
+      expect(find.byKey(const Key('search-partial')), findsOneWidget);
       final fastQueries = fast.queries.length;
       final slowQueries = slow.queries.length;
       discovery.updateSettings(languageTag: 'en');
@@ -554,6 +562,39 @@ void main() {
       expect(slow.queries.length, slowQueries);
     },
   );
+
+  testWidgets('retry keeps usable search rows while providers refresh', (tester) async {
+    final fast = CountingProvider('Spotify');
+    final slow = CountingProvider('SC');
+    final first = Completer<ProviderResult>();
+    slow.pending['Song'] = first;
+    final discovery = model([fast, slow]);
+    addTearDown(discovery.dispose);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump();
+    first.completeError(StateError('fixture offline'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
+    final second = Completer<ProviderResult>();
+    final third = Completer<ProviderResult>();
+    fast.pending['Song'] = second;
+    slow.pending['Song'] = third;
+    await tester.tap(find.descendant(of: find.byKey(const Key('search-partial')),
+        matching: find.byType(TextButton)));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
+    expect(find.byType(CatalogSkeleton), findsNothing);
+    expect(discovery.searching, isTrue);
+    second.completeError(StateError('fixture offline'));
+    third.complete(const ProviderResult([]));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
+    expect(find.byKey(const Key('search-partial')), findsOneWidget);
+    expect(discovery.searching, isFalse);
+  });
 
   test(
     'pagination reuses identity and retains previously visible tracks',

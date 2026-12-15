@@ -47,7 +47,9 @@ class CatalogAnchor {
       ];
       if (current.isEmpty || !position.hasContentDimensions ||
           position.isScrollingNotifier.value ||
-          (position.pixels - oldPixels).abs() > 1) return;
+          (position.pixels - oldPixels).abs() > 1) {
+        return;
+      }
       for (final old in candidates) {
         final exact = current.where((next) =>
             next.section == old.section && next.identity == old.identity).toList();
@@ -101,6 +103,26 @@ class _CatalogAnchorRowState extends State<CatalogAnchorRow> {
     widget.anchor._rows.add(this);
   }
 
+  ScrollPosition? _position;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _position = Scrollable.maybeOf(context)?.position;
+  }
+
+  @override
+  void deactivate() {
+    widget.anchor._rows.remove(this);
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    widget.anchor._rows.add(this);
+  }
+
   @override
   void didUpdateWidget(CatalogAnchorRow oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -121,8 +143,11 @@ class _CatalogAnchorRowState extends State<CatalogAnchorRow> {
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
     final viewport = RenderAbstractViewport.maybeOf(box);
-    final position = Scrollable.maybeOf(context)?.position;
-    if (viewport == null || position == null || !position.hasPixels) return null;
+    final position = _position;
+    if (viewport == null || position == null || !position.hasPixels ||
+        !position.hasViewportDimension) {
+      return null;
+    }
     return _AnchorSample(
       position, widget.section, widget.identity, widget.aliases,
       viewport.getOffsetToReveal(box, 0).offset, box.size.height,

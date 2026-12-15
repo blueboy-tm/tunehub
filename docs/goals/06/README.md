@@ -31,8 +31,8 @@ merely to make a mockup look complete.
 | --- | --- | --- | --- |
 | 6.1 | [UX contracts and visual direction](6.1-ux-contracts.md) | Goal 5 | Complete — documentation and initial asset baseline; implementation review in 6.2+ |
 | 6.1A | [Official Flutter localization foundation](6.1A-localization.md) | 6.1 UX contracts; independent of visual reference | In progress — 6.1A.1 merged; 6.1A.2 draft PR #14, host verification pending; 6.1A.3 deferred to Goal 9 by owner |
-| 6.2 | [Design system and responsive shell](6.2-shell-design-system.md) | 6.1 visual approval, 6.1A.1–2 | Candidate — host verification and owner visual review pending |
-| 6.3 | [Stable progressive loading](6.3-progressive-loading.md) | 6.2 | Planned |
+| 6.2 | [Design system and responsive shell](6.2-shell-design-system.md) | 6.1 visual approval, 6.1A.1–2 | Candidate — owner reported 255 passed, 2 skipped, 0 failed after icon fix; analyzer/lockfile/native visual review pending |
+| 6.3 | [Stable progressive loading](6.3-progressive-loading.md) | 6.2 | Candidate — scoped implementation, host verification pending |
 | 6.3A | [Shared sorting and view ordering](6.3A-sorting.md) | 6.3 | Planned |
 | 6.4 | [Home, search and common actions](6.4-home-search.md) | 6.3A | Planned |
 | 6.5 | [Artist, album and track details](6.5-details.md) | 6.3A, 6.4 | Planned |

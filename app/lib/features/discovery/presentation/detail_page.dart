@@ -41,6 +41,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+      final viewportSize = MediaQuery.sizeOf(context);
       final view = ref.watch(detailControllerProvider(entry));
       final controller = ref.read(detailControllerProvider(entry).notifier);
       final item = view.item;
@@ -81,7 +82,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1000),
+              constraints: BoxConstraints(maxWidth: viewportSize.width.clamp(0.0, 1000.0).toDouble()),
               child: CustomScrollView(
                 key: PageStorageKey((
                   'detail-scroll',
@@ -257,6 +258,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     const SliverToBoxAdapter(child: CatalogSkeleton()),
                   if (artistRows.isNotEmpty)
                     SliverPadding(
+                      key: ValueKey(('artist-catalog', _catalogType)),
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         20,
                         4,
@@ -274,6 +276,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                   for (final section in sections.entries)
                     if (section.value.isNotEmpty)
                       SliverPadding(
+                        key: ValueKey(('catalog-section', section.key)),
                         padding: const EdgeInsetsDirectional.fromSTEB(
                           20,
                           20,
@@ -284,6 +287,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                       ),
                   if (view.alternateTracks.isNotEmpty)
                     SliverPadding(
+                      key: const ValueKey('alternate-tracks'),
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         20,
                         20,

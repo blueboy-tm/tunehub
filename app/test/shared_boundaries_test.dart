@@ -21,6 +21,7 @@ void main() {
       'lib/shared/navigation/navigation.dart',
       'lib/shared/navigation/adaptive_shell.dart',
       'lib/shared/widgets/design_components.dart',
+      'lib/shared/widgets/catalog_anchor.dart',
       'lib/shared/widgets/brand_assets.dart',
       'lib/features/artwork/presentation/artwork_view.dart',
       'lib/features/cache/presentation/cache_screens.dart',
