@@ -55,7 +55,7 @@ class SourceDiscoveryPanel extends ConsumerWidget {
             leading: ProviderMark(provider: provider),
             title: Text(providerNames[provider] ?? provider),
             subtitle: Text(switch (discovery.availability(provider, playback)) {
-              SourceAvailability.metadataOnly => l.detailReferenceSources,
+              SourceAvailability.metadataOnly => l.sourceMetadataOnly,
               SourceAvailability.unknown => l.sourceAvailabilityUnknown,
               SourceAvailability.checking => l.sourceAvailabilityChecking,
               SourceAvailability.active => l.sourceAvailabilityActive,

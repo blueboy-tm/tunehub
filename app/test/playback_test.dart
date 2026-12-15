@@ -15,6 +15,8 @@ import 'package:tunehub_app/features/settings/application/provider_policy_contro
 import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dart';
 import 'package:tunehub_app/features/media_extraction/application/media_extractor.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
+import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
@@ -152,7 +154,171 @@ class FakeBackend implements PlaybackBackend {
   }
 }
 
+/// A deterministic delayed metadata stream. The real core proof and shared
+/// DetailEntry path are exercised separately in possible_sources_test.
+class DelayedPlaybackEntry extends DetailEntry {
+  DelayedPlaybackEntry(Discovery session, MusicItem seed) : super(session, 'fixture', seed);
+  final gate = Completer<void>();
+  int loads = 0;
+  int cancels = 0;
+  @override
+  MusicItem? get visibleItem => item;
+  @override
+  bool get hasPendingLoad => loads > 0 && !gate.isCompleted;
+  @override
+  Future<void> discoverForPlayback({bool retry = false}) {
+    loads++;
+    return gate.future;
+  }
+  @override
+  void cancelPlaybackDiscovery(Future<void> work) { cancels++; }
+  void update(MusicItem next) {
+    item = next;
+    notifyListeners();
+  }
+  void finish() {
+    if (!gate.isCompleted) gate.complete();
+  }
+}
+
 void main() {
+  test('known playback is ready before delayed discovery and enrichment never reopens it', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    final seed = track('Original', {'SC': sc});
+    final entry = DelayedPlaybackEntry(session, seed);
+    final backend = FakeBackend();
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((_) => entry),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(seed);
+      expect(entry.loads, 1);
+      expect(entry.gate.isCompleted, isFalse);
+      final request = container.read(playbackControllerProvider).request;
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.active);
+      await controller.seek(const Duration(seconds: 20));
+      entry.update(track('Enriched', {'SC': sc, 'YM': ym}));
+      expect(container.read(playbackDiscoveryProvider).item?.links['YM'], ym);
+      expect(container.read(playbackDiscoveryProvider).availability('YM',
+          container.read(playbackControllerProvider)), SourceAvailability.unknown);
+      expect(container.read(playbackControllerProvider).request, same(request));
+      expect(container.read(playbackControllerProvider).snapshot.position, const Duration(seconds: 20));
+      expect(backend.opens, 1);
+      expect(calls, ['SC']);
+      entry.finish();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(playbackDiscoveryProvider).running, isFalse);
+      await controller.stop();
+    } finally {
+      entry.finish();
+      container.dispose();
+      entry.dispose();
+      session.dispose();
+    }
+  });
+
+  test('no-known-source starts at first exact publication, not final discovery', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    final seed = track('Original', {'Spotify': spotify});
+    final entry = DelayedPlaybackEntry(session, seed);
+    final backend = FakeBackend();
+    final resolved = Completer<void>();
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((_) => entry),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        if (!resolved.isCompleted) resolved.complete();
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      final pending = controller.playTrack(seed);
+      expect(container.read(playbackDiscoveryProvider).finding, isTrue);
+      await controller.playTrack(seed);
+      expect(entry.loads, 1);
+      entry.update(track('Wrong edition', {'YM': ym}));
+      expect(calls, isEmpty);
+      entry.update(track('Original', {'Spotify': spotify, 'YM': ym}));
+      await resolved.future;
+      expect(entry.gate.isCompleted, isFalse);
+      expect(container.read(playbackDiscoveryProvider).finding, isFalse);
+      entry.finish();
+      await pending;
+      expect(calls, ['YM']);
+      expect(backend.opens, 1);
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.active);
+      await controller.stop();
+    } finally {
+      entry.finish();
+      container.dispose();
+      entry.dispose();
+      session.dispose();
+    }
+  });
+
+  test('cancel, exhausted and disabled-provider results never start obsolete playback', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    final seed = track('Original', {'Spotify': spotify});
+    final entries = <DelayedPlaybackEntry>[];
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((item) {
+        final entry = DelayedPlaybackEntry(session, item);
+        entries.add(entry);
+        return entry;
+      }),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      final first = controller.playTrack(seed);
+      final old = entries.single;
+      controller.cancelSourceDiscovery();
+      old.update(track('Original', {'Spotify': spotify, 'YM': ym}));
+      old.finish();
+      await first;
+      expect(old.cancels, 1);
+      expect(calls, isEmpty);
+      final second = controller.playTrack(seed);
+      entries.last.finish();
+      await second;
+      expect(container.read(playbackDiscoveryProvider).exhausted, isTrue);
+      expect(container.read(playbackDiscoveryProvider).finding, isFalse);
+      final retry = controller.retrySourceDiscovery();
+      final latest = entries.last;
+      container.read(providerPolicyControllerProvider.notifier).setEnabled('YM', false);
+      latest.update(track('Original', {'Spotify': spotify, 'YM': ym}));
+      latest.finish();
+      await retry;
+      expect(calls, isEmpty);
+      expect(container.read(playbackDiscoveryProvider).item, isNull);
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.idle);
+      await controller.stop();
+    } finally {
+      for (final entry in entries) { entry.finish(); }
+      container.dispose();
+      for (final entry in entries) { entry.dispose(); }
+      session.dispose();
+    }
+  });
+
   testWidgets('compact search rows identify the exact active source and reuse playback', (tester) async {
     final backend = FakeBackend();
     final discovery = Discovery(LocalRepository(MemoryIdentityCacheStore()),

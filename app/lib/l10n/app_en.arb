@@ -1311,5 +1311,7 @@
   "sourceAvailabilityUnavailable": "Playback failed",
   "@sourceAvailabilityUnavailable": {"description":"Current source could not play."},
   "cancelSourceDiscovery": "Cancel source search",
-  "@cancelSourceDiscovery": {"description":"Cancel pending source intent without stopping prior playback."}
+  "@cancelSourceDiscovery": {"description":"Cancel pending source intent without stopping prior playback."},
+  "sourceMetadataOnly": "Metadata only",
+  "@sourceMetadataOnly": {"description":"Provider is not eligible for playback."}
 }

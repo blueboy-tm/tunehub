@@ -9,6 +9,10 @@ import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/discovery/application/detail_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
+import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
+import 'playback_test.dart' show FakeBackend, media, format;
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
@@ -129,6 +133,44 @@ Finder _row(Hit hit) =>
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('playback joins existing detail discovery and never auto-plays possible sources', () async {
+    final fixture = _Fixture();
+    final started = Completer<void>();
+    final gate = Completer<ProviderResult>();
+    fixture.music.searchStarted = started;
+    fixture.music.nextSearch = gate.future;
+    final detailWork = fixture.resolve();
+    await started.future;
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(fixture.session),
+      playbackDiscoveryEntryProvider.overrideWithValue(fixture.session.entryFor),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      final play = controller.playTrack(fixture.seed);
+      expect(fixture.entry.discoverForPlayback(), same(detailWork));
+      expect(container.read(playbackDiscoveryProvider).finding, isTrue);
+      gate.complete(ProviderResult(fixture.music.tracks));
+      await Future.wait([detailWork, play]);
+      expect(calls, isEmpty);
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.idle);
+      expect(container.read(playbackDiscoveryProvider).exhausted, isTrue);
+      expect(container.read(playbackDiscoveryProvider).possibleSources.map((s) => s.id),
+          [fixture.audio.id, fixture.video.id]);
+      expect(fixture.entry.item.links, fixture.verified);
+      await controller.stop();
+    } finally {
+      if (!gate.isCompleted) gate.complete(const ProviderResult([]));
+      container.dispose();
+    }
+  });
 
   test(
     'session candidates remain separate from verified links and disk state',

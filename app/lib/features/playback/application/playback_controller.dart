@@ -102,9 +102,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     final entry = candidateEntry;
     if (entry == null) {
-      if (current()) {
+      if (finding && current()) {
         ref.read(playbackDiscoveryProvider.notifier).publish(
-            PlaybackDiscoveryView(item: seed, exhausted: finding));
+            PlaybackDiscoveryView(item: seed, exhausted: true));
       }
       return;
     }
@@ -151,8 +151,15 @@ class PlaybackController extends Notifier<PlaybackView> {
     _discoveryListener = publish;
     entry.addPlaybackListener(publish);
     publish();
-    _ownsDiscovery = !entry.hasPendingLoad;
     try {
+      // Do not dispatch work queued behind maintenance after this intent was
+      // cancelled or its provider policy changed.
+      final maintenance = entry.discovery.maintenance;
+      if (maintenance != null) {
+        await maintenance;
+      }
+      if (!valid()) return;
+      _ownsDiscovery = !entry.hasPendingLoad;
       final work = entry.discoverForPlayback(retry: retry);
       _discoveryWork = work;
       await work;
@@ -169,7 +176,10 @@ class PlaybackController extends Notifier<PlaybackView> {
         _discoveryWork = null;
       }
     }
-    if (firstStart != null) await firstStart;
+    final start = firstStart;
+    if (start != null) {
+      await start;
+    }
   }
 
   void _forgetResolution() {
@@ -622,6 +632,9 @@ class PlaybackController extends Notifier<PlaybackView> {
         variant == null ||
         playing == null) {
       return Future.value();
+    }
+    if (ref.read(playbackDiscoveryProvider).finding) {
+      _detachDiscovery();
     }
     final request = view.request!;
     final generation = _generation;

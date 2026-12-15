@@ -324,5 +324,6 @@
   "sourceAvailabilityChecking": "در حال آماده‌سازی پخش",
   "sourceAvailabilityActive": "جریان فعلی",
   "sourceAvailabilityUnavailable": "پخش ناموفق بود",
-  "cancelSourceDiscovery": "لغو جست‌وجوی منبع"
+  "cancelSourceDiscovery": "لغو جست‌وجوی منبع",
+  "sourceMetadataOnly": "فقط اطلاعات موسیقی"
 }
