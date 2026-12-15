@@ -94,7 +94,7 @@ Preserve system/light/dark preference.
   tabular digits for time/quality where supported. Don't globally uppercase
   translations or force tracking on connected scripts. Wordmarks outlined
   in supplied vectors, not dependent on installed fonts.
-- Owner requested a more premium visual finish: use pinned Phosphor 2.1.0
+- Owner requested a more premium visual finish: use pinned Phosphor Icons 3.0.1 (FuncCloud fork)
   regular outlines and filled active/playback variants, centralized in AppIcons. Play, pause, retry, stop and seek recognizable.
   Provider marks are separate assets, not approximated generic media glyphs.
   See [assets](assets.md).

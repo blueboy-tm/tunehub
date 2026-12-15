@@ -94,5 +94,11 @@ The pinned flutter_svg renderer needs `flutter pub get` and the resolved
 then the full suite. Visual review on narrow/wide physical targets and
 light/dark/RTL is required; static contrast is not native evidence.
 
-Visual refinement uses pinned `phosphor_flutter: 2.1.0` (MIT). Resolve and
+Visual refinement uses pinned `phosphor_icons: 3.0.1` (MIT). Resolve and
 review the lockfile on the host; use `AppIcons` for explicit app icons.
+
+The older `phosphor_flutter` 2.1.0 cannot compile on Flutter 3.44+
+because `IconData` is final. The pinned `phosphor_icons` 3.0.1 fork uses
+plain constant IconData and retains the Regular/Fill API. See
+https://docs.flutter.dev/release/breaking-changes/icondata-class-marked-final
+and https://pub.dev/packages/phosphor_icons/versions/3.0.1.
