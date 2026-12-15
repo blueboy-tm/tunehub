@@ -61,65 +61,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         children: [
                           Expanded(
                             child: TextField(
-                        key: const Key('search-field'),
-                        controller: _input,
-                        focusNode: _focus,
-                        textInputAction: TextInputAction.search,
-                        onChanged: controller.submit,
-                        onSubmitted: (value) {
-                          _focus.unfocus();
-                          if (!view.searching) controller.submit(value);
-                        },
-                        decoration: InputDecoration(
-                          labelText: AppLocalizations.of(context)!.searchMusic,
-                          hintText: AppLocalizations.of(context)!.artistAlbumOrTrack,
-                          prefixIcon: const Icon(AppIcons.search),
-                          suffixIcon: view.query.isEmpty
-                              ? null
-                              : IconButton(
-                                  tooltip: AppLocalizations.of(context)!.clearSearch,
-                                  icon: const Icon(AppIcons.x),
-                                  onPressed: () {
-                                    _input.clear();
-                                    controller.submit('');
-                                  },
-                                ),
-                        ),
+                              key: const Key('search-field'),
+                              controller: _input,
+                              focusNode: _focus,
+                              textInputAction: TextInputAction.search,
+                              onChanged: controller.submit,
+                              onSubmitted: (value) {
+                                _focus.unfocus();
+                                if (!view.searching) controller.submit(value);
+                              },
+                              decoration: InputDecoration(
+                                labelText: AppLocalizations.of(context)!.searchMusic,
+                                hintText: AppLocalizations.of(context)!.artistAlbumOrTrack,
+                                prefixIcon: const Icon(AppIcons.search),
+                                suffixIcon: view.query.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: AppLocalizations.of(context)!.clearSearch,
+                                        icon: const Icon(AppIcons.x),
+                                        onPressed: () {
+                                          _input.clear();
+                                          controller.submit('');
+                                        },
+                                      ),
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
                           IconButton.filledTonal(
-            tooltip: AppLocalizations.of(context)!.searchHistory,
-            icon: const Icon(AppIcons.history),
-            onPressed: () async {
-              final selected = await showModalBottomSheet<String>(
-                context: context,
-                builder: (context) => SafeArea(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      if (view.history.isEmpty)
-                        ListTile(
-                          title: Text(
-                            AppLocalizations.of(context)!.noSearchesYet,
+                            tooltip: AppLocalizations.of(context)!.searchHistory,
+                            icon: const Icon(AppIcons.history),
+                            onPressed: () async {
+                              final selected = await showModalBottomSheet<String>(
+                                context: context,
+                                builder: (context) => SafeArea(
+                                  child: ListView(
+                                    shrinkWrap: true,
+                                    children: [
+                                      if (view.history.isEmpty)
+                                        ListTile(
+                                          title: Text(
+                                            AppLocalizations.of(context)!.noSearchesYet,
+                                          ),
+                                        ),
+                                      for (final query in view.history)
+                                        ListTile(
+                                          leading: const Icon(AppIcons.history),
+                                          title: Text(query),
+                                          onTap: () => Navigator.pop(context, query),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                              if (selected != null && mounted) {
+                                _input.text = selected;
+                                controller.submit(selected);
+                              }
+                            },
                           ),
-                        ),
-                      for (final query in view.history)
-                        ListTile(
-                          leading: const Icon(AppIcons.history),
-                          title: Text(query),
-                          onTap: () => Navigator.pop(context, query),
-                        ),
-                    ],
-                  ),
-                ),
-              );
-              if (selected != null && mounted) {
-                _input.text = selected;
-                controller.submit(selected);
-              }
-            },
-          ),
                         ],
                       ),
                       if (view.query.isNotEmpty) ...[

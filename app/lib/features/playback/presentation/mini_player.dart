@@ -40,57 +40,57 @@ class MiniPlayer extends ConsumerWidget {
           border: Border(top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
         ),
         child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: BrandSpace.md, vertical: BrandSpace.xs),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (view.loading || view.snapshot.buffering)
-                const LinearProgressIndicator(),
-              Row(
-                children: [
-                  Expanded(
-                    child: Tooltip(
-                      message: AppLocalizations.of(context)!.openNowPlaying,
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Artwork(
-                          access: artwork,
-                          item: request.item,
-                          size: 44,
-                          // Explicit alternate recordings retain their own art.
-                          presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail,
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: BrandSpace.md, vertical: BrandSpace.xs),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (view.loading || view.snapshot.buffering)
+                  const LinearProgressIndicator(),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Tooltip(
+                        message: AppLocalizations.of(context)!.openNowPlaying,
+                        child: ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Artwork(
+                            access: artwork,
+                            item: request.item,
+                            size: 44,
+                            // Explicit alternate recordings retain their own art.
+                            presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail,
+                          ),
+                          trailing: const Icon(AppIcons.arrowsOutSimple, size: 16),
+                          title: Text(
+                            request.item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            subtitle,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: onOpen,
                         ),
-                        trailing: const Icon(AppIcons.arrowsOutSimple, size: 16),
-                        title: Text(
-                          request.item.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          subtitle,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        onTap: onOpen,
                       ),
                     ),
-                  ),
-                  PlaybackTransport(view: view, controller: controller),
-                ],
-              ),
-              if (view.canSeek)
-                PlaybackProgress(
-                  key: ObjectKey(request),
-                  snapshot: view.snapshot,
-                  enabled: view.canSeek,
-                  onSeek: controller.seek,
+                    PlaybackTransport(view: view, controller: controller),
+                  ],
                 ),
-            ],
+                if (view.canSeek)
+                  PlaybackProgress(
+                    key: ObjectKey(request),
+                    snapshot: view.snapshot,
+                    enabled: view.canSeek,
+                    onSeek: controller.seek,
+                  ),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }

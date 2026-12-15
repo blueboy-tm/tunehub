@@ -3,6 +3,17 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('explicit presentation icons use the shared icon vocabulary', () {
+    for (final entry in Directory('lib').listSync(recursive: true).whereType<File>()) {
+      final path = entry.path.replaceAll('\\', '/');
+      if (!path.endsWith('.dart') || path.contains('/l10n/generated/') ||
+          path.endsWith('/shared/theme/app_icons.dart')) {
+        continue;
+      }
+      expect(RegExp(r'\bIcons\.\w+').hasMatch(entry.readAsStringSync()), isFalse,
+          reason: path);
+    }
+  });
   test('shared music widgets do not import the concrete discovery session', () {
     for (final path in [
       'lib/shared/widgets/music_tiles.dart',

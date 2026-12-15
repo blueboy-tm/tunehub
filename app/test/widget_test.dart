@@ -12,6 +12,7 @@ import 'package:tunehub_app/app/tunehub_app.dart';
 import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 class CountingProvider implements DetailProvider, IdentitySearchProvider {
@@ -199,6 +200,9 @@ void main() {
     final discovery = model([provider]);
     discovery.updateSettings(languageTag: 'en');
     await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.pumpAndSettle();
+    expect(find.byType(TuneHubLogo), findsOneWidget); // Sidebar only.
+    expect(find.byTooltip('Search history'), findsOneWidget);
     final field = find.byKey(const Key('search-field'));
     await tester.enterText(field, 'test track');
     await tester.pump(const Duration(milliseconds: 60));

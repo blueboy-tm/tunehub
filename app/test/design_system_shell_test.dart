@@ -153,6 +153,20 @@ void main() {
     expect(tester.getCenter(find.byIcon(AppIcons.searchActive)).dx, compactIconX);
     await tester.pumpAndSettle();
     expect(find.text('retained query'), findsOneWidget);
+    // Exercise the exact tablet -> desktop transition before settling.
+    tester.view.physicalSize = const Size(1024, 840);
+    await tester.pump();
+    expect(tester.getSize(rail).width, 232);
+    final searchLabel = find.descendant(of: rail, matching: find.text('Search'));
+    final activeIcon = find.byIcon(AppIcons.searchActive);
+    final labelX = tester.getTopLeft(searchLabel).dx;
+    final iconX = tester.getCenter(activeIcon).dx;
+    expect(labelX, greaterThan(iconX));
+    expect(tester.getSize(searchLabel).width, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getTopLeft(searchLabel).dx, closeTo(labelX, .01));
+    expect(tester.getCenter(activeIcon).dx, closeTo(iconX, .01));
+    expect(find.text('retained query'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
