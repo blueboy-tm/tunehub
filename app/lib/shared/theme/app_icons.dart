@@ -37,6 +37,7 @@ abstract final class AppIcons {
   static const IconData disc = PhosphorIconsRegular.disc;
   static const IconData dotsThree = PhosphorIconsRegular.dotsThree;
   static const IconData minusCircle = PhosphorIconsRegular.minusCircle;
+  static const IconData sortAscending = PhosphorIconsRegular.sortAscending;
   static const IconData searchActive = PhosphorIconsFill.magnifyingGlass;
   static const IconData historyActive = PhosphorIconsFill.clockCounterClockwise;
   static const IconData settingsActive = PhosphorIconsFill.gearSix;

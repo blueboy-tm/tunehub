@@ -516,6 +516,13 @@ void describeRows(
           if (hit.artwork.isNotEmpty) 'artwork': observedArtwork(hit),
           if (hit.year.isNotEmpty) 'year': hit.year,
           if (hit.releaseDate.isNotEmpty) 'release_date': hit.releaseDate,
+          if (hit.durationMs != null && hit.durationMs! > 0)
+            'duration_ms': hit.durationMs,
+          if (hit.kind == 'albums')
+            for (final key in ['trackCount', 'track_count', 'totalTracks'])
+              if (hit.releaseMetadata[key] is int &&
+                  (hit.releaseMetadata[key] as int) > 0)
+                key: hit.releaseMetadata[key],
           if (hit.popularity != null) 'popularity': hit.popularity,
           if (hit.providerVerified) 'verified': true,
           'release_type': hit.releaseType.name,
