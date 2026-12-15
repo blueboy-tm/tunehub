@@ -257,6 +257,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('compact bottom bar consumes only the bottom safe area', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    const player = Key('safe-area-player');
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.dark).copyWith(platform: TargetPlatform.iOS),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: AdaptiveShell(
+        search: (_) => const Scaffold(body: SizedBox()),
+        recent: (_) => const Scaffold(body: SizedBox()),
+        settings: (_) => const Scaffold(body: SizedBox()),
+        player: const SafeArea(
+          top: false,
+          child: SizedBox(key: player, height: 80),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final bar = find.byKey(const Key('shell-bottom-navigation'));
+    final barContext = tester.element(bar);
+    expect(MediaQuery.paddingOf(barContext).top, 0);
+    expect(MediaQuery.paddingOf(barContext).bottom, 34);
+    expect(tester.getSize(bar).height, closeTo(80 + 34, .1));
+    expect(tester.getRect(find.byKey(player)).bottom,
+        closeTo(tester.getRect(bar).top, .1));
+    expect(tester.getRect(bar).bottom, closeTo(844, .1));
+    // The rail layout still leaves the player responsible for its bottom
+    // inset, rather than removing it globally.
+    for (final width in [800.0, 1280.0]) {
+      tester.view.physicalSize = Size(width, 844);
+      await tester.pumpAndSettle();
+      expect(bar, findsNothing);
+      expect(find.byKey(const Key('shell-rail')), findsOneWidget);
+      expect(tester.getRect(find.byKey(player)).bottom, closeTo(810, .1));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   testWidgets('keyboard inset is applied once and bottom chrome stays mounted', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);

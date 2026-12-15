@@ -168,21 +168,28 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   ),
                 ),
                 if (compact && !keyboardVisible)
-                  NavigationBar(
-                    key: const Key('shell-bottom-navigation'),
-                    selectedIndex: _selected,
-                    onDestinationSelected: _select,
-                    labelBehavior: MediaQuery.textScalerOf(context).scale(14) > 21
-                        ? NavigationDestinationLabelBehavior.alwaysHide
-                        : NavigationDestinationLabelBehavior.onlyShowSelected,
-                    destinations: [
-                      for (final (icon, selected, label) in destinations)
-                        NavigationDestination(
-                          icon: Icon(icon),
-                          selectedIcon: Icon(selected),
-                          label: label,
-                        ),
-                    ],
+                  // NavigationBar owns its own SafeArea. In this bottom
+                  // Column slot, only the bottom/side insets belong to it;
+                  // the status-bar inset would create a gap above the tabs.
+                  MediaQuery.removePadding(
+                    context: context,
+                    removeTop: true,
+                    child: NavigationBar(
+                      key: const Key('shell-bottom-navigation'),
+                      selectedIndex: _selected,
+                      onDestinationSelected: _select,
+                      labelBehavior: MediaQuery.textScalerOf(context).scale(14) > 21
+                          ? NavigationDestinationLabelBehavior.alwaysHide
+                          : NavigationDestinationLabelBehavior.onlyShowSelected,
+                      destinations: [
+                        for (final (icon, selected, label) in destinations)
+                          NavigationDestination(
+                            icon: Icon(icon),
+                            selectedIcon: Icon(selected),
+                            label: label,
+                          ),
+                      ],
+                    ),
                   ),
               ],
             ),
