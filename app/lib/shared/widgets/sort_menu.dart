@@ -33,6 +33,7 @@ class SortMenu extends StatelessWidget {
     final l = AppLocalizations.of(context)!;
     final label = l.sortBy(sortLabel(l, selected, defaultLabel: defaultLabel));
     return PopupMenuButton<MusicSort>(
+      enabled: options.length > 1,
       tooltip: label,
       initialValue: selected,
       onSelected: onSelected,

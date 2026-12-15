@@ -14,6 +14,8 @@ import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
+import 'package:tunehub_app/shared/widgets/sort_menu.dart';
+import 'package:tunehub_app/shared/domain/catalog_sort.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 class CountingProvider implements DetailProvider, IdentitySearchProvider {
@@ -195,6 +197,83 @@ Widget _detailHarness(Discovery discovery, DetailEntry entry) => ProviderScope(
 );
 
 void main() {
+  testWidgets('search sort is local, resets and keeps its choice per category', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final response = Completer<ProviderResult>();
+    provider.pending['Song'] = response;
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    response.complete(ProviderResult([
+      provider.hit('Song Z').copyWith(durationMs: 120000),
+      provider.hit('Song A').copyWith(durationMs: 90000),
+    ]));
+    await tester.pumpAndSettle();
+    final native = discovery.searchRows.map((row) => row.name).toList();
+    expect(native, hasLength(2));
+    final calls = List.of(provider.queries);
+    final lookups = provider.lookups;
+    final menu = find.byKey(const Key('search-sort'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Title A–Z').last);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    List<String> titles() => tester.widgetList<ItemTile>(find.byType(ItemTile))
+        .map((tile) => tile.item.name).toList();
+    expect(titles(), ['Song A', 'Song Z']);
+    final localization = AppLocalizations.of(tester.element(menu))!;
+    await tester.tap(find.widgetWithText(ChoiceChip, localization.tracks));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.original);
+    expect(tester.widget<SortMenu>(menu).options, contains(MusicSort.durationAsc));
+    await tester.tap(find.widgetWithText(ChoiceChip, localization.all));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Default order').last);
+    await tester.pumpAndSettle();
+    expect(titles(), native);
+    expect(discovery.searchRows.map((row) => row.name), native);
+    expect(provider.queries, calls);
+    expect(provider.lookups, lookups);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('artist local filter composes with sort without provider operations', (tester) async {
+    final discovery = model([]);
+    addTearDown(discovery.dispose);
+    final entry = discovery.entryFor(MusicItem(kind: MusicKind.artist,
+      name: 'Artist', links: {'Spotify': 'https://example.test/artist'}));
+    entry.snapshot = {
+      'tracks': [
+        for (final title in ['Song Z', 'Other', 'Song A'])
+          {'name': title, 'links': {'Spotify': 'https://example.test/$title'}},
+      ],
+    };
+    await tester.pumpWidget(_detailHarness(discovery, entry));
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const Key('artist-catalog-filter'));
+    await tester.ensureVisible(filter);
+    await tester.enterText(filter, 'Song');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final menu = find.byType(SortMenu).first;
+    await tester.ensureVisible(menu);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Title A–Z').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ItemTile, 'Other'), findsNothing);
+    expect(entry.rows(MusicKind.track).map((row) => row.name), ['Song Z', 'Other', 'Song A']);
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('live locale changes retain the search session and do not query again',
       (tester) async {
     final provider = CountingProvider('Spotify');

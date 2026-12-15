@@ -54,7 +54,7 @@ String? releaseSortDate(Object? value) {
 /// a different recording. Legacy single-source rows may have top-level facts.
 Iterable<Map> _facts(MusicItem item) sync* {
   final sources = item.source['source_rows'];
-  if (sources is Map && sources.isNotEmpty) {
+  if (sources is Map) {
     for (final url in item.links.values) {
       final fact = sources[url];
       if (fact is Map) yield fact;
@@ -77,7 +77,7 @@ Comparable? musicSortValue(MusicItem item, SortField field) {
     return null;
   }
   for (final fact in _facts(item)) {
-    final value = switch (field) {
+    final Comparable? value = switch (field) {
       SortField.releaseDate => releaseSortDate(fact['release_date']) ??
           releaseSortDate(fact['year']),
       SortField.duration => _positive(fact['duration_ms']),
@@ -86,18 +86,22 @@ Comparable? musicSortValue(MusicItem item, SortField field) {
           _positive(fact['trackCount']) ?? _positive(fact['totalTracks']),
       _ => null,
     };
-    if (value != null) return value as Comparable;
+    if (value != null) return value;
   }
   return null;
 }
 
-List<MusicSort> availableMusicSorts(List<MusicItem> items, Set<SortField> fields) => [
-  MusicSort.original,
-  for (final sort in MusicSort.values)
-    if (sort.field != null && fields.contains(sort.field) &&
-        items.any((item) => musicSortValue(item, sort.field!) != null))
-      sort,
-];
+List<MusicSort> availableMusicSorts(List<MusicItem> items, Set<SortField> fields) {
+  final available = {
+    for (final field in fields)
+      if (items.any((item) => musicSortValue(item, field) != null)) field,
+  };
+  return [
+    MusicSort.original,
+    for (final sort in MusicSort.values)
+      if (available.contains(sort.field)) sort,
+  ];
+}
 
 /// Native ordinal remains attached to a row after sorting. Repeated album
 /// occurrences use an occurrence counter, not the sorted index.
@@ -122,10 +126,10 @@ List<CatalogSortRow> catalogSortRows(
 
 List<CatalogSortRow> sortCatalog(List<CatalogSortRow> rows, MusicSort sort) {
   final field = sort.field;
-  if (field == null) return List.of(rows);
+  if (field == null) return List<CatalogSortRow>.of(rows);
   // Decorate once; comparison never performs I/O or artwork work.
   final values = {for (final row in rows) row: musicSortValue(row.item, field)};
-  return List.of(rows)..sort((a, b) {
+  return List<CatalogSortRow>.of(rows)..sort((a, b) {
     final x = values[a], y = values[b];
     if (x == null && y != null) return 1;
     if (y == null && x != null) return -1;

@@ -70,7 +70,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       final policy = ref.watch(providerPolicyControllerProvider);
       final playable = selectPlaybackSource(item, policy) != null;
       final isArtist = item.kind == MusicKind.artist;
-      _anchor.capture((entry.key, isArtist ? _catalogType : null));
+      _anchor.capture((entry.key, isArtist ? _catalogType : null, _catalogQuery));
       final sections = isArtist
           ? const <MusicKind, List<MusicItem>>{}
           : {for (final kind in MusicKind.values) kind: view.rows(kind)};
@@ -108,6 +108,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: viewportSize.width.clamp(0.0, 1000.0).toDouble()),
               child: SortInteraction(
+                key: ValueKey((entry.key, isArtist ? _catalogType : null)),
                 onActivity: _activity,
                 child: CustomScrollView(
                 controller: _scroll,
@@ -274,7 +275,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                 label: Text(releaseName(context, type)),
                                 selected: type == _catalogType,
                                 onSelected: (_) =>
-                                    setState(() => _catalogType = type),
+                                    setState(() {
+                                      _sortProjection.busy = false;
+                                      _catalogType = type;
+                                    }),
                               ),
                           ],
                         ),
@@ -443,9 +447,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (showHeading)
-                      SectionHeading(title: title ?? kindName(context, kind), action: menu)
-                    else
-                      Align(alignment: AlignmentDirectional.centerEnd, child: menu),
+                      SectionHeading(title: title ?? kindName(context, kind)),
+                    Align(alignment: AlignmentDirectional.centerEnd, child: menu),
                     if (selected != MusicSort.original)
                       Text(AppLocalizations.of(context)!.sortLoadedOnly,
                           style: Theme.of(context).textTheme.bodySmall),

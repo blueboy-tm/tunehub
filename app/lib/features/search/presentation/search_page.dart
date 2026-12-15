@@ -59,6 +59,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final preferences = ref.watch(sortPreferencesProvider);
     if (_lastQuery != view.query) {
       _sortProjection.clear();
+      _sortProjection.busy = false;
       _lastQuery = view.query;
     }
     final fields = switch (_kind) {
@@ -195,6 +196,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               label: Text(AppLocalizations.of(context)!.all),
                               selected: _kind == null,
                               onSelected: (_) => setState(() {
+                                _sortProjection.busy = false;
                                 _kind = null;
                                 _release = null;
                               }),
@@ -204,6 +206,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 label: Text(kindName(context, kind)),
                                 selected: _kind == kind,
                                 onSelected: (_) => setState(() {
+                                  _sortProjection.busy = false;
                                   _kind = kind;
                                   _release = null;
                                 }),
@@ -219,7 +222,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   label: Text(releaseName(context, type)),
                                   selected: _release == type,
                                   onSelected: (selected) => setState(
-                                    () => _release = selected ? type : null,
+                                    () {
+                                      _sortProjection.busy = false;
+                                      _release = selected ? type : null;
+                                    },
                                   ),
                                 ),
                             ],
@@ -248,6 +254,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         CatalogProgress(active: view.searching),
                         Expanded(
                           child: SortInteraction(
+                            key: ValueKey(scope),
                             onActivity: _activity,
                             child: items.isEmpty
                               ? ListView(

@@ -31,6 +31,8 @@ class _RecentlyViewedState extends ConsumerState<RecentlyViewed> {
 
   @override
   Widget build(BuildContext context) {
+    // Read size so the anchor can capture changes before resize layout.
+    final size = MediaQuery.sizeOf(context);
     final result = ref.watch(recentlyViewedProvider);
     final selected = ref.watch(sortPreferencesProvider)['recent'] ?? MusicSort.original;
     return Scaffold(
@@ -48,7 +50,8 @@ class _RecentlyViewedState extends ConsumerState<RecentlyViewed> {
                 kind: ContentStateKind.empty,
                 message: AppLocalizations.of(context)!.noRecentlyViewedItems,
               ))
-            : _list(context, rows, selected),
+            : Align(alignment: Alignment.topCenter,
+                child: SizedBox(width: size.width, child: _list(context, rows, selected))),
       ),
     );
   }
