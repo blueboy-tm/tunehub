@@ -23,7 +23,19 @@ void main() {
     };
     final before = [track('a'), track('c')];
     final after = reconcileRows(before, [track('a'), track('b'), track('c')], authoritative: true);
-    expect(after.map((row) => row['presentation_id']), ['a', 'b', 'c']);
+    // Existing slots retain their IDs; newly discovered rows receive their
+    // exact provider URL as the presentation ID, not an incoming fixture ID.
+    expect(after.map((row) => row['name']), ['a', 'b', 'c']);
+    expect(after.map((row) => row['presentation_id']), [
+      'a',
+      'https://example.test/b',
+      'c',
+    ]);
+    final refreshed = reconcileRows(after, [
+      track('a'), track('b'), track('c'),
+    ], authoritative: true);
+    expect(refreshed.map((row) => row['presentation_id']),
+        after.map((row) => row['presentation_id']));
   });
   test('sparse updates preserve metadata and existing row positions', () {
     final before = [

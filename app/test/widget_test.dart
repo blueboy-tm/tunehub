@@ -569,7 +569,7 @@ void main() {
     final first = Completer<ProviderResult>();
     slow.pending['Song'] = first;
     final discovery = model([fast, slow]);
-    addTearDown(discovery.dispose);
+    // MusicApp owns and disposes the Discovery session on unmount.
     discovery.updateSettings(languageTag: 'en');
     await tester.pumpWidget(MusicApp(discovery: discovery));
     await tester.enterText(find.byKey(const Key('search-field')), 'Song');
