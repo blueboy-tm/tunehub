@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../features/playback/application/playback_discovery.dart';
+import '../features/playback/application/quality_preferences.dart';
+import '../features/settings/data/settings_storage.dart';
 import '../features/playback/application/background_playback.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -47,6 +49,7 @@ class _MusicAppState extends State<MusicApp> {
     key: ObjectKey(widget.discovery),
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
+      playbackQualityStorageProvider.overrideWithValue(SettingsStorage(widget.discovery.repository)),
       playbackDiscoveryEntryProvider.overrideWithValue((item) {
         final session = widget.discovery;
         if (!session.enabled.any((p) => session.hasAdapter(p) && !item.links.containsKey(p))) {

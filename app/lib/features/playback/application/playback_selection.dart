@@ -3,6 +3,7 @@ import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import '../../media_extraction/application/media_extractor.dart';
 import '../../media_extraction/domain/extracted_media.dart';
 import '../domain/playback_backend.dart';
+import '../domain/quality_policy.dart';
 
 bool canPlaySource(String provider, String link, Set<String> enabled) {
   final uri = Uri.tryParse(link);
@@ -91,17 +92,21 @@ List<PlaybackVariant> playbackVariants(
   ExtractedMedia media,
   DateTime now, {
   required bool video,
+  DevicePlaybackProfile profile = DevicePlaybackProfile.desktop,
+  QualityPreference preference = QualityPreference.best,
 }) {
   if (media.cookieFile != null || _drm(media.raw['has_drm'])) return const [];
   final formats = media.formats.where((f) => _playable(f, now)).toList();
   final audioOnly =
       formats
-          .where((f) => f.kind == MediaFormatKind.audio && _hasAudio(f))
+          .where((f) => f.kind == MediaFormatKind.audio && _hasAudio(f) &&
+              profile.supportsAudio(_audioCodec(f), hls: f.isHls))
           .toList()
         ..sort(_compareAudio);
   final fallbackAudio =
       formats
-          .where((f) => f.kind == MediaFormatKind.combined && _hasAudio(f))
+          .where((f) => f.kind == MediaFormatKind.combined && _hasAudio(f) &&
+              profile.supportsAudio(_audioCodec(f), hls: f.isHls))
           .toList()
         ..sort(
           (a, b) => (_bitrate(a, audio: false) ?? double.infinity).compareTo(
@@ -121,17 +126,22 @@ List<PlaybackVariant> playbackVariants(
         f,
       ),
   ];
-  if (!video) return variants;
+  final preferredAudio = preferQuality(variants, preference);
+  if (!video) return preferredAudio;
 
-  final directAudio = audioOnly.where((f) => !f.isHls).firstOrNull;
+  final directAudio = preferredAudio.map((v) => v.format)
+      .where((f) => f.kind == MediaFormatKind.audio && !f.isHls).firstOrNull;
   final videos = <PlaybackVariant>[];
   for (final f in formats) {
     final codec = _videoCodec(f);
     final height = f.raw['height'];
-    if (codec == null || height is! int || height <= 0) continue;
+    if (codec == null || height is! int || !profile.supportsVideo(codec, height)) {
+      continue;
+    }
     final separate =
         f.kind == MediaFormatKind.video && !f.isHls && directAudio != null;
-    if (!separate && !(f.kind == MediaFormatKind.combined && _hasAudio(f))) {
+    if (!separate && !(f.kind == MediaFormatKind.combined && _hasAudio(f) &&
+        profile.supportsAudio(_audioCodec(f), hls: f.isHls))) {
       continue;
     }
     videos.add(
@@ -157,7 +167,25 @@ List<PlaybackVariant> playbackVariants(
     return (b.quality.bitrate ?? 0).compareTo(a.quality.bitrate ?? 0);
   });
   final heights = <int>{};
-  return [...variants, ...videos.where((v) => heights.add(v.quality.height!))];
+  return [...preferredAudio, ...preferQuality(
+      videos.where((v) => heights.add(v.quality.height!)).toList(), preference)];
+}
+
+/// Rank only known eligible choices; the preference is not a hard bandwidth
+/// guarantee. If no candidate fits, choose the lowest known eligible cost,
+/// then unknown metadata in its existing deterministic order.
+List<PlaybackVariant> preferQuality(List<PlaybackVariant> variants, QualityPreference preference) {
+  if (preference == QualityPreference.best || variants.length < 2) return variants;
+  final audio = variants.first.quality.mode == PlaybackMode.audio;
+  final cap = audio
+      ? (preference == QualityPreference.balanced ? 160 : 96)
+      : (preference == QualityPreference.balanced ? 720 : 360);
+  num? cost(PlaybackVariant v) => audio ? v.quality.bitrate : v.quality.height;
+  final preferred = variants.where((v) => cost(v) != null && cost(v)! <= cap).firstOrNull;
+  final known = variants.where((v) => cost(v) != null).toList()
+      ..sort((a, b) => cost(a)!.compareTo(cost(b)!));
+  final first = preferred ?? known.firstOrNull ?? variants.first;
+  return [first, ...variants.where((v) => !identical(v, first))];
 }
 
 bool _playable(MediaFormat format, DateTime now) =>

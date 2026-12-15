@@ -15,6 +15,8 @@ import 'background_playback.dart';
 import 'playback_diagnostics.dart';
 import 'playback_selection.dart';
 import 'playback_discovery.dart';
+import 'quality_preferences.dart';
+import '../domain/quality_policy.dart';
 import '../../discovery/application/detail_entry.dart';
 
 typedef ResolvePlayback =
@@ -691,6 +693,12 @@ class PlaybackController extends Notifier<PlaybackView> {
           }
           stage = 'playback.format_selection';
           now = DateTime.now().toUtc();
+          // Resolve the saved preference in parallel with extraction where
+          // possible; storage failure falls back to Best without blocking play.
+          try {
+            await ref.read(qualityPreferenceProvider.future);
+          } catch (_) {}
+          if (!_current(generation) || !_enabled(request)) return;
           _variants = _eligibleVariants(media, request, now);
           variant = _variants.firstOrNull;
           if (!reuse && variant != null && media.cookieFile == null) {
@@ -847,7 +855,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     ExtractedMedia media,
     PlaybackRequest request,
     DateTime now,
-  ) => playbackVariants(media, now, video: _isYouTube(request));
+  ) => playbackVariants(media, now, video: _isYouTube(request),
+      profile: ref.read(devicePlaybackProfileProvider),
+      preference: ref.read(qualityPreferenceProvider).value ?? QualityPreference.best);
 
   List<PlaybackQuality> _qualityChoices(List<PlaybackVariant> variants) =>
       List.unmodifiable(variants.map((variant) => variant.quality));
