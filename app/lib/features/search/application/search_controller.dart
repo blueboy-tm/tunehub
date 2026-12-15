@@ -48,7 +48,12 @@ class SearchController extends Notifier<SearchViewState> {
 
   String keyFor(MusicItem item) => ref.read(discoveryProvider).keyFor(item);
 
-  void submit(String query) => ref.read(discoveryProvider).submit(query);
+  void submit(String query) {
+    // The text field already submits on change; Enter and whitespace-only
+    // edits must not restart an identical in-flight or completed query.
+    if (query.trim() == state.query) return;
+    ref.read(discoveryProvider).submit(query);
+  }
 
   void lockOrder() => ref.read(discoveryProvider).searchOrderLocked = true;
 }

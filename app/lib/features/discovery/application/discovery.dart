@@ -69,6 +69,8 @@ class Discovery extends ChangeNotifier implements DetailSession {
   ThemeMode theme = ThemeMode.system;
   String localeTag = LocalePreference.system;
   List<String> history = [];
+  int _recentRevision = 0;
+  int get recentRevision => _recentRevision;
   int searchLimit = 128;
   void setSearchLimit(int entries) {
     searchLimit = SettingsStorage.boundSearch(entries);
@@ -343,7 +345,11 @@ class Discovery extends ChangeNotifier implements DetailSession {
       repository.remember(Collection.recent, {
         'key': key,
         ...item.toJson(),
-      }, 'key'),
+      }, 'key').then((_) {
+        if (_disposed) return;
+        _recentRevision++;
+        notifyListeners();
+      }),
     );
     _persist(repository.rememberEntity(key, item.toJson()));
     unawaited(entry.load());

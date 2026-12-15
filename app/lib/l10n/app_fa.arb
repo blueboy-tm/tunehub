@@ -293,5 +293,19 @@
   "sortOriginalTracks": "ترتیب اصلی ترک‌ها",
   "filterArtistCatalog": "فیلتر محتوای بارگذاری‌شده",
   "sortNoLocalMatches": "مورد منطبق در محتوای بارگذاری‌شده یافت نشد",
-  "sortRecent": "جدیدترین بازدید یا جست‌وجو"
+  "sortRecent": "جدیدترین بازدید یا جست‌وجو",
+  "homeHeading": "موسیقی مورد علاقه‌ات را پیدا کن",
+  "homeIntroduction": "هنرمندان، آلبوم‌ها و ترک‌ها را در منابع فعال پیدا کن.",
+  "homeRecentEmpty": "برای دسترسی دوباره، صفحه یک هنرمند، آلبوم یا ترک را باز کن.",
+  "viewAllRecent": "مشاهده همه",
+  "searchSourceStatus": "وضعیت منابع",
+  "searchSourceProgress": "در حال جست‌وجوی منابع…",
+  "searchSourceIncomplete": "بعضی منابع نیاز به بررسی دارند",
+  "searchSourceReady": "جست‌وجوی منابع پایان یافت",
+  "playingThisTrack": "در حال پخش",
+  "currentTrack": "ترک فعلی",
+  "originalProviderPage": "باز کردن در {provider}",
+  "searchHomeAction": "شروع جست‌وجو",
+  "recentSearches": "جست‌وجوهای اخیر",
+  "playItem": "پخش {title}"
 }
