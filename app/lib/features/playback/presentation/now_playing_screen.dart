@@ -44,6 +44,8 @@ class NowPlayingScreen extends ConsumerWidget {
     final status = playbackStatus(context, view);
     final busy = view.loading || view.snapshot.buffering || view.switchingQuality ||
         view.switchingSource || view.recovering;
+    final canChangeMode = view.phase == PlaybackPhase.active && !view.switchingQuality &&
+        !view.switchingSource && !view.recovering;
     return Scaffold(
       appBar: AppBar(title: Text(l.nowPlaying), actions: [
         if (!request.possible) ItemActions(item: item),
@@ -107,6 +109,21 @@ class NowPlayingScreen extends ConsumerWidget {
                   enabled: view.canSeek, onSeek: controller.seek),
               Center(child: PlaybackTransport(view: view, controller: controller, large: true)),
               const SizedBox(height: BrandSpace.lg),
+              if (view.quality != null)
+                Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
+                  for (final mode in PlaybackMode.values)
+                    Builder(builder: (context) {
+                      final next = view.qualities.where((q) => q.mode == mode).firstOrNull;
+                      return ChoiceChip(
+                        avatar: Icon(mode == PlaybackMode.audio ? AppIcons.headphones : AppIcons.videoCamera),
+                        label: Text(mode == PlaybackMode.audio ? l.qualityMusic : l.video),
+                        selected: view.quality?.mode == mode,
+                        onSelected: canChangeMode && next != null && view.quality?.mode != mode
+                            ? (_) => controller.switchQuality(next) : null,
+                      );
+                    }),
+                ]),
+              const SizedBox(height: BrandSpace.sm),
               Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
                 if (!request.possible) OutlinedButton.icon(
                   key: const Key('open-source-picker'), icon: const Icon(AppIcons.arrowsClockwise),

@@ -111,7 +111,7 @@ class SourceDiscoveryPanel extends ConsumerWidget {
               key: ValueKey(('playable-source', provider, source.url)),
               leading: ProviderMark(provider: provider),
               title: Text(providerNames[provider] ?? provider),
-              subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              subtitle: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(label),
                 if (active && playback.quality != null)
                   Text(playbackQualityLabel(context, playback.quality!)),
