@@ -3,7 +3,9 @@
 Uri? publicProviderPage(String provider, String? link) {
   final uri = link == null ? null : Uri.tryParse(link);
   if (uri == null || uri.scheme != 'https' || uri.port != 443 ||
-      uri.userInfo.isNotEmpty || uri.hasFragment) return null;
+      uri.userInfo.isNotEmpty || uri.hasFragment) {
+    return null;
+  }
   final parts = uri.pathSegments;
   bool token(String s) => RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(s);
   bool onlyQuery(Set<String> keys) => uri.queryParametersAll.entries.every(

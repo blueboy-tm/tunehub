@@ -147,11 +147,11 @@ class _ItemTileState extends ConsumerState<ItemTile> {
           ? Artwork(access: access, item: item, size: 44)
           : SizedBox(
               width: 32,
-              child: Text(MaterialLocalizations.of(context).formatDecimal(position!), textAlign: TextAlign.center),
+              child: Text(MaterialLocalizations.of(context).formatDecimal(position), textAlign: TextAlign.center),
             ),
       title: Text(
         position != null && image != null
-            ? AppLocalizations.of(context)!.numberedTrack(position!, item.name)
+            ? AppLocalizations.of(context)!.numberedTrack(position, item.name)
             : item.name,
       ),
       subtitle: Text(
