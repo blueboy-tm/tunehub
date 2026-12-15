@@ -68,6 +68,12 @@ abstract interface class VideoPlaybackBackend implements PlaybackBackend {
   });
 }
 
+/// Optional native capability: change video decoding without touching audio,
+/// transport, relay ownership or playback position.
+abstract interface class VideoRenderingBackend implements VideoPlaybackBackend {
+  Future<void> setVideoRendering(bool visible);
+}
+
 enum PlaybackMode { audio, video }
 
 /// Display metadata only. Stream URLs and request credentials stay private.

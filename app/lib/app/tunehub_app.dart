@@ -1,4 +1,7 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
+import '../features/playback/application/playback_controller.dart';
 import '../features/playback/application/playback_discovery.dart';
 import '../features/playback/application/quality_preferences.dart';
 import '../features/settings/data/settings_storage.dart';
@@ -72,7 +75,39 @@ class _AppView extends ConsumerStatefulWidget {
   ConsumerState<_AppView> createState() => _AppViewState();
 }
 
-class _AppViewState extends ConsumerState<_AppView> {
+class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver {
+  bool get _mobile => defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (_mobile && (lifecycle == AppLifecycleState.hidden || lifecycle == AppLifecycleState.paused)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) didChangeAppLifecycleState(WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed);
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_mobile || !mounted) return;
+    // Inactive alone includes transient focus changes; do not pause/resume
+    // audio or toggle decoding on every interruption.
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused ||
+        state == AppLifecycleState.resumed) {
+      unawaited(ref.read(playbackControllerProvider.notifier).setVideoForeground(
+          state == AppLifecycleState.resumed));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
   final _navigator = GlobalKey<NavigatorState>();
   bool _showingNowPlaying = false;
 

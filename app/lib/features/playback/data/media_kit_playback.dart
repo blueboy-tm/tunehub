@@ -10,13 +10,14 @@ import 'mpv_diagnostics.dart';
 import 'playback_http_session.dart';
 
 /// Native playback. The application extractor supplies the relayed renditions.
-class MediaKitPlayback implements VideoPlaybackBackend {
+class MediaKitPlayback implements VideoRenderingBackend {
   final Player _player;
   final _updates = StreamController<PlaybackSnapshot>.broadcast();
   final _errors = StreamController<PlaybackFailure>.broadcast();
   PlaybackHttpSession? _session;
   PlaybackHttpSession? _audioSession;
   VideoController? videoController;
+  bool _videoSuppressed = false;
   final _subscriptions = <StreamSubscription<dynamic>>[];
 
   factory MediaKitPlayback() {
@@ -108,7 +109,7 @@ class MediaKitPlayback implements VideoPlaybackBackend {
       buffered: s.buffer,
       playing: s.playing,
       buffering: s.buffering,
-      ready: videoController == null
+      ready: videoController == null || _videoSuppressed
           ? (s.audioParams.sampleRate ?? 0) > 0 || s.position > Duration.zero
           : (s.videoParams.w ?? 0) > 0 &&
                 (s.videoParams.h ?? 0) > 0 &&
@@ -200,6 +201,17 @@ class MediaKitPlayback implements VideoPlaybackBackend {
       await _closeSessions();
       throw const PlaybackHttpException();
     }
+  }
+
+  @override
+  Future<void> setVideoRendering(bool visible) async {
+    if (videoController == null || _videoSuppressed == !visible) return;
+    final native = _player.platform;
+    if (native is! NativePlayer) return;
+    // mpv's video track selection does not change the audio track, relay,
+    // pause flag or timeline. Restore automatic video track selection only.
+    await native.setProperty('vid', visible ? 'auto' : 'no');
+    _videoSuppressed = !visible;
   }
 
   @override

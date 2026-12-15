@@ -65,8 +65,10 @@ class NowPlayingScreen extends ConsumerWidget {
                                     Video(
                                       key: ObjectKey(video),
                                       controller: video,
-                                      controls: NoVideoControls,
+                                      controls: (videoState) => _VideoSessionControls(videoState: videoState),
                                       wakelock: false,
+                                      pauseUponEnteringBackgroundMode: false,
+                                      resumeUponEnteringForegroundMode: false,
                                     ),
                                     ValueListenableBuilder(
                                       valueListenable: video.rect,
@@ -204,6 +206,9 @@ class _QualityControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (video.isEmpty)
+          Text(AppLocalizations.of(context)!.noCompatibleVideo,
+              style: Theme.of(context).textTheme.bodySmall),
         if (video.isNotEmpty)
           SegmentedButton<PlaybackMode>(
             segments: [
@@ -270,5 +275,49 @@ class _QualityControls extends StatelessWidget {
     return parts.isEmpty
         ? AppLocalizations.of(context)!.audioStream
         : parts.join(' · ');
+  }
+}
+
+/// All fullscreen transport uses the existing application session, not the
+/// plugin's direct Player controls. The plugin owns fullscreen navigation
+/// and restoration; no additional VideoController or Player is created.
+class _VideoSessionControls extends ConsumerWidget {
+  const _VideoSessionControls({required this.videoState});
+  final VideoState videoState;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context)!;
+    final view = ref.watch(playbackControllerProvider);
+    final controller = ref.read(playbackControllerProvider.notifier);
+    final fullscreen = videoState.isFullscreen();
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Material(
+          color: Colors.black54,
+          child: Row(children: [
+            if (fullscreen)
+              IconButton(
+                color: Colors.white,
+                tooltip: view.snapshot.playing ? l.pause : l.play,
+                onPressed: view.loading ? null : controller.toggle,
+                icon: Icon(view.snapshot.playing ? AppIcons.pause : AppIcons.play),
+              ),
+            if (fullscreen)
+              Expanded(child: PlaybackProgress(snapshot: view.snapshot,
+                  enabled: view.canSeek, onSeek: controller.seek))
+            else
+              const Spacer(),
+            IconButton(
+              color: Colors.white,
+              tooltip: fullscreen ? l.exitVideoFullscreen : l.videoFullscreen,
+              onPressed: videoState.toggleFullscreen,
+              icon: Icon(fullscreen ? Icons.fullscreen_exit : Icons.fullscreen),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 }

@@ -47,6 +47,30 @@ class PlaybackController extends Notifier<PlaybackView> {
   Future<void> _tail = Future.value();
   int _generation = 0;
   bool _disposed = false;
+  bool _videoForeground = true;
+
+  Future<void> setVideoForeground(bool visible) {
+    if (_disposed || _videoForeground == visible) return Future.value();
+    _videoForeground = visible;
+    final generation = _generation;
+    return _enqueue(() async {
+      if (!_current(generation)) return;
+      final backend = _backend;
+      if (backend != null && state.quality?.mode == PlaybackMode.video) {
+        await _syncVideoRendering(backend, PlaybackMode.video);
+      }
+    });
+  }
+
+  Future<void> _syncVideoRendering(PlaybackBackend backend, PlaybackMode mode) async {
+    if (mode != PlaybackMode.video || backend is! VideoRenderingBackend) return;
+    try {
+      await backend.setVideoRendering(_videoForeground);
+    } catch (error, stack) {
+      // Optional rendering optimization cannot destroy a working audio session.
+      debugDiagnosticError('playback.video_visibility', error, stack, category: 'player_error');
+    }
+  }
   PlaybackBackend? _backend;
   BackgroundPlayback? _background;
   List<PlaybackVariant> _variants = const [];
@@ -227,6 +251,8 @@ class PlaybackController extends Notifier<PlaybackView> {
         }
         final resume = wasPlaying && !_pauseRequested;
         if (resume && await _background?.activate() == false) return;
+        if (!current() || rejected.isCompleted) return;
+        await _syncVideoRendering(candidate, selected.quality.mode);
         if (!current() || rejected.isCompleted) return;
         await candidate.setVolume(state.volume);
         if (!current() || rejected.isCompleted) return;
@@ -619,6 +645,9 @@ class PlaybackController extends Notifier<PlaybackView> {
       _recoveryUsed = false;
     }
     final generation = ++_generation;
+    // Start reading preferences before resolving media; not a provider request.
+    final preference = ref.read(qualityPreferenceProvider.future).then<void>((_) {},
+        onError: (Object _, StackTrace __) {});
     final attempt = Stopwatch()..start();
     final startup = requestClock ?? attempt;
     var readyLogged = false;
@@ -695,9 +724,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           now = DateTime.now().toUtc();
           // Resolve the saved preference in parallel with extraction where
           // possible; storage failure falls back to Best without blocking play.
-          try {
-            await ref.read(qualityPreferenceProvider.future);
-          } catch (_) {}
+          await preference;
           if (!_current(generation) || !_enabled(request)) return;
           _variants = _eligibleVariants(media, request, now);
           variant = _variants.firstOrNull;
@@ -943,7 +970,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     final cancel = _qualityCancel = Completer<void>();
     state = view.copyWith(switchingQuality: true, qualitySwitchFailed: false);
     return _enqueue(() async {
-      bool current() => _current(generation) && !cancel.isCompleted;
+      bool current() => _current(generation) && !cancel.isCompleted &&
+          identical(playing, _backend) && state.phase == PlaybackPhase.active;
       PlaybackBackend? candidate;
       StreamSubscription<PlaybackFailure>? failure;
       var pausedPrevious = false;
@@ -987,18 +1015,22 @@ class PlaybackController extends Notifier<PlaybackView> {
 
         // Keep the working stream audible while the replacement loads muted.
         await prospective.pause();
-        if (!current() || rejected.isCompleted) return;
+        if (!current() || rejected.isCompleted ||
+            !await _awaitSnapshot(prospective, (s) => !s.playing, interrupted)) {
+          return;
+        }
         final wasPlaying = playing.snapshot.playing;
         if (wasPlaying) {
           pausedPrevious = true;
           await playing.pause();
+          if (!await _awaitSnapshot(playing, (s) => !s.playing, interrupted)) return;
         }
         if (!current() || rejected.isCompleted) return;
         final position = playing.snapshot.position;
-        final duration = prospective.snapshot.duration;
-        final target = duration > Duration.zero && duration < position
-            ? duration
-            : position;
+        if (!compatiblePlaybackTimeline(playing.snapshot, prospective.snapshot)) {
+          return;
+        }
+        final target = position;
         if (target > Duration.zero) {
           await prospective.seek(target);
           if (!await _awaitSnapshot(
@@ -1009,6 +1041,11 @@ class PlaybackController extends Notifier<PlaybackView> {
             return;
           }
         }
+        if (!current() || rejected.isCompleted || !_enabled(request) ||
+            selected.needsRefresh(DateTime.now().toUtc())) {
+          return;
+        }
+        await _syncVideoRendering(prospective, selected.quality.mode);
         if (!current() || rejected.isCompleted || !_enabled(request)) return;
         await prospective.setVolume(state.volume);
         if (wasPlaying) await prospective.play();
@@ -1050,9 +1087,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           await candidate?.dispose();
         } finally {
           try {
-            if (current() && state.switchingQuality) {
-              if (pausedPrevious) await playing.play();
-              if (current()) {
+            if (_current(generation) && identical(playing, _backend) && state.switchingQuality) {
+              if (current() && pausedPrevious) await playing.play();
+              if (_current(generation) && identical(playing, _backend)) {
                 debugDiagnostic(
                   'playback.quality_switch',
                   () => 'replacement_unavailable previous_session_retained',

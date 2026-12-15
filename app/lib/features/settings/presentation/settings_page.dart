@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/playback/application/quality_preferences.dart';
+import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +65,8 @@ class SettingsScreen extends ConsumerWidget {
                 const Divider(),
                 const EngineUpdatesEntry(),
                 const Divider(),
+                const _QualityPreferenceSetting(),
+                const Divider(),
                 ListTile(
                   title: Text(l10n.theme),
                   trailing: DropdownButton<ThemeMode>(
@@ -124,6 +128,39 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _QualityPreferenceSetting extends ConsumerWidget {
+  const _QualityPreferenceSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context)!;
+    final preference = ref.watch(qualityPreferenceProvider);
+    String label(QualityPreference value) => switch (value) {
+      QualityPreference.best => l.qualityBestAvailable,
+      QualityPreference.balanced => l.qualityBalanced,
+      QualityPreference.dataSaver => l.qualityDataSaver,
+    };
+    return ListTile(
+      title: Text(l.defaultPlaybackQuality),
+      subtitle: Text(l.qualityPreferenceHint),
+      trailing: DropdownButton<QualityPreference>(
+        key: const Key('default-playback-quality'),
+        value: preference.value ?? QualityPreference.best,
+        items: [for (final value in QualityPreference.values)
+          DropdownMenuItem(value: value, child: Text(label(value)))],
+        onChanged: preference.isLoading ? null : (value) async {
+          if (value == null) return;
+          final saved = await ref.read(qualityPreferenceProvider.notifier).select(value);
+          if (!saved && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l.qualityPreferenceSaveFailed)));
+          }
+        },
       ),
     );
   }

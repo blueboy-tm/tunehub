@@ -333,5 +333,14 @@
   "sourceRecovering": "در حال بازیابی پخش…",
   "sourceTimelineMismatch": "هم‌ترازی زمانی منبع جایگزین ممکن نبود. فقط در صورت انتخاب شما پخش از ابتدا شروع می‌شود.",
   "sourceSwitchFailed": "آماده‌سازی این منبع ممکن نبود. پخش قبلی در صورت امکان حفظ می‌شود.",
-  "sourceRestart": "پخش از ابتدا"
+  "sourceRestart": "پخش از ابتدا",
+  "qualityBestAvailable": "بهترین کیفیت موجود",
+  "qualityBalanced": "متعادل",
+  "qualityDataSaver": "صرفه‌جویی در مصرف اینترنت",
+  "defaultPlaybackQuality": "کیفیت پیش‌فرض پخش",
+  "qualityPreferenceHint": "برای پخش جدید اعمال می‌شود؛ کیفیت ترک فعلی را جداگانه می‌توانید تغییر دهید.",
+  "qualityPreferenceSaveFailed": "ذخیره تنظیم کیفیت ممکن نبود.",
+  "noCompatibleVideo": "برای این منبع و مشخصات دستگاه گزینه ویدئوی سازگار موجود نیست.",
+  "videoFullscreen": "ویدئوی تمام‌صفحه",
+  "exitVideoFullscreen": "خروج از تمام‌صفحه"
 }
