@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -743,6 +744,31 @@ void main() {
     pending[2].complete(Uri.file('/tmp/late.jpg'));
     await pumpEventQueue();
     expect(handler.mediaItem.value, isNull);
+  });
+
+  test('Android release keeps dynamically resolved notification drawables', () {
+    final keep = File('android/app/src/main/res/raw/keep_playback_resources.xml')
+        .readAsStringSync();
+    expect(keep, contains('@drawable/ic_playback_notification'));
+    for (final control in [MediaControl.play, MediaControl.pause, MediaControl.stop]) {
+      expect(keep, contains('@${control.androidIcon}'));
+    }
+  });
+
+  test('Android media failure diagnostics are sanitized', () {
+    expect(androidMediaFailureKind(PlatformException(
+      code: 'native_error',
+      message: 'You must specify an icon resource id to build a CustomAction',
+    )), 'notification_resource');
+    expect(androidMediaFailureKind(PlatformException(
+      code: 'native_error',
+      message: 'ForegroundServiceStartNotAllowedException',
+    )), 'foreground_service');
+    expect(androidMediaFailureKind(PlatformException(
+      code: 'private https://fixture.invalid/token',
+      message: 'private payload',
+    )), 'platform');
+    expect(androidMediaFailureKind(StateError('private payload')), 'unexpected');
   });
 
   test('system media controls share the current playback and release focus', () async {

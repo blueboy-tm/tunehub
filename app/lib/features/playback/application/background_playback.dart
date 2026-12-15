@@ -4,6 +4,7 @@ import 'dart:ui' show Color;
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/diagnostics/debug_diagnostics.dart';
@@ -51,6 +52,13 @@ class BackgroundPlayback extends BaseAudioHandler {
       resolveArtwork: (request, current) => loadBackgroundArtwork(artwork, request, current),
       keepAndroidPlaybackStarting: defaultTargetPlatform == TargetPlatform.android,
     );
+    // audio_service reports native publication failures asynchronously, not
+    // through initialize(). Keep a sanitized marker in Android Release logs.
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      AudioService.asyncError.listen((error) {
+        debugPrint('[TuneHubMedia] publication_failed ${androidMediaFailureKind(error)}');
+      });
+    }
     await AudioService.init(
       builder: () => handler,
       config: const AudioServiceConfig(
@@ -66,6 +74,9 @@ class BackgroundPlayback extends BaseAudioHandler {
         artDownscaleHeight: 512,
       ),
     );
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      debugPrint('[TuneHubMedia] initialized');
+    }
     // App-lifetime subscriptions. No automatic resume after an interruption:
     // it could conflict with a later user pause or source-policy change.
     session.interruptionEventStream.listen((event) {
@@ -231,6 +242,10 @@ class BackgroundPlayback extends BaseAudioHandler {
         (playing || previous.updatePosition == snapshot.position)) {
       return;
     }
+    if (keepAndroidPlaybackStarting &&
+        (previous.processingState != processing || previous.playing != playing)) {
+      debugPrint('[TuneHubMedia] state=${processing.name} playing=$playing');
+    }
     playbackState.add(PlaybackState(
       processingState: processing,
       playing: playing,
@@ -245,4 +260,26 @@ class BackgroundPlayback extends BaseAudioHandler {
       bufferedPosition: snapshot.buffered,
     ));
   }
+}
+
+/// Classify native errors without printing exception messages, identifiers,
+/// URLs, stack traces, media metadata or credentials in Release logs.
+String androidMediaFailureKind(Object error) {
+  if (error is! PlatformException) return 'unexpected';
+  final message = '${error.code} ${error.message ?? ''}'.toLowerCase();
+  if (message.contains('icon resource id') ||
+      message.contains('invalid notification') ||
+      message.contains('bad notification')) {
+    return 'notification_resource';
+  }
+  if (message.contains('foregroundservicestartnotallowed') ||
+      message.contains('startforeground') ||
+      message.contains('foreground service')) {
+    return 'foreground_service';
+  }
+  if (message.contains('securityexception') ||
+      message.contains('permission')) {
+    return 'permission';
+  }
+  return 'platform';
 }

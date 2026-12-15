@@ -59,3 +59,36 @@ test/playback_quality_test.dart. Then install Release on each device.
   restrictions require device verification; battery policies can still stop apps.
 
 The dependency lockfile and Apple plugin configuration are committed (6b59a88, 6f2ea80). The owner's Flutter suite passed 238 tests with 2 skipped before the final build configuration commit. Post-artwork physical lock-screen/notification checks and a clean native build with the new plugins remain verification items. [Goal 6.8](../goals/06/6.8-quality-video.md) explicitly requires audible background playback in Video mode; do not claim the current baseline already guarantees it.
+
+## Android Release notification diagnosis
+
+The notification icon and the three audio_service transport drawables are
+explicitly retained by `res/raw/keep_playback_resources.xml`. The plugin
+looks these up by name. On API 33+ Stop is a MediaSession custom action and
+requires a valid drawable ID. The upstream plugin normally preserves its
+standard icons, but explicit keep rules guard against shrinker changes.
+This is a defensive correction, not a verified diagnosis of a specific APK.
+No new notification permission prompt is added: Android's media-session
+notifications are exempt from Android 13's runtime notification permission.
+Device notification channel and lock-screen settings still matter.
+
+On a connected Android phone, start an actual track in the Release app and run:
+
+```sh
+adb logcat -d -s flutter | grep TuneHubMedia
+adb shell dumpsys media_session | grep -A 20 -B 3 dev.tunehub.app
+adb shell dumpsys activity services dev.tunehub.app
+```
+
+The first command prints only initialization/publication categories and
+processing/playing transitions. Review the other outputs locally; share only
+sanitized service/session state (no track metadata, URLs or tokens). A healthy
+active session should have a foreground mediaPlayback service and a playing
+media session. Verify notification shade, quick settings and lock screen;
+check the TuneHub playback notification channel and lock-screen settings if
+native state exists but the UI does not show it. Stop should remove the card.
+
+Added offline assertions for the resource keep rules and error classification.
+No Flutter SDK, built APK or physical Android device was available to the
+editor; analysis, tests and actual Release notification visibility remain
+unverified. Do not mark the native background-audio gate complete yet.

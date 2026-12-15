@@ -43,6 +43,9 @@ Future<void> bootstrap() async {
       );
     } catch (error, stack) {
       // A system media-session failure must not prevent foreground playback.
+      if (Platform.isAndroid) {
+        debugPrint('[TuneHubMedia] initialization_failed ${androidMediaFailureKind(error)}');
+      }
       debugDiagnosticError(
         'playback.background_init', error, stack,
         category: 'player_initialization_error',
