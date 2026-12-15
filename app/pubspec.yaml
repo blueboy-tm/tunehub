@@ -8,13 +8,17 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: 3.3.2
+  flutter_svg: 2.5.1
+  phosphor_icons: 3.0.1
   flutter_localizations:
     sdk: flutter
+  intl: 0.20.3
   tunehub_core:
     path: ..
   tunehub_ytdlp:
     path: ../packages/tunehub_ytdlp
   path_provider: ^2.1.6
+  package_info_plus: 10.2.2
   url_launcher: ^6.3.2
   cached_network_image: ^4.1.1
   flutter_cache_manager: ^3.6.0
@@ -32,6 +36,14 @@ dev_dependencies:
   flutter_lints: ^6.0.0
   http: ^1.2.2
 flutter:
+  generate: true
   uses-material-design: true
   assets:
     - packages/tunehub_ytdlp/runtime.lock.json
+    - assets/branding/tunehub/svg/mark-color.svg
+    - assets/branding/tunehub/svg/logo-dark.svg
+    - assets/branding/tunehub/svg/logo-light.svg
+    - assets/branding/providers/youtube/icon.svg
+    - assets/branding/providers/youtube_music/icon.svg
+    - assets/branding/providers/spotify/icon.svg
+    - assets/branding/providers/soundcloud/icon.svg

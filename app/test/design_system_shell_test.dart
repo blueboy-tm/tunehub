@@ -1,0 +1,250 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_svg/flutter_svg.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
+
+double contrast(Color a, Color b) {
+  final x = a.computeLuminance();
+  final y = b.computeLuminance();
+  return x >= y ? (x + .05) / (y + .05) : (y + .05) / (x + .05);
+}
+
+void main() {
+  test('Wave semantic text, controls and focus pass contrast targets', () {
+    for (final brightness in Brightness.values) {
+      final theme = Brand.theme(brightness);
+      final colors = theme.colorScheme;
+      final status = theme.extension<BrandStatusColors>()!;
+      for (final surface in [
+        theme.scaffoldBackgroundColor, colors.surface, colors.surfaceContainerHigh,
+      ]) {
+        for (final foreground in [
+          colors.onSurface, colors.onSurfaceVariant, colors.primary, colors.error,
+          status.success, status.warning,
+        ]) {
+          expect(contrast(foreground, surface), greaterThanOrEqualTo(4.5),
+              reason: '$brightness $foreground on $surface');
+        }
+        expect(contrast(colors.outline, surface), greaterThanOrEqualTo(3));
+        expect(contrast(status.focus, surface), greaterThanOrEqualTo(3));
+      }
+      final fill = theme.filledButtonTheme.style!.backgroundColor!.resolve({})!;
+      final onFill = theme.filledButtonTheme.style!.foregroundColor!.resolve({})!;
+      expect(contrast(fill, onFill), greaterThanOrEqualTo(4.5));
+      final hero = Brand.heroGradient(theme, TextDirection.ltr);
+      expect(Brand.heroGradient(theme, TextDirection.rtl).center,
+          Alignment.topLeft);
+      for (final surface in hero.colors) {
+        expect(contrast(colors.onSurface, surface), greaterThanOrEqualTo(4.5));
+        expect(contrast(colors.onSurfaceVariant, surface), greaterThanOrEqualTo(4.5));
+      }
+    }
+  });
+
+  test('provider colors are distinct from status and meet icon contrast', () {
+    for (final brightness in Brightness.values) {
+      final theme = Brand.theme(brightness);
+      final colors = theme.colorScheme;
+      expect(BrandAssets.providerColor('Y', theme), BrandAssets.providerColor('YM', theme));
+      expect(BrandAssets.providerColor('Spotify', theme), isNot(BrandAssets.providerColor('SC', theme)));
+      for (final provider in BrandAssets.providers.keys) {
+        final color = BrandAssets.providerColor(provider, theme);
+        for (final surface in [colors.surface, colors.surfaceContainerHigh, theme.scaffoldBackgroundColor]) {
+          expect(contrast(color, surface), greaterThanOrEqualTo(3), reason: '$brightness $provider');
+        }
+        expect(BrandAssets.providerColor(provider, theme, muted: true), colors.onSurfaceVariant);
+      }
+    }
+  });
+
+  test('runtime brand asset paths exist and are explicitly declared', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final assets = [BrandAssets.mark, BrandAssets.darkLogo, BrandAssets.lightLogo,
+      ...BrandAssets.providers.values];
+    expect(assets.toSet().length, 7);
+    for (final path in assets) {
+      expect(File(path).existsSync(), isTrue, reason: path);
+      expect(pubspec.contains('    - $path'), isTrue, reason: path);
+      expect(File(path).readAsStringSync().contains('<svg'), isTrue, reason: path);
+    }
+  });
+
+  testWidgets('local brand SVG masters decode', (tester) async {
+    await tester.runAsync(() async {
+      for (final path in [BrandAssets.mark, BrandAssets.darkLogo, BrandAssets.lightLogo,
+          ...BrandAssets.providers.values]) {
+        final info = await vg.loadPicture(SvgStringLoader(File(path).readAsStringSync()), null);
+        expect(info.size.width, greaterThan(0), reason: path);
+        expect(info.size.height, greaterThan(0), reason: path);
+        info.picture.dispose();
+      }
+    });
+  });
+
+  testWidgets('shell retains independent navigation, text and player across breakpoints', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    var recentBuilds = 0;
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.light),
+      darkTheme: Brand.theme(Brightness.dark),
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: AdaptiveShell(
+        search: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Search fixture')),
+          body: Column(children: [
+            const TextField(key: Key('query-fixture')),
+            TextButton(
+              key: const Key('open-detail-fixture'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => Scaffold(appBar: AppBar(title: const Text('Detail fixture'))),
+              )),
+              child: const Text('Open fixture'),
+            ),
+          ]),
+        ),
+        recent: (_) {
+          recentBuilds++;
+          return const Scaffold(body: Text('Recent fixture'));
+        },
+        settings: (_) => const Scaffold(body: Text('Settings fixture')),
+        player: const SizedBox(height: 40, child: Text('Player fixture')),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(recentBuilds, 0);
+    expect(find.byKey(const Key('shell-bottom-navigation')), findsOneWidget);
+    final query = find.byKey(const Key('query-fixture'));
+    await tester.enterText(query, 'retained query');
+    await tester.tap(find.byKey(const Key('open-detail-fixture')));
+    await tester.pumpAndSettle();
+    expect(find.text('Detail fixture'), findsOneWidget);
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(1);
+    await tester.pumpAndSettle();
+    expect(find.text('Recent fixture'), findsOneWidget);
+    expect(find.text('Player fixture'), findsOneWidget);
+    tester.view.physicalSize = const Size(1280, 840);
+    await tester.pump();
+    final rail = find.byKey(const Key('shell-rail'));
+    expect(tester.widget<NavigationRail>(rail).extended, isTrue);
+    expect(tester.getSize(rail).width, 232);
+    final expandedIconX = tester.getCenter(find.byIcon(AppIcons.historyActive)).dx;
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getSize(rail).width, 232);
+    expect(tester.getCenter(find.byIcon(AppIcons.historyActive)).dx, expandedIconX);
+    await tester.pumpAndSettle();
+    tester.widget<NavigationRail>(rail).onDestinationSelected!(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Detail fixture'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('retained query'), findsOneWidget);
+    tester.view.physicalSize = const Size(700, 840);
+    await tester.pump();
+    expect(tester.widget<NavigationRail>(rail).extended, isFalse);
+    expect(tester.getSize(rail).width, 80);
+    final compactIconX = tester.getCenter(find.byIcon(AppIcons.searchActive)).dx;
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getSize(rail).width, 80);
+    expect(tester.getCenter(find.byIcon(AppIcons.searchActive)).dx, compactIconX);
+    await tester.pumpAndSettle();
+    expect(find.text('retained query'), findsOneWidget);
+    // Exercise the exact tablet -> desktop transition before settling.
+    tester.view.physicalSize = const Size(1024, 840);
+    await tester.pump();
+    expect(tester.getSize(rail).width, 232);
+    final searchLabel = find.descendant(of: rail, matching: find.text('Search'));
+    final activeIcon = find.byIcon(AppIcons.searchActive);
+    final labelX = tester.getTopLeft(searchLabel).dx;
+    final iconX = tester.getCenter(activeIcon).dx;
+    expect(labelX, greaterThan(iconX));
+    expect(tester.getSize(searchLabel).width, greaterThan(0));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(tester.getTopLeft(searchLabel).dx, closeTo(labelX, .01));
+    expect(tester.getCenter(activeIcon).dx, closeTo(iconX, .01));
+    expect(find.text('retained query'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('long list remains mounted and retains its offset across tab and width changes', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 840);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.light),
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: AdaptiveShell(
+        search: (_) => Scaffold(body: ListView.builder(
+          key: const Key('long-list-fixture'),
+          itemCount: 500, itemExtent: 56,
+          itemBuilder: (_, index) => Text('Fixture $index'),
+        )),
+        recent: (_) => const Scaffold(body: SizedBox()),
+        settings: (_) => const Scaffold(body: SizedBox()),
+        player: const SizedBox.shrink(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final scroll = find.descendant(
+      of: find.byKey(const Key('long-list-fixture')),
+      matching: find.byType(Scrollable),
+    );
+    final position = tester.state<ScrollableState>(scroll).position;
+    position.jumpTo(12000);
+    await tester.pumpAndSettle();
+    tester.widget<NavigationRail>(find.byType(NavigationRail)).onDestinationSelected!(2);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(0);
+    await tester.pumpAndSettle();
+    expect(tester.state<ScrollableState>(scroll).position, same(position));
+    expect(position.pixels, 12000);
+    expect(find.text('Fixture 215').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dark Persian and large text shell keeps working destinations', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(MaterialApp(
+      theme: Brand.theme(Brightness.dark),
+      locale: const Locale('fa'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(2), disableAnimations: true),
+        child: child!,
+      ),
+      home: AdaptiveShell(
+        search: (context) => Scaffold(body: ContentState.loading(context)),
+        recent: (_) => const Scaffold(body: SizedBox()),
+        settings: (_) => const Scaffold(body: SizedBox()),
+        player: const SizedBox.shrink(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final nav = find.byType(NavigationBar);
+    expect(Directionality.of(tester.element(nav)), TextDirection.rtl);
+    expect(tester.widget<NavigationBar>(nav).destinations.length, 3);
+    expect(find.text('در حال بارگیری'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}

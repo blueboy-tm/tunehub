@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_ytdlp/tunehub_ytdlp.dart';
 
 import '../application/engine_update_providers.dart';
@@ -36,89 +37,50 @@ class EngineSettings extends ConsumerWidget {
     final details = <String>[
       if (compatibility != null && !modular && desktop == null)
         switch (compatibility) {
-          UpdateCompatibility.unknown => tr(
-            context,
-            'Release status unknown',
-            'وضعیت انتشار نامشخص است',
-          ),
+          UpdateCompatibility.unknown => AppLocalizations.of(context)!.releaseStatusUnknown,
           UpdateCompatibility.current when inventory.value?.platform == 'ios' =>
-            tr(
-              context,
-              'No newer upstream yt-dlp version found',
-              'نسخهٔ جدیدتری از yt-dlp پیدا نشد',
-            ),
-          UpdateCompatibility.current => tr(
-            context,
-            'Engine is up to date',
-            'موتور به‌روز است',
-          ),
-          UpdateCompatibility.reviewRequired => tr(
-            context,
-            'New upstream version awaiting compatibility review',
-            'نسخهٔ جدید در انتظار بررسی سازگاری است',
-          ),
-          UpdateCompatibility.approved => tr(
-            context,
-            'An approved desktop runtime is available',
-            'نسخهٔ تأییدشدهٔ موتور دسکتاپ موجود است',
-          ),
-          UpdateCompatibility.appUpdateRequired => tr(
-            context,
-            'A newer upstream version requires a signed app update',
-            'نسخهٔ جدید موتور به به‌روزرسانی امضاشدهٔ برنامه نیاز دارد',
-          ),
+            AppLocalizations.of(context)!.noNewerUpstreamYtDlpVersionFound,
+          UpdateCompatibility.current => AppLocalizations.of(context)!.engineIsUpToDate,
+          UpdateCompatibility.reviewRequired => AppLocalizations.of(context)!.newUpstreamVersionAwaitingCompatibilityReview,
+          UpdateCompatibility.approved => AppLocalizations.of(context)!.anApprovedDesktopRuntimeIsAvailable,
+          UpdateCompatibility.appUpdateRequired => AppLocalizations.of(context)!.aNewerUpstreamVersionRequiresASigned,
         },
       if (check?.latest case final latest?)
-        '${tr(context, 'Upstream yt-dlp', 'نسخهٔ منتشرشدهٔ yt-dlp')} $latest',
+        AppLocalizations.of(context)!.upstreamVersion(latest.toString()),
       if (checkedAt != null)
-        '${tr(context, 'Last checked', 'آخرین بررسی')} ${localizations.formatMediumDate(checkedAt)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(checkedAt))}',
+        AppLocalizations.of(context)!.engineLastCheckedAt(localizations.formatMediumDate(checkedAt), localizations.formatTimeOfDay(TimeOfDay.fromDateTime(checkedAt))),
       if (check?.error != null)
-        tr(
-          context,
-          'The last update check failed. Try again later.',
-          'آخرین بررسی به‌روزرسانی ناموفق بود. بعداً دوباره تلاش کنید.',
-        ),
+        AppLocalizations.of(context)!.engineCheckFailed,
       if (button.hasError)
-        tr(
-          context,
-          'Could not load update settings.',
-          'تنظیمات به‌روزرسانی بارگیری نشد.',
-        ),
+        AppLocalizations.of(context)!.couldNotLoadUpdateSettings,
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          tr(context, 'Extraction engine', 'موتور استخراج'),
+          AppLocalizations.of(context)!.extractionEngine,
           style: Theme.of(context).textTheme.titleLarge,
         ),
         if (inventory.value case final value?)
-          _InventoryDetails(
-            inventory: value,
-            standalone: android?.standalone == true,
+          ExpansionTile(
+            key: const PageStorageKey('engine-runtime-inventory'),
+            title: Text(AppLocalizations.of(context)!.runtimeTechnicalDetails),
+            children: [_InventoryDetails(inventory: value, standalone: android?.standalone == true)],
           )
         else if (inventory.hasError)
           ListTile(
             title: Text(
-              tr(
-                context,
-                'Engine status unavailable',
-                'وضعیت موتور در دسترس نیست',
-              ),
+              AppLocalizations.of(context)!.engineStatusUnavailable,
             ),
             trailing: IconButton(
-              tooltip: tr(
-                context,
-                'Refresh engine status',
-                'تازه‌سازی وضعیت موتور',
-              ),
+              tooltip: AppLocalizations.of(context)!.refreshEngineStatus,
               onPressed: () => ref.invalidate(engineInventoryProvider),
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(AppIcons.arrowClockwise),
             ),
           ),
         ListTile(
           title: Text(
-            tr(context, 'Check for engine updates', 'بررسی به‌روزرسانی موتور'),
+            AppLocalizations.of(context)!.checkForEngineUpdates,
           ),
           subtitle: details.isEmpty ? null : Text(details.join('\n')),
           onTap:
@@ -138,7 +100,7 @@ class EngineSettings extends ConsumerWidget {
                   dimension: 20,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
-              : const Icon(Icons.system_update_alt),
+              : const Icon(AppIcons.downloadSimple),
         ),
         if (android?.standalone == true)
           AndroidEngineSettings(
@@ -147,10 +109,10 @@ class EngineSettings extends ConsumerWidget {
           ),
         if (desktop != null)
           _DesktopUpdateDetails(status: desktop, controller: controller),
-        if (approved != null)
+        if (approved != null && inventory.value?.strategy == UpdateStrategy.reviewedDesktopBundle && !inventory.isLoading && !inventory.hasError)
           ListTile(
             title: Text(
-              tr(context, 'Install approved runtime', 'نصب موتور تأییدشده'),
+              AppLocalizations.of(context)!.installApprovedRuntime,
             ),
             subtitle: Text('yt-dlp ${approved.versions.ytDlp}'),
             onTap: desktopBusy ? null : () => _install(context, controller, approved),
@@ -161,7 +123,7 @@ class EngineSettings extends ConsumerWidget {
                 value.active != value.bundled)
           ListTile(
             title: Text(
-              tr(context, 'Roll back runtime', 'بازگردانی نسخهٔ موتور'),
+              AppLocalizations.of(context)!.rollBackRuntime,
             ),
             onTap: desktop?.step == DesktopEngineStep.installing
                 ? null
@@ -178,35 +140,15 @@ class EngineSettings extends ConsumerWidget {
           SwitchListTile(
             title: Text(
               signedDesktop || modular
-                  ? tr(
-                      context,
-                      'Update the engine automatically',
-                      'به‌روزرسانی خودکار موتور',
-                    )
-                  : tr(
-                      context,
-                      'Check automatically',
-                      'بررسی خودکار به‌روزرسانی',
-                    ),
+                  ? AppLocalizations.of(context)!.updateTheEngineAutomatically
+                  : AppLocalizations.of(context)!.checkAutomatically,
             ),
             subtitle: Text(
               modular
-                  ? tr(
-                      context,
-                      'Approved updates download and activate automatically when the extraction engine is idle',
-                      'به‌روزرسانی‌های تأییدشده خودکار دریافت و پس از پایان استخراج جاری فعال می‌شوند',
-                    )
+                  ? AppLocalizations.of(context)!.approvedUpdatesDownloadAndActivateAutomaticallyWhen
                   : signedDesktop
-                  ? tr(
-                      context,
-                      'Approved updates install while TuneHub is open',
-                      'به‌روزرسانی‌های تأییدشده هنگام باز بودن تیون‌هاب نصب می‌شوند',
-                    )
-                  : tr(
-                      context,
-                      'Checks use GitHub while TuneHub is open',
-                      'بررسی هنگام باز بودن برنامه از طریق گیت‌هاب انجام می‌شود',
-                    ),
+                  ? AppLocalizations.of(context)!.approvedUpdatesInstallWhileTunehubIsOpen
+                  : AppLocalizations.of(context)!.checksUseGithubWhileTunehubIsOpen,
             ),
             value: state.preferences.automatic,
             onChanged: (enabled) => _save(context, controller, (
@@ -216,13 +158,9 @@ class EngineSettings extends ConsumerWidget {
           ),
         if (state?.preferences.automatic == true)
           ListTile(
-            title: Text(tr(context, 'Check interval', 'فاصلهٔ بین بررسی‌ها')),
+            title: Text(AppLocalizations.of(context)!.checkInterval),
             trailing: PopupMenuButton<int>(
-              tooltip: tr(
-                context,
-                'Change check interval',
-                'تغییر فاصلهٔ بین بررسی‌ها',
-              ),
+              tooltip: AppLocalizations.of(context)!.changeCheckInterval,
               onSelected: (hours) => _save(context, controller, (
                 automatic: true,
                 interval: Duration(hours: hours),
@@ -253,11 +191,7 @@ class EngineSettings extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            tr(
-              context,
-              'Could not save update settings.',
-              'تنظیمات به‌روزرسانی ذخیره نشد.',
-            ),
+            AppLocalizations.of(context)!.couldNotSaveUpdateSettings,
           ),
         ),
       );
@@ -265,7 +199,7 @@ class EngineSettings extends ConsumerWidget {
   }
 
   String _hours(BuildContext context, int hours) =>
-      '${MaterialLocalizations.of(context).formatDecimal(hours)} ${tr(context, 'hours', 'ساعت')}';
+      AppLocalizations.of(context)!.engineHours(hours);
 
   Future<void> _install(
     BuildContext context,
@@ -289,28 +223,12 @@ class EngineSettings extends ConsumerWidget {
     } on RuntimeException catch (failure) {
       if (!context.mounted) return;
       final message = switch (failure.code) {
-        'runtime_busy' => tr(
-          context,
-          'The engine is in use. Try again after extraction finishes.',
-          'موتور در حال استفاده است. پس از پایان استخراج دوباره تلاش کنید.',
-        ),
-        'runtime_source_invalid' || 'runtime_missing' => tr(
-          context,
-          'Enter the full path to the prepared runtime folder.',
-          'مسیر کامل پوشهٔ موتور آماده‌شده را وارد کنید.',
-        ),
+        'runtime_busy' => AppLocalizations.of(context)!.engineBusyRetry,
+        'runtime_source_invalid' || 'runtime_missing' => AppLocalizations.of(context)!.enterTheFullPathToThePrepared,
         'runtime_integrity_failed' ||
         'runtime_manifest_untrusted' ||
-        'runtime_incompatible' => tr(
-          context,
-          'This runtime failed verification. Use the approved build for this platform.',
-          'تأیید این موتور ناموفق بود. از بستهٔ تأییدشدهٔ این پلتفرم استفاده کنید.',
-        ),
-        _ => tr(
-          context,
-          'Could not change the active runtime.',
-          'تغییر موتور فعال ممکن نبود.',
-        ),
+        'runtime_incompatible' => AppLocalizations.of(context)!.thisRuntimeFailedVerificationUseTheApproved,
+        _ => AppLocalizations.of(context)!.couldNotChangeTheActiveRuntime,
       };
       ScaffoldMessenger.of(
         context,
@@ -331,73 +249,21 @@ class _DesktopUpdateDetails extends StatelessWidget {
     final size = offer?.archive?.bytes;
     final step = status.step;
     final label = switch (step) {
-      DesktopEngineStep.checking => tr(
-        context,
-        'Checking TuneHub approvals',
-        'در حال بررسی تأییدیه‌های تیون‌هاب',
-      ),
-      DesktopEngineStep.current => tr(
-        context,
-        'No newer approved TuneHub engine',
-        'نسخهٔ تأییدشدهٔ جدیدتری در تیون‌هاب موجود نیست',
-      ),
-      DesktopEngineStep.available => tr(
-        context,
-        'Approved TuneHub engine available',
-        'نسخهٔ تأییدشدهٔ موتور تیون‌هاب موجود است',
-      ),
-      DesktopEngineStep.downloading => tr(
-        context,
-        'Downloading approved engine',
-        'در حال دریافت موتور تأییدشده',
-      ),
-      DesktopEngineStep.verifying => tr(
-        context,
-        'Verifying downloaded engine',
-        'در حال تأیید موتور دریافت‌شده',
-      ),
-      DesktopEngineStep.installing => tr(
-        context,
-        'Installing approved engine',
-        'در حال نصب موتور تأییدشده',
-      ),
-      DesktopEngineStep.deferred => tr(
-        context,
-        'Download verified. Finish extraction to install.',
-        'دریافت تأیید شد. برای نصب، استخراج را به پایان برسانید.',
-      ),
-      DesktopEngineStep.retrying => tr(
-        context,
-        'Waiting to retry the engine update',
-        'در انتظار تلاش دوباره برای به‌روزرسانی موتور',
-      ),
-      DesktopEngineStep.installed => tr(
-        context,
-        'Approved engine installed and active',
-        'موتور تأییدشده نصب و فعال شد',
-      ),
-      DesktopEngineStep.failed => tr(
-        context,
-        'Could not check or install the approved engine',
-        'بررسی یا نصب موتور تأییدشده ممکن نبود',
-      ),
+      DesktopEngineStep.checking => AppLocalizations.of(context)!.checkingTunehubApprovals,
+      DesktopEngineStep.current => AppLocalizations.of(context)!.noNewerApprovedTunehubEngine,
+      DesktopEngineStep.available => AppLocalizations.of(context)!.approvedTunehubEngineAvailable,
+      DesktopEngineStep.downloading => AppLocalizations.of(context)!.downloadingApprovedEngine,
+      DesktopEngineStep.verifying => AppLocalizations.of(context)!.verifyingDownloadedEngine,
+      DesktopEngineStep.installing => AppLocalizations.of(context)!.installingApprovedEngine,
+      DesktopEngineStep.deferred => AppLocalizations.of(context)!.downloadVerifiedFinishExtractionToInstall,
+      DesktopEngineStep.retrying => AppLocalizations.of(context)!.waitingToRetryTheEngineUpdate,
+      DesktopEngineStep.installed => AppLocalizations.of(context)!.approvedEngineInstalledAndActive,
+      DesktopEngineStep.failed => AppLocalizations.of(context)!.couldNotCheckOrInstallTheApproved,
     };
     final error = switch (status.error) {
-      'runtime_busy' => tr(
-        context,
-        'Finish extraction and try again.',
-        'استخراج را به پایان برسانید و دوباره تلاش کنید.',
-      ),
-      'runtime_download_cancelled' => tr(
-        context,
-        'Download cancelled',
-        'دریافت لغو شد',
-      ),
-      'runtime_download_timeout' => tr(
-        context,
-        'The download timed out. Check again to retry.',
-        'مهلت دریافت پایان یافت. دوباره بررسی کنید.',
-      ),
+      'runtime_busy' => AppLocalizations.of(context)!.finishExtractionAndTryAgain,
+      'runtime_download_cancelled' => AppLocalizations.of(context)!.downloadCancelled,
+      'runtime_download_timeout' => AppLocalizations.of(context)!.engineDownloadTimedOut,
       _ => null,
     };
     return Column(
@@ -430,16 +296,8 @@ class _DesktopUpdateDetails extends StatelessWidget {
           ListTile(
             title: Text(
               step == DesktopEngineStep.deferred
-                  ? tr(
-                      context,
-                      'Install verified download',
-                      'نصب دریافت تأییدشده',
-                    )
-                  : tr(
-                      context,
-                      'Download and install engine',
-                      'دریافت و نصب موتور',
-                    ),
+                  ? AppLocalizations.of(context)!.installVerifiedDownload
+                  : AppLocalizations.of(context)!.downloadAndInstallEngine,
             ),
             onTap: controller.installDesktopUpdate,
           ),
@@ -450,7 +308,7 @@ class _DesktopUpdateDetails extends StatelessWidget {
             step == DesktopEngineStep.deferred)
           ListTile(
             title: Text(
-              tr(context, 'Cancel engine update', 'لغو به‌روزرسانی موتور'),
+              AppLocalizations.of(context)!.cancelEngineUpdate,
             ),
             onTap: controller.cancelDesktopUpdate,
           ),
@@ -478,17 +336,13 @@ class _RuntimeDirectoryDialogState extends State<_RuntimeDirectoryDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(tr(context, 'Install approved runtime', 'نصب موتور تأییدشده')),
+    title: Text(AppLocalizations.of(context)!.installApprovedRuntime),
     content: TextField(
       controller: _path,
       autofocus: true,
       textDirection: TextDirection.ltr,
       decoration: InputDecoration(
-        labelText: tr(
-          context,
-          'Full path to prepared runtime folder',
-          'مسیر کامل پوشهٔ موتور آماده‌شده',
-        ),
+        labelText: AppLocalizations.of(context)!.fullPathToPreparedRuntimeFolder,
       ),
       onSubmitted: (value) => Navigator.pop(context, value),
     ),
@@ -499,7 +353,7 @@ class _RuntimeDirectoryDialogState extends State<_RuntimeDirectoryDialog> {
       ),
       FilledButton(
         onPressed: () => Navigator.pop(context, _path.text),
-        child: Text(tr(context, 'Install', 'نصب')),
+        child: Text(AppLocalizations.of(context)!.install),
       ),
     ],
   );
@@ -524,38 +378,14 @@ class _InventoryDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final status = switch (inventory.integrity) {
-      RuntimeIntegrity.verified => tr(
-        context,
-        'Runtime integrity verified',
-        'یکپارچگی موتور تأیید شده است',
-      ),
-      RuntimeIntegrity.recovered => tr(
-        context,
-        'Recovered using a verified fallback',
-        'موتور پشتیبان تأییدشده فعال است',
-      ),
-      RuntimeIntegrity.appPackaged => tr(
-        context,
-        'Runtime included in the signed app',
-        'موتور همراه برنامهٔ امضاشده نصب شده است',
-      ),
-      RuntimeIntegrity.unavailable => tr(
-        context,
-        'No verified runtime is available',
-        'موتور تأییدشده‌ای در دسترس نیست',
-      ),
+      RuntimeIntegrity.verified => AppLocalizations.of(context)!.runtimeIntegrityVerified,
+      RuntimeIntegrity.recovered => AppLocalizations.of(context)!.recoveredUsingAVerifiedFallback,
+      RuntimeIntegrity.appPackaged => AppLocalizations.of(context)!.runtimeIncludedInTheSignedApp,
+      RuntimeIntegrity.unavailable => AppLocalizations.of(context)!.noVerifiedRuntimeIsAvailable,
     };
     final strategy = switch (inventory.strategy) {
-      UpdateStrategy.reviewedDesktopBundle => tr(
-        context,
-        'Updates use approved desktop runtime bundles',
-        'به‌روزرسانی با بسته‌های تأییدشدهٔ موتور دسکتاپ انجام می‌شود',
-      ),
-      UpdateStrategy.signedApplication => tr(
-        context,
-        'Update through your app distributor',
-        'برنامه را از طریق توزیع‌کنندهٔ آن به‌روز کنید',
-      ),
+      UpdateStrategy.reviewedDesktopBundle => AppLocalizations.of(context)!.updatesUseApprovedDesktopRuntimeBundles,
+      UpdateStrategy.signedApplication => AppLocalizations.of(context)!.updateThroughYourAppDistributor,
     };
     return ListTile(
       title: Text(
@@ -566,13 +396,13 @@ class _InventoryDetails extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (inventory.applicationBuild case final build?)
-            Text('${tr(context, 'App build', 'ساخت برنامه')} $build'),
-          Text(tr(context, 'Bundled runtime', 'موتور همراه برنامه')),
+            Text(AppLocalizations.of(context)!.appBuildVersion(build.toString())),
+          Text(AppLocalizations.of(context)!.bundledRuntime),
           Text(_versions(inventory.bundled), textDirection: TextDirection.ltr),
           if (inventory.active case final active?
               when inventory.platform == 'ios' ||
                   active != inventory.bundled) ...[
-            Text(tr(context, 'Active runtime', 'موتور فعال')),
+            Text(AppLocalizations.of(context)!.activeRuntime),
             Text(_versions(active), textDirection: TextDirection.ltr),
           ],
           if (!standalone) ...[Text(status), Text(strategy)],

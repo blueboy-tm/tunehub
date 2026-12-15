@@ -49,3 +49,6 @@ app.*.map.json
 
 # Developer-only dependency overrides
 /pubspec_overrides.yaml
+
+# Flutter gen-l10n output (regenerate from the committed ARB resources)
+/lib/l10n/generated/

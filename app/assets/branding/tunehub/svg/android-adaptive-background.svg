@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108"><defs>
+<linearGradient id="play" x1="0%" y1="0%" x2="88%" y2="100%"><stop stop-color="#13CCFF"/><stop offset=".38" stop-color="#2860EF"/><stop offset=".70" stop-color="#7336DB"/><stop offset="1" stop-color="#E736A6"/></linearGradient>
+<linearGradient id="depth" x1="0%" y1="15%" x2="100%" y2="80%"><stop stop-color="#2020AD"/><stop offset=".55" stop-color="#7521CD"/><stop offset="1" stop-color="#FC327E"/></linearGradient>
+<linearGradient id="orbit" x1="0%" y1="80%" x2="100%" y2="10%"><stop stop-color="#16CCF5"/><stop offset=".52" stop-color="#7A72FF"/><stop offset="1" stop-color="#F34AC1"/></linearGradient>
+<linearGradient id="word" x1="0%" y1="0%" x2="100%" y2="100%"><stop stop-color="#6C61FA"/><stop offset="1" stop-color="#D84BC4"/></linearGradient>
+<linearGradient id="tile" x2="100%" y2="100%"><stop stop-color="#19243C"/><stop offset="1" stop-color="#090C18"/></linearGradient>
+</defs><rect width="108" height="108" fill="#101426"/></svg>

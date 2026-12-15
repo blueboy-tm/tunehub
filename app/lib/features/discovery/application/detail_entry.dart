@@ -12,7 +12,22 @@ import '../domain/row_reconciliation.dart';
 import 'detail_session.dart';
 import 'possible_source_view.dart';
 
+class _PlaybackObservers extends ChangeNotifier {
+  bool get observed => hasListeners;
+  void publish() => notifyListeners();
+}
+
 class DetailEntry extends ChangeNotifier {
+  final _playbackObservers = _PlaybackObservers();
+
+  void addPlaybackListener(VoidCallback listener) => _playbackObservers.addListener(listener);
+  void removePlaybackListener(VoidCallback listener) => _playbackObservers.removeListener(listener);
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    if (!_disposed) _playbackObservers.publish();
+  }
   static const freshness = Duration(minutes: 15);
   final DetailSession discovery;
   final String key;
@@ -133,7 +148,7 @@ class DetailEntry extends ChangeNotifier {
   );
 
   bool get observed => hasListeners;
-  bool get canEvict => !hasListeners && _pending == null;
+  bool get canEvict => !hasListeners && !_playbackObservers.observed && _pending == null;
 
   bool get cached => snapshot != null && _live == null;
   bool get isStale =>
@@ -186,6 +201,21 @@ class DetailEntry extends ChangeNotifier {
   }
 
   void notifyCacheChange() => notifyListeners();
+
+  bool get hasPendingLoad => _pending != null;
+
+  /// Playback uses the existing bounded identity/catalog path and joins
+  /// already-running Detail work, including on explicit retry.
+  Future<void> discoverForPlayback({bool retry = false}) =>
+      _pending ?? load(force: retry);
+
+  /// Only cancel work started by playback if nobody else observes it.
+  /// Shared detail work is allowed to finish, but the player detaches.
+  void cancelPlaybackDiscovery(Future<void> work) {
+    if (!_disposed && !observed && !_playbackObservers.observed && identical(_pending, work)) {
+      invalidate(keepSources: true);
+    }
+  }
 
   Future<void> load({
     bool force = false,
@@ -397,12 +427,16 @@ class DetailEntry extends ChangeNotifier {
                 .where((row) => !rowUrls(row).any(alternateUrls.contains))
                 .toList(),
             newRows,
+            // Keep authoritative identity semantics, independently of
+            // progressive presentation ordering. Only albums need native
+            // track sequence to override the first published slots.
             authoritative:
                 ordered ||
                 (seed.kind == MusicKind.artist &&
                     kind != MusicKind.artist &&
                     _saved == null &&
                     !more),
+            preserveOrder: !ordered,
             retainUnmatched: (row) =>
                 (more && seed.kind == MusicKind.artist) ||
                 (row['links'] as Map).keys.any(
@@ -544,7 +578,7 @@ class DetailEntry extends ChangeNotifier {
         if (selection.links.isEmpty &&
             references.isEmpty &&
             mode != IdentityResolutionMode.revalidate) {
-          error = 'Enable a provider with a known link to refresh this item.';
+          error = 'detail_provider_required';
           return;
         }
         final reusable = force
@@ -660,7 +694,7 @@ class DetailEntry extends ChangeNotifier {
       }
       if (token.isCancelled || _disposed) return;
       if (result.sources.isEmpty) {
-        error = 'Details are unavailable. Saved information is still shown.';
+        error = 'detail_unavailable';
         discovery.record('detail_unavailable', {'providers': result.providers});
         return;
       }
@@ -781,7 +815,7 @@ class DetailEntry extends ChangeNotifier {
       }
     } catch (failure) {
       if (!token.isCancelled && !_disposed) {
-        error = 'Could not refresh details. Try again.';
+        error = 'detail_refresh_failed';
         discovery.record('detail_error', {
           'type': failure.runtimeType.toString(),
         });
@@ -902,6 +936,7 @@ class DetailEntry extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _token?.cancel();
+    _playbackObservers.dispose();
     super.dispose();
   }
 }

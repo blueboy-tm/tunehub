@@ -1,4 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/features/discovery/domain/detail_facts.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'package:tunehub_app/features/discovery/domain/public_provider_page.dart';
+import 'package:tunehub_app/shared/domain/catalog_sort.dart';
+import 'package:tunehub_app/shared/application/sort_preferences.dart';
+import 'package:tunehub_app/shared/widgets/sort_menu.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
@@ -14,6 +25,7 @@ import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
 
 class DetailScreen extends ConsumerStatefulWidget {
   final DetailEntry entry;
@@ -26,15 +38,90 @@ class DetailScreen extends ConsumerStatefulWidget {
 class _DetailScreenState extends ConsumerState<DetailScreen> {
   ReleaseType _catalogType = ReleaseType.track;
   DetailEntry get entry => widget.entry;
+  final _anchor = CatalogAnchor();
+  final _sortProjection = CatalogSortProjection();
+  final _scroll = ScrollController();
+  String _catalogQuery = '';
+  final _catalogInput = TextEditingController();
+  double? _unfilteredOffset;
+  bool _compactTitle = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_updateTitle);
+  }
+
+  void _updateTitle() {
+    final compact = _scroll.hasClients && _scroll.offset > 150;
+    if (!mounted || compact == _compactTitle) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final next = _scroll.hasClients && _scroll.offset > 150;
+      if (next != _compactTitle) setState(() => _compactTitle = next);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _filterCatalog(String value) {
+    final wasEmpty = _catalogQuery.trim().isEmpty;
+    final empty = value.trim().isEmpty;
+    if (wasEmpty && !empty && _scroll.hasClients) {
+      _unfilteredOffset = _scroll.offset;
+    }
+    setState(() {
+      _catalogQuery = value;
+      _sortProjection.clear();
+    });
+    if (!wasEmpty && empty && _unfilteredOffset != null) {
+      final offset = _unfilteredOffset!;
+      final category = _catalogType;
+      _unfilteredOffset = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scroll.hasClients || _catalogType != category ||
+            _catalogQuery.trim().isNotEmpty) {
+          return;
+        }
+        final position = _scroll.position;
+        if (position.hasContentDimensions && !position.isScrollingNotifier.value) {
+          _scroll.jumpTo(offset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble());
+        }
+      });
+    }
+  }
+
+  void _activity(bool active) {
+    _sortProjection.busy = active;
+    if (!active && _sortProjection.pending && mounted) {
+      setState(() => _sortProjection.pending = false);
+    }
+  }
+
+  void _chooseSort(Object scope, MusicSort sort) {
+    if (_scroll.positions.length == 1) _scroll.jumpTo(0);
+    ref.read(sortPreferencesProvider.notifier).select(scope, sort);
+  }
+
+  @override
+  void dispose() {
+    _anchor.dispose();
+    _scroll.removeListener(_updateTitle);
+    _scroll.dispose();
+    _catalogInput.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+      final viewportSize = MediaQuery.sizeOf(context);
       final view = ref.watch(detailControllerProvider(entry));
+      final preferences = ref.watch(sortPreferencesProvider);
       final controller = ref.read(detailControllerProvider(entry).notifier);
       final item = view.item;
       final policy = ref.watch(providerPolicyControllerProvider);
       final playable = selectPlaybackSource(item, policy) != null;
       final isArtist = item.kind == MusicKind.artist;
+      _anchor.capture((entry.key, isArtist ? _catalogType : null, _catalogQuery));
       final sections = isArtist
           ? const <MusicKind, List<MusicItem>>{}
           : {for (final kind in MusicKind.values) kind: view.rows(kind)};
@@ -45,6 +132,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           ? view
                 .rows(artistKind)
                 .where((row) => row.releaseType == _catalogType)
+                .where((row) => matchesLoadedCatalog(row, _catalogQuery, view.enabled))
                 .toList()
           : const <MusicItem>[];
       final statuses = {
@@ -53,14 +141,15 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       };
       return Scaffold(
         appBar: AppBar(
-          title: Text(item.name),
+          title: Text(_compactTitle ? item.name : kindName(context, item.kind),
+              maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
             IconButton(
               onPressed: view.loading
                   ? null
                   : controller.refresh,
-              icon: const Icon(Icons.refresh),
-              tooltip: tr(context, 'Refresh details', 'به‌روزرسانی جزئیات'),
+              icon: const Icon(AppIcons.arrowClockwise),
+              tooltip: AppLocalizations.of(context)!.refreshDetails,
             ),
             ItemActions(item: item, entry: entry),
           ],
@@ -68,8 +157,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1000),
-              child: CustomScrollView(
+              constraints: BoxConstraints(maxWidth: viewportSize.width.clamp(0.0, 1000.0).toDouble()),
+              child: SortInteraction(
+                key: ValueKey((entry.key, isArtist ? _catalogType : null)),
+                onActivity: _activity,
+                child: CustomScrollView(
+                controller: _scroll,
                 key: PageStorageKey((
                   'detail-scroll',
                   entry.key,
@@ -85,125 +178,62 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     ),
                     sliver: SliverList.list(
                       children: [
-                        SizedBox(
-                          height: 4,
-                          child: view.loading
-                              ? const LinearProgressIndicator()
-                              : null,
-                        ),
+                        CatalogProgress(active: view.loading),
                         if (view.cached)
                           ListTile(
-                            leading: const Icon(Icons.offline_pin_outlined),
+                            leading: const Icon(AppIcons.checkCircle),
                             title: Text(
                               view.isStale
-                                  ? tr(
-                                      context,
-                                      'Saved details · needs refresh',
-                                      'جزئیات ذخیره‌شده · نیاز به به‌روزرسانی',
-                                    )
-                                  : tr(
-                                      context,
-                                      'Saved details',
-                                      'جزئیات ذخیره‌شده',
-                                    ),
+                                  ? AppLocalizations.of(context)!.savedDetailsNeedsRefresh
+                                  : AppLocalizations.of(context)!.savedDetails,
                             ),
                           ),
                         if (view.error != null)
                           ListTile(
-                            leading: const Icon(Icons.info_outline),
-                            title: Text(view.error!),
+                            leading: const Icon(AppIcons.info),
+                            title: Text(switch (view.error) {
+                              'detail_provider_required' => AppLocalizations.of(context)!.detailProviderRequired,
+                              'detail_unavailable' => AppLocalizations.of(context)!.detailUnavailable,
+                              _ => AppLocalizations.of(context)!.detailRefreshFailed,
+                            }),
                             trailing: TextButton(
                               onPressed: controller.retry,
-                              child: Text(tr(context, 'Retry', 'تلاش دوباره')),
+                              child: Text(AppLocalizations.of(context)!.retry),
                             ),
                           ),
                         for (final provider in view.retryableProviders)
                           Align(
                             alignment: AlignmentDirectional.centerStart,
                             child: TextButton.icon(
-                              icon: const Icon(Icons.refresh),
+                              icon: const Icon(AppIcons.arrowClockwise),
                               onPressed: view.loading
                                   ? null
                                   : () => controller.retry(provider: provider),
                               label: Text(
-                                '${tr(context, 'Retry', 'تلاش دوباره')} · ${providerNames[provider]}',
+                                AppLocalizations.of(context)!.retryProvider(providerNames[provider] ?? provider),
                               ),
                             ),
                           ),
                         const SizedBox(height: 16),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Artwork(
-                              access: ref.watch(artworkAccessProvider),
-                              item: item,
-                              size: 86,
-                              presentation: ArtworkContext.detail,
-                              gallery: isArtist,
-                              entry:entry,
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.name,
-                                    style: Theme.of(
-                                      context,
-                                    ).textTheme.headlineMedium,
-                                  ),
-                                  if (item.artists.isNotEmpty)
-                                    Text(item.artists.join(', ')),
-                                  if (_metadataLine(view)
-                                      case final String metadata)
-                                    Text(metadata),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        ProviderStatus(
-                          statuses: statuses,
-                        ),
-                        const SizedBox(height: 12),
-                        if (item.kind == MusicKind.track)
-                          Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: FilledButton.icon(
-                              onPressed: playable ? () => ref.read(playbackControllerProvider.notifier).playTrack(item) : null,
-                              icon: const Icon(Icons.play_arrow),
-                              label: Text(playable
-                                  ? tr(context, 'Play', 'پخش')
-                                  : tr(context, 'No playable source', 'منبع قابل پخش موجود نیست')),
-                            ),
-                          ),
-                        _links(context, item.links, view),
+                        _hero(context, view, playable),
+                        const SizedBox(height: BrandSpace.lg),
+                        _sourcePanel(context, view, statuses),
                         if (view.kind == MusicKind.track &&
                             view.possibleSources.isNotEmpty)
                           _possibleSources(context, view),
                         if (item.kind == MusicKind.album &&
-                            sections[MusicKind.track]!.length <
-                                (view.snapshot?['tracks'] as List? ?? [])
-                                    .length)
+                            (view.loading || view.retryableProviders.isNotEmpty ||
+                              sections[MusicKind.track]!.length < (view.snapshot?['tracks'] as List? ?? []).length ||
+                              (DetailFacts.read(item, view.snapshot?['sources'] as Map?, view.priority, view.enabled).trackCount ?? 0) > sections[MusicKind.track]!.length))
                           Text(
-                            tr(
-                              context,
-                              'Tracklist partially available on enabled providers',
-                              'فهرست قطعه‌ها در سرویس‌های فعال ناقص است',
-                            ),
+                            AppLocalizations.of(context)!.partialTracklist,
                           ),
                         if (item.source['alternatives']
                             case final Map alternatives)
                           ExpansionTile(
                             key: PageStorageKey(('detail-versions', entry.key)),
                             title: Text(
-                              tr(
-                                context,
-                                'Alternate versions',
-                                'نسخه‌های دیگر',
-                              ),
+                              AppLocalizations.of(context)!.alternateVersions,
                             ),
                             children: [
                               for (final provider in view.priority)
@@ -211,6 +241,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                     in (alternatives[provider] as List? ?? [])
                                         .whereType<String>())
                                   ListTile(
+                                    leading: ProviderMark(provider: provider, muted: !view.enabled.contains(provider)),
                                     title: Text(providerNames[provider]!),
                                     subtitle: Text(
                                       url,
@@ -220,8 +251,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                     enabled: view.enabled.contains(
                                       provider,
                                     ),
-                                    onTap: view.enabled.contains(provider)
-                                        ? () => _open(context, url)
+                                    onTap: view.enabled.contains(provider) &&
+                                            publicProviderPage(provider, url) != null
+                                        ? () => _open(context, provider, url)
                                         : null,
                                   ),
                             ],
@@ -249,14 +281,52 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                 label: Text(releaseName(context, type)),
                                 selected: type == _catalogType,
                                 onSelected: (_) =>
-                                    setState(() => _catalogType = type),
+                                    setState(() {
+                                      _sortProjection.busy = false;
+                                      _catalogType = type;
+                                      _unfilteredOffset = null;
+                                    }),
                               ),
                           ],
                         ),
                       ),
                     ),
+                  if (isArtist)
+                    SliverPadding(
+                      padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 4),
+                      sliver: SliverToBoxAdapter(
+                        child: TextField(
+                          key: const Key('artist-catalog-filter'),
+                          controller: _catalogInput,
+                          onChanged: _filterCatalog,
+                          decoration: InputDecoration(
+                            labelText: AppLocalizations.of(context)!.filterArtistCatalog,
+                            prefixIcon: const Icon(AppIcons.search),
+                            suffixIcon: _catalogQuery.isEmpty ? null : IconButton(
+                              tooltip: AppLocalizations.of(context)!.clearSearch,
+                              icon: const Icon(AppIcons.x),
+                              onPressed: () {
+                                _catalogInput.clear();
+                                _filterCatalog('');
+                              },
+                            ),
+                            helperText: AppLocalizations.of(context)!.sortLoadedOnly,
+                            helperMaxLines: 2,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (isArtist && artistRows.isEmpty && !view.loading && view.snapshot != null)
+                    SliverToBoxAdapter(child: ContentState(
+                      kind: ContentStateKind.empty,
+                      message: AppLocalizations.of(context)!.sortNoLocalMatches,
+                    )),
+                  if (view.loading && view.snapshot == null &&
+                      item.kind != MusicKind.track)
+                    const SliverToBoxAdapter(child: CatalogSkeleton()),
                   if (artistRows.isNotEmpty)
                     SliverPadding(
+                      key: ValueKey(('artist-catalog', _catalogType)),
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         20,
                         4,
@@ -269,21 +339,25 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         artistRows,
                         title: releaseName(context, _catalogType),
                         showHeading: false,
+                        preferences: preferences,
                       ),
                     ),
                   for (final section in sections.entries)
                     if (section.value.isNotEmpty)
                       SliverPadding(
+                        key: ValueKey(('catalog-section', section.key)),
                         padding: const EdgeInsetsDirectional.fromSTEB(
                           20,
                           20,
                           20,
                           0,
                         ),
-                        sliver: _section(context, section.key, section.value),
+                        sliver: _section(context, section.key, section.value,
+                            preferences: preferences),
                       ),
                   if (view.alternateTracks.isNotEmpty)
                     SliverPadding(
+                      key: const ValueKey('alternate-tracks'),
                       padding: const EdgeInsetsDirectional.fromSTEB(
                         20,
                         20,
@@ -294,11 +368,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         context,
                         MusicKind.track,
                         view.alternateTracks,
-                        title: tr(
-                          context,
-                          'Other edition tracks',
-                          'قطعه‌های نسخه‌های دیگر',
-                        ),
+                        title: AppLocalizations.of(context)!.otherEditionTracks,
+                        alternate: true,
+                        preferences: preferences,
                       ),
                     ),
                   SliverPadding(
@@ -316,7 +388,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                     ? null
                                     : controller.loadMore,
                                 child: Text(
-                                  tr(context, 'Load more', 'نمایش بیشتر'),
+                                  AppLocalizations.of(context)!.loadMore,
                                 ),
                               ),
                             )
@@ -324,6 +396,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     ),
                   ),
                 ],
+              ),
               ),
             ),
           ),
@@ -337,65 +410,223 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     List<MusicItem> rows, {
     String? title,
     bool showHeading = true,
+    bool alternate = false,
+    required Map<Object, MusicSort> preferences,
   }) {
     final orderedTracks =
         title == null &&
         entry.item.kind == MusicKind.album &&
         kind == MusicKind.track;
-    final heading = showHeading ? 1 : 0;
-    final indexes = <Key, int>{};
-    final keys = [
-      for (final (index, row) in rows.indexed)
-        ValueKey((
-          row.source['presentation_id'] ?? ref.read(itemActionsControllerProvider).keyFor(row),
-          orderedTracks ? index : null,
-        )),
-    ];
-    for (final (index, key) in keys.indexed) {
-      indexes[key] = index + heading;
+    const heading = 1;
+    final sectionId = (kind, alternate, showHeading ? null : _catalogType);
+    final sortScope = ('detail', entry.key, sectionId);
+    final fields = switch (kind) {
+      MusicKind.artist => {SortField.title},
+      MusicKind.album => {SortField.title, SortField.releaseDate, SortField.trackCount},
+      MusicKind.track => {
+        SortField.title, SortField.duration,
+        if (orderedTracks) SortField.artist,
+        if (!orderedTracks) SortField.releaseDate,
+        if (entry.item.kind == MusicKind.artist) SortField.album,
+      },
+    };
+    final options = availableMusicSorts(rows, fields);
+    final requested = preferences[sortScope] ?? MusicSort.original;
+    final selected = options.contains(requested) ? requested : MusicSort.original;
+    final sorted = _sortProjection.project(
+      (sortScope, _catalogQuery),
+      catalogSortRows(rows, (row) =>
+          row.source['presentation_id'] ?? ref.read(itemActionsControllerProvider).keyFor(row)),
+      selected,
+    );
+    final keys = [for (final row in sorted) ValueKey(row.id)];
+    final indexes = <Key, int>{
+      for (final (index, key) in keys.indexed) key: index + heading,
+    };
+    final menu = SortMenu(
+      key: ValueKey(('catalog-sort', sectionId)),
+      options: options,
+      selected: selected,
+      defaultLabel: orderedTracks ? AppLocalizations.of(context)!.sortOriginalTracks : null,
+      onSelected: (sort) => _chooseSort(sortScope, sort),
+    );
+    if (entry.item.kind == MusicKind.artist && kind == MusicKind.album) {
+      final access = ref.watch(artworkAccessProvider);
+      final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
+      return SliverMainAxisGroup(
+        key: ValueKey(sectionId),
+        slivers: [
+          SliverToBoxAdapter(child: Align(alignment: AlignmentDirectional.centerEnd, child: menu)),
+          SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 220,
+              mainAxisSpacing: BrandSpace.md,
+              crossAxisSpacing: BrandSpace.md,
+              mainAxisExtent: 160 + 76 * scale,
+            ),
+            itemCount: sorted.length,
+            findChildIndexCallback: (key) {
+              final index = indexes[key];
+              return index == null ? null : index - heading;
+            },
+            itemBuilder: (context, index) {
+              final row = sorted[index];
+              final item = row.item;
+              final facts = DetailFacts.read(item, null,
+                  item.links.keys.toList(), item.links.keys.toSet());
+              return CatalogAnchorRow(
+                key: keys[index], anchor: _anchor, section: sectionId,
+                identity: row.id, aliases: item.links.values.toSet(),
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => showDetail(context, item),
+                    child: Padding(
+                      padding: const EdgeInsets.all(BrandSpace.sm),
+                      child: LayoutBuilder(builder: (context, constraints) => Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Center(child: Artwork(access: access, item: item,
+                              size: constraints.maxWidth.clamp(0.0, 136.0).toDouble())),
+                          const SizedBox(height: BrandSpace.sm),
+                          Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall),
+                          if (facts.date != null)
+                            Text(facts.date!, maxLines: 1, overflow: TextOverflow.ellipsis),
+                        ],
+                      )),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      );
     }
     return SliverMainAxisGroup(
-      key: ValueKey((kind, title)),
+      key: ValueKey(sectionId),
       slivers: [
         SliverList.builder(
-          itemCount: rows.length + heading,
+          itemCount: sorted.length + heading,
           findChildIndexCallback: (key) => indexes[key],
-          itemBuilder: (context, index) => showHeading && index == 0
-              ? Text(
-                  title ?? kindName(context, kind),
-                  style: Theme.of(context).textTheme.titleLarge,
+          itemBuilder: (context, index) => index == 0
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showHeading)
+                      SectionHeading(title: title ?? kindName(context, kind)),
+                    Align(alignment: AlignmentDirectional.centerEnd, child: menu),
+                    if (selected != MusicSort.original && showHeading)
+                      Text(AppLocalizations.of(context)!.sortLoadedOnly,
+                          style: Theme.of(context).textTheme.bodySmall),
+                  ],
                 )
-              : ItemTile(
+              : CatalogAnchorRow(
                   key: keys[index - heading],
-                  item: rows[index - heading],
-                  position: orderedTracks ? index : null,
+                  anchor: _anchor,
+                  section: sectionId,
+                  identity: keys[index - heading].value,
+                  aliases: sorted[index - heading].item.links.values.toSet(),
+                  child: ItemTile(
+                    item: sorted[index - heading].item,
+                    position: orderedTracks ? sorted[index - heading].nativeIndex + 1 : null,
+                    compact: kind == MusicKind.track,
+                  ),
                 ),
         ),
       ],
     );
   }
 
-  String? _metadataLine(DetailViewState view) {
-    final sources = view.snapshot?['sources'];
-    if (sources is! Map) return null;
-    for (final provider in view.priority.where(
-      view.enabled.contains,
-    )) {
-      for (final source in sources.entries) {
-        if (!source.key.toString().startsWith('$provider:') ||
-            source.value is! Map) {
-          continue;
-        }
-        final row = source.value as Map;
-        final duration = row['duration_ms'];
-        final year = row['year'];
-        if (duration is int) {
-          return _durationLabel(duration);
-        }
-        if (year is String && year.isNotEmpty) return year;
-      }
-    }
-    return null;
+  Widget _hero(BuildContext context, DetailViewState view, bool playable) {
+    final item = view.item;
+    final l = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final access = ref.watch(artworkAccessProvider);
+    final facts = DetailFacts.read(item, view.snapshot?['sources'] as Map?, view.priority, view.enabled);
+    final canFind = canDiscoverPlayback(item, ref.watch(providerPolicyControllerProvider));
+    final sourcePicker = ref.watch(sourcePickerOpenerProvider);
+    return Container(
+      padding: const EdgeInsets.all(BrandSpace.lg),
+      decoration: BoxDecoration(
+        gradient: Brand.panelGradient(theme),
+        borderRadius: BorderRadius.circular(BrandRadius.hero),
+        border: Border.all(color: theme.colorScheme.outlineVariant),
+      ),
+      child: LayoutBuilder(builder: (context, constraints) {
+        final stacked = constraints.maxWidth < 460 || MediaQuery.textScalerOf(context).scale(14) > 21;
+        final artwork = Artwork(access: access, item: item,
+          size: stacked ? constraints.maxWidth.clamp(0.0, 184.0).toDouble() : 192,
+          presentation: ArtworkContext.detail, gallery: item.kind == MusicKind.artist, entry: entry);
+        final info = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(item.kind == MusicKind.album ? releaseName(context, item.releaseType) : kindName(context, item.kind),
+                style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.primary)),
+            const SizedBox(height: BrandSpace.sm),
+            Semantics(header: true, child: Text(item.name, style: theme.textTheme.headlineMedium)),
+            if (item.artists.isNotEmpty) Text(item.artists.join(', '), style: theme.textTheme.bodyLarge),
+            if (facts.album case final String album) Text(album, style: theme.textTheme.bodyMedium),
+            const SizedBox(height: BrandSpace.md),
+            Wrap(spacing: BrandSpace.md, runSpacing: BrandSpace.sm, children: [
+              if (facts.date case final String date) Text(l.detailReleaseDate(date)),
+              if (facts.durationMs case final int duration) Text(l.detailDuration(_durationLabel(duration))),
+              if (facts.trackCount case final int count) Text(l.detailReportedTracks(count)),
+              if (facts.isrc case final String code) Text(l.detailRecordingCode(code)),
+            ]),
+            if (item.kind == MusicKind.track) ...[
+              const SizedBox(height: BrandSpace.lg),
+              FilledButton.icon(
+                onPressed: playable || canFind ? () => ref.read(playbackControllerProvider.notifier).playTrack(item) : null,
+                icon: const Icon(AppIcons.play),
+                label: Text(playable ? l.play : canFind ? l.findPlayableSource : l.noPlayableSource),
+              ),
+              if (sourcePicker != null && (playable || canFind))
+                OutlinedButton.icon(onPressed: () => sourcePicker(context, item),
+                    icon: const Icon(AppIcons.arrowsClockwise), label: Text(l.sourceSelection)),
+            ],
+          ],
+        );
+        return stacked
+            ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Center(child: artwork), const SizedBox(height: BrandSpace.lg), info,
+              ])
+            : Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                artwork, const SizedBox(width: BrandSpace.xl), Expanded(child: info),
+              ]);
+      }),
+    );
+  }
+
+  Widget _sourcePanel(BuildContext context, DetailViewState view, Map statuses) {
+    final l = AppLocalizations.of(context)!;
+    final links = view.item.links;
+    final playback = <String, String>{
+      if (view.kind == MusicKind.track)
+        for (final p in view.priority.where(links.containsKey))
+          if (canPlaySource(p, links[p]!, view.enabled) &&
+              (view.item.source['candidate'] != true || p == 'SC' && links.length == 1))
+            p: links[p]!,
+    };
+    final other = Map<String, String>.of(links)..removeWhere((p, _) => playback.containsKey(p));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (playback.isNotEmpty) ...[
+        SectionHeading(title: l.detailEligibleSources),
+        _links(context, playback, view),
+      ],
+      if (other.isNotEmpty) ...[
+        SectionHeading(title: l.detailReferenceSources),
+        _links(context, other, view),
+      ],
+      ExpansionTile(
+        key: PageStorageKey(('detail-status', entry.key)),
+        title: Text(l.searchSourceStatus),
+        children: [Padding(padding: const EdgeInsets.all(BrandSpace.sm),
+            child: ProviderStatus(statuses: statuses))],
+      ),
+    ]);
   }
 
   String _durationLabel(int milliseconds) {
@@ -405,21 +636,15 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
 
   Widget _possibleSources(BuildContext context, DetailViewState view) {
     String? classification(String? videoType) => switch (videoType) {
-      'MUSIC_VIDEO_TYPE_ATV' => tr(context, 'Audio', 'صوتی'),
+      'MUSIC_VIDEO_TYPE_ATV' => AppLocalizations.of(context)!.audioFormat,
       'MUSIC_VIDEO_TYPE_OMV' || 'MUSIC_VIDEO_TYPE_UGC' =>
-        tr(context, 'Video', 'ویدیو'),
+        AppLocalizations.of(context)!.video,
       _ => null,
     };
     String reasonLabel(String reason) => switch (reason) {
-      'multiple_proven_candidates' => tr(
-        context, 'Multiple compatible editions.', 'چند نسخهٔ سازگار پیدا شد.',
-      ),
-      'incomplete_candidate_verification' => tr(
-        context,
-        'Another eligible source could not be checked.',
-        'بررسی یک منبع احتمالی دیگر ممکن نبود.',
-      ),
-      _ => tr(context, 'Recording identity is unconfirmed.', 'هویت این ضبط تأیید نشده است.'),
+      'multiple_proven_candidates' => AppLocalizations.of(context)!.multipleCompatibleEditions,
+      'incomplete_candidate_verification' => AppLocalizations.of(context)!.eligibleSourceCheckFailed,
+      _ => AppLocalizations.of(context)!.recordingIdentityUnconfirmed,
     };
 
     return Padding(
@@ -428,13 +653,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            tr(context, 'Possible Sources', 'منابع احتمالی'),
+            AppLocalizations.of(context)!.possibleSources,
             style: Theme.of(context).textTheme.titleLarge,
           ),
           for (final source in view.possibleSources)
             ListTile(
               key: ValueKey(('possible-source', source.provider, source.id)),
               contentPadding: EdgeInsets.zero,
+              leading: ProviderMark(provider: source.provider, muted: !view.enabled.contains(source.provider)),
               title: Text(source.title),
               subtitle: Text([
                 [
@@ -462,13 +688,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                       )
                   : null,
               trailing: IconButton(
-                tooltip: tr(context, 'Open in browser', 'باز کردن در مرورگر'),
-                onPressed: () {
+                tooltip: AppLocalizations.of(context)!.openInBrowser,
+                onPressed: view.enabled.contains(source.provider) &&
+                    publicProviderPage(source.provider, source.url) != null ? () {
                   if (entry.discovery.enabled.contains(source.provider)) {
-                    _open(context, source.url);
+                    _open(context, source.provider, source.url);
                   }
-                },
-                icon: const Icon(Icons.open_in_new, size: 16),
+                } : null,
+                icon: const Icon(AppIcons.arrowSquareOut, size: 16),
               ),
             ),
         ],
@@ -482,19 +709,19 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     children: [
       for (final provider in view.priority.where(links.containsKey))
         OutlinedButton.icon(
-          onPressed: view.enabled.contains(provider)
-              ? () => _open(context, links[provider]!)
+          onPressed: view.enabled.contains(provider) &&
+                  publicProviderPage(provider, links[provider]) != null
+              ? () => _open(context, provider, links[provider]!)
               : null,
-          icon: const Icon(Icons.open_in_new, size: 16),
+          icon: ProviderMark(provider: provider, muted: !view.enabled.contains(provider)),
           label: Text(providerNames[provider]!),
         ),
     ],
   );
 
-  Future<void> _open(BuildContext context, String link) async {
-    final uri = Uri.tryParse(link);
-    if (uri != null && uri.scheme == 'https' && uri.host.isNotEmpty &&
-        uri.userInfo.isEmpty) {
+  Future<void> _open(BuildContext context, String provider, String link) async {
+    final uri = entry.discovery.enabled.contains(provider) ? publicProviderPage(provider, link) : null;
+    if (uri != null) {
       try {
         final launched = await launchUrl(
           uri,
@@ -517,11 +744,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            tr(
-              context,
-              'Could not open this link.',
-              'باز کردن پیوند ممکن نبود.',
-            ),
+            AppLocalizations.of(context)!.couldNotOpenThisLink,
           ),
         ),
       );

@@ -22,8 +22,14 @@ Native notification artwork is downscaled to 512 pixels where supported.
 
 Scope: continuing an already playing audio track when pressing Home,
 switching apps or locking the screen, plus play/pause/seek/stop controls.
-Existing video-widget background pause behavior is deliberately unchanged;
-no PiP, next/previous queue or automatic playback after process death.
+Goal 6.8 candidate explicitly disables the Video widget's automatic background
+pause and foreground resume. On mobile hidden/paused lifecycle events the
+existing serialized playback controller requests mpv vid=no; resumed requests
+vid=auto, without calling play/pause or changing the logical session. This is
+best-effort and must be verified on real Release devices (including separate
+video/audio streams); suppressing decode does not guarantee lower network
+usage or native resource cost. No PiP, next/previous queue or automatic
+playback after process death.
 Android task-removal survival depends on OS/OEM behavior. Force stop and
 iOS force quit are not supported.
 
@@ -46,4 +52,4 @@ test/playback_quality_test.dart. Then install Release on each device.
 - Android 14+ foreground service permissions and Android 15+ audio-focus
   restrictions require device verification; battery policies can still stop apps.
 
-No native build or dependency resolution is claimed by this source-only change.
+The dependency lockfile and Apple plugin configuration are committed (6b59a88, 6f2ea80). The owner's Flutter suite passed 238 tests with 2 skipped before the final build configuration commit. Post-artwork physical lock-screen/notification checks and a clean native build with the new plugins remain verification items. [Goal 6.8](../goals/06/6.8-quality-video.md) explicitly requires audible background playback in Video mode; do not claim the current baseline already guarantees it.

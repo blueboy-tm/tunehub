@@ -89,6 +89,22 @@ void main() {
     return request.close();
   }
 
+  test('temporary upstream errors are consumable and access errors are not retry hints', () async {
+    var status = 503;
+    respond = (request) async {
+      request.response.statusCode = status;
+    };
+    final session = await start(_format('$_origin/media/song.aac'));
+    for (final code in [502, 503, 504, 401, 403, 429, 404]) {
+      status = code;
+      final response = await get(session.playerUrl);
+      expect(response.statusCode, code);
+      await response.drain<void>();
+      expect(session.takeTransientUpstream(), const {502, 503, 504}.contains(code));
+      expect(session.takeTransientUpstream(), isFalse);
+    }
+  });
+
   test('streams a signed direct file with merged headers and ranges', () async {
     final continueBody = Completer<void>();
     respond = (request) async {

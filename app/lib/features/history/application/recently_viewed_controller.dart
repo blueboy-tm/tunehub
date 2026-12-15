@@ -7,7 +7,11 @@ import 'package:tunehub_app/core/storage/local_repository.dart';
 /// Keep history reads separate from policy projection. A provider toggle
 /// updates visible rows without rereading or deleting persisted history.
 final recentlyViewedRecordsProvider = FutureProvider.autoDispose<List<Json>>(
-  (ref) => ref.watch(discoveryProvider).repository.list(Collection.recent),
+  (ref) {
+    final session = ref.watch(discoveryProvider);
+    ref.watch(_recentProjectionRevisionProvider.select((_) => session.recentRevision));
+    return session.repository.list(Collection.recent);
+  },
 );
 
 final _recentProjectionRevisionProvider =

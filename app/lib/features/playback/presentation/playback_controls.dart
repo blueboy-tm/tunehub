@@ -1,52 +1,67 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
-import '../../media_extraction/application/media_extractor.dart';
+import 'playback_error_labels.dart';
 import '../application/playback_controller.dart';
 import '../domain/playback_backend.dart';
 
-String playbackProvider(BuildContext context, PlaybackRequest request) => [
-  providerNames[request.source.provider] ?? request.source.provider,
-  if (request.possible) tr(context, 'Unverified source', 'منبع تأییدنشده'),
-].join(' · ');
+String playbackProvider(BuildContext context, PlaybackRequest request) {
+  final provider = providerNames[request.source.provider] ?? request.source.provider;
+  return request.possible
+      ? AppLocalizations.of(context)!.unverifiedPlaybackProvider(provider)
+      : provider;
+}
 
 String? playbackStatus(BuildContext context, PlaybackView view) =>
+    view.recovering ? AppLocalizations.of(context)!.sourceRecovering :
+    view.switchingSource ? AppLocalizations.of(context)!.sourceSwitching :
     switch (view.phase) {
-      PlaybackPhase.extracting => tr(
-        context,
-        'Resolving audio…',
-        'در حال استخراج صدا…',
-      ),
-      PlaybackPhase.opening => tr(
-        context,
-        'Opening stream…',
-        'در حال باز کردن جریان…',
-      ),
-      PlaybackPhase.completed => tr(context, 'Finished', 'پخش پایان یافت'),
+      PlaybackPhase.extracting => AppLocalizations.of(context)!.resolvingAudio,
+      PlaybackPhase.opening => AppLocalizations.of(context)!.openingStream,
+      PlaybackPhase.completed => AppLocalizations.of(context)!.finished,
       PlaybackPhase.failed =>
         view.error == 'playback_failed'
-            ? tr(
-                context,
-                'Could not play this stream.',
-                'پخش این جریان ممکن نبود.',
-              )
-            : ExtractionException(view.error ?? 'unknown').message,
-      PlaybackPhase.active when view.snapshot.buffering => tr(
-        context,
-        'Buffering…',
-        'در حال بافر…',
-      ),
+            ? AppLocalizations.of(context)!.playbackFailed
+            : extractionErrorLabel(AppLocalizations.of(context)!, view.error ?? 'unknown'),
+      PlaybackPhase.active when view.snapshot.buffering => AppLocalizations.of(context)!.buffering,
       _ => null,
     };
+
+String playbackQualityLabel(BuildContext context, PlaybackQuality quality) {
+  final parts = [
+    if (quality.height case final height?) '${height}p',
+    ?quality.codec,
+    if (quality.bitrate case final bitrate?) '${bitrate.round()} kbps',
+  ];
+  return parts.isEmpty ? AppLocalizations.of(context)!.audioStream : parts.join(' · ');
+}
+
+String playbackTime(Duration value) {
+  String pad(int part) => part.toString().padLeft(2, '0');
+  final seconds = pad(value.inSeconds % 60);
+  if (value.inHours == 0) return '${value.inMinutes}:$seconds';
+  return '${value.inHours}:${pad(value.inMinutes % 60)}:$seconds';
+}
+
+bool canToggleTransport(PlaybackView view) => switch (view.phase) {
+  PlaybackPhase.completed => true,
+  PlaybackPhase.active => view.snapshot.playing ||
+      !(view.switchingSource || view.switchingQuality || view.recovering),
+  _ => false,
+};
 
 class PlaybackTransport extends StatelessWidget {
   const PlaybackTransport({
     super.key,
     required this.view,
     required this.controller,
+    this.large = false,
+    this.showStop = true,
   });
 
+  final bool large, showStop;
   final PlaybackView view;
   final PlaybackController controller;
 
@@ -56,24 +71,25 @@ class PlaybackTransport extends StatelessWidget {
     final finished = view.phase == PlaybackPhase.completed;
     final playing = view.snapshot.playing;
     final (icon, label) = switch ((failed, finished, playing)) {
-      (true, _, _) => (Icons.refresh, tr(context, 'Retry', 'تلاش دوباره')),
-      (_, true, _) => (Icons.replay, tr(context, 'Replay', 'پخش دوباره')),
-      (_, _, true) => (Icons.pause, tr(context, 'Pause', 'مکث')),
-      _ => (Icons.play_arrow, tr(context, 'Play', 'پخش')),
+      (true, _, _) => (AppIcons.arrowClockwise, AppLocalizations.of(context)!.retry),
+      (_, true, _) => (AppIcons.arrowCounterClockwise, AppLocalizations.of(context)!.replay),
+      (_, _, true) => (AppIcons.pause, AppLocalizations.of(context)!.pause),
+      _ => (AppIcons.play, AppLocalizations.of(context)!.play),
     };
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
+        IconButton.filled(
           icon: Icon(icon),
+          iconSize: large ? 32 : 24,
+          style: large ? IconButton.styleFrom(minimumSize: const Size(72, 72)) : null,
           tooltip: label,
-          onPressed: view.loading || view.switchingQuality
-              ? null
-              : (failed ? controller.retry : controller.toggle),
+          onPressed: failed ? controller.retry
+              : canToggleTransport(view) ? controller.toggle : null,
         ),
-        IconButton(
-          icon: const Icon(Icons.stop),
-          tooltip: tr(context, 'Stop', 'توقف'),
+        if (showStop) IconButton(
+          icon: const Icon(AppIcons.stop),
+          tooltip: AppLocalizations.of(context)!.stop,
           onPressed: controller.stop,
         ),
       ],
@@ -100,11 +116,10 @@ class PlaybackProgress extends StatefulWidget {
 class _PlaybackProgressState extends State<PlaybackProgress> {
   double? _drag;
 
-  String _time(Duration value) {
-    String pad(int part) => part.toString().padLeft(2, '0');
-    final seconds = pad(value.inSeconds % 60);
-    if (value.inHours == 0) return '${value.inMinutes}:$seconds';
-    return '${value.inHours}:${pad(value.inMinutes % 60)}:$seconds';
+  @override
+  void didUpdateWidget(PlaybackProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.enabled || widget.snapshot.duration <= Duration.zero) _drag = null;
   }
 
   @override
@@ -121,12 +136,14 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
           )
         : snapshot.position;
     final buffered = snapshot.buffered.inMilliseconds;
-    return Row(
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Row(
       children: [
-        Text(_time(position)),
+        Text(playbackTime(position), style: _timeStyle(context)),
         Expanded(
           child: Semantics(
-            label: tr(context, 'Playback position', 'موقعیت پخش'),
+            label: AppLocalizations.of(context)!.playbackPosition,
             child: Slider(
               value: duration > 0 ? position.inMilliseconds.toDouble() : 0,
               max: max,
@@ -134,7 +151,7 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
                   ? buffered.toDouble()
                   : null,
               semanticFormatterCallback: (value) =>
-                  _time(Duration(milliseconds: value.round())),
+                  playbackTime(Duration(milliseconds: value.round())),
               onChanged: canSeek
                   ? (value) => setState(() => _drag = value)
                   : null,
@@ -154,8 +171,13 @@ class _PlaybackProgressState extends State<PlaybackProgress> {
             ),
           ),
         ),
-        Text(duration > 0 ? _time(snapshot.duration) : '–:––'),
+        Text(duration > 0 ? playbackTime(snapshot.duration) : '–:––', style: _timeStyle(context)),
       ],
+      ),
     );
   }
+
+  TextStyle? _timeStyle(BuildContext context) => Theme.of(context).textTheme.labelMedium?.copyWith(
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
 }

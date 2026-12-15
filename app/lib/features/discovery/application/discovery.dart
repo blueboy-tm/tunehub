@@ -9,6 +9,7 @@ import '../../../core/provider_policy/provider_policy.dart';
 import '../../../core/storage/local_repository.dart';
 
 import 'package:tunehub_app/core/diagnostics/diagnostics_log.dart';
+import 'package:tunehub_app/core/localization/locale_preference.dart';
 
 import 'package:tunehub_app/features/discovery/domain/row_reconciliation.dart';
 import 'package:tunehub_app/features/cache/domain/cache_selection.dart';
@@ -66,8 +67,10 @@ class Discovery extends ChangeNotifier implements DetailSession {
   @override
   Set<String> get enabled => _providerSelection.enabled;
   ThemeMode theme = ThemeMode.system;
-  bool persian = false;
+  String localeTag = LocalePreference.system;
   List<String> history = [];
+  int _recentRevision = 0;
+  int get recentRevision => _recentRevision;
   int searchLimit = 128;
   void setSearchLimit(int entries) {
     searchLimit = SettingsStorage.boundSearch(entries);
@@ -121,7 +124,7 @@ class Discovery extends ChangeNotifier implements DetailSession {
         (mode) => mode.name == saved.themeName,
         orElse: () => ThemeMode.system,
       );
-      persian = saved.persian;
+      localeTag = saved.localeTag;
       _engine.close();
       _buildEngine();
     }
@@ -189,7 +192,7 @@ class Discovery extends ChangeNotifier implements DetailSession {
     List<String>? order,
     Set<String>? active,
     ThemeMode? mode,
-    bool? usePersian,
+    String? languageTag,
   }) {
     if (order != null || active != null) {
       final next = _providerSelection.update(order: order, active: active);
@@ -219,9 +222,11 @@ class Discovery extends ChangeNotifier implements DetailSession {
       }
     }
     theme = mode ?? theme;
-    persian = usePersian ?? persian;
+    if (languageTag != null) {
+      localeTag = LocalePreference.normalize(languageTag);
+    }
     _persist(_settingsStorage.writePreferences(
-      _providerSelection, themeName: theme.name, persian: persian,
+      _providerSelection, themeName: theme.name, localeTag: localeTag,
     ));
     notifyListeners();
   }
@@ -259,7 +264,9 @@ class Discovery extends ChangeNotifier implements DetailSession {
     final generation = ++_queryGeneration;
     final identityEpoch = _identityEpoch;
     enrichment = null;
-    searchOrderLocked = false;
+    // A refresh can retain only the same query; never leak a previous query.
+    keepVisible = keepVisible && query == value.trim();
+    searchOrderLocked = keepVisible && searchRows.isNotEmpty;
     query = value.trim();
     search = null;
     searchRows = keepVisible
@@ -311,7 +318,7 @@ class Discovery extends ChangeNotifier implements DetailSession {
         }
       } catch (error) {
         if (_disposed || generation != _queryGeneration) return;
-        searchError = 'Search failed. Try again.';
+        searchError = 'search_failed';
         searching = false;
         record('search_error', {'type': error.runtimeType.toString()});
         notifyListeners();
@@ -338,7 +345,11 @@ class Discovery extends ChangeNotifier implements DetailSession {
       repository.remember(Collection.recent, {
         'key': key,
         ...item.toJson(),
-      }, 'key'),
+      }, 'key').then((_) {
+        if (_disposed) return;
+        _recentRevision++;
+        notifyListeners();
+      }),
     );
     _persist(repository.rememberEntity(key, item.toJson()));
     unawaited(entry.load());

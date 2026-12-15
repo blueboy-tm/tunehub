@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 import 'package:tunehub_app/features/media_extraction/data/android_engine_updates.dart';
@@ -32,10 +32,10 @@ RuntimeInventory inventory({String platform = 'android', UpdateStrategy strategy
   strategy: strategy,
 );
 
-Widget harness(Widget child, {bool persian = false}) => MaterialApp(
-  locale: Locale(persian ? 'fa' : 'en'),
-  supportedLocales: const [Locale('en'), Locale('fa')],
-  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+Widget harness(Widget child, {Locale locale = const Locale('en')}) => MaterialApp(
+  locale: locale,
+  supportedLocales: AppLocalizations.supportedLocales,
+  localizationsDelegates: AppLocalizations.localizationsDelegates,
   home: Scaffold(body: ListView(children: [child])),
 );
 
@@ -52,14 +52,30 @@ void main() {
     });
     await tester.pumpWidget(harness(EngineUpdateSummary(
       state: state(android: android), inventory: inventory(), signedDesktop: false,
-    ), persian: true));
+    ), locale: const Locale('fa')));
     await tester.pumpAndSettle();
     expect(find.text('yt-dlp 2026.12.12'), findsOneWidget);
     expect(find.text('→ yt-dlp 2026.12.15'), findsOneWidget);
     expect(find.text('yt-dlp 2026.12.06'), findsNothing);
-    expect(find.text('راه‌اندازی مجدد لازم است'), findsOneWidget);
-    expect(Directionality.of(tester.element(find.text('راه‌اندازی مجدد لازم است'))), TextDirection.rtl);
+    final l = AppLocalizations.of(tester.element(find.byType(EngineUpdateSummary)))!;
+    expect(find.text(l.engineActivationPending), findsOneWidget);
+    expect(Directionality.of(tester.element(find.text(l.engineActivationPending))), TextDirection.rtl);
+    expect(find.text(l.restartRequired), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reloading native engine takes precedence over pending activation and stale offer', (tester) async {
+    await tester.pumpWidget(harness(EngineUpdateSummary(
+      state: state(android: AndroidEngineStatus.fromMap({
+        'standalone': true, 'enabled': true, 'restartRequired': true,
+        'operation': 'reloading', 'pending': '2026.12.15',
+        'updateVersion': '2026.12.15', 'activeYtDlp': '2026.12.12',
+      })), inventory: inventory(), signedDesktop: false,
+    )));
+    final l = AppLocalizations.of(tester.element(find.byType(EngineUpdateSummary)))!;
+    expect(find.text(l.activatingEngineAfterCurrentExtractionFinishes), findsOneWidget);
+    expect(find.text(l.verifiedUpdateAvailable), findsNothing);
+    expect(find.text(l.restartRequired), findsNothing);
   });
 
   testWidgets('store and unconfigured desktop do not promise automatic installs', (tester) async {

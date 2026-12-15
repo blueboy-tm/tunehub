@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,8 +10,13 @@ import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/app/tunehub_app.dart';
 import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
+import 'package:tunehub_app/features/discovery/domain/detail_facts.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
+import 'package:tunehub_app/shared/widgets/sort_menu.dart';
+import 'package:tunehub_app/shared/domain/catalog_sort.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 class CountingProvider implements DetailProvider, IdentitySearchProvider {
@@ -188,10 +194,304 @@ Widget _detailHarness(Discovery discovery, DetailEntry entry) => ProviderScope(
     discoveryProvider.overrideWithValue(discovery),
     navigationProvider.overrideWithValue(const TuneHubRouter()),
   ],
-  child: MaterialApp(home: DetailScreen(entry: entry)),
+  child: MaterialApp(supportedLocales: AppLocalizations.supportedLocales, localizationsDelegates: AppLocalizations.localizationsDelegates, home: DetailScreen(entry: entry)),
 );
 
+/// Target the outer detail viewport, not the filter's internal Scrollable.
+Finder _detailScrollable() => find.descendant(
+  of: find.byType(CustomScrollView),
+  matching: find.byType(Scrollable),
+).first;
+
+/// Lazy slivers need to build the target before ensureVisible can reveal it.
+/// Start from the top when the target is not mounted (it may be above us).
+Future<void> _revealDetail(WidgetTester tester, Finder target) async {
+  final scrollable = _detailScrollable();
+  if (target.evaluate().isEmpty) {
+    final position = tester.state<ScrollableState>(scrollable).position;
+    position.jumpTo(position.minScrollExtent);
+    await tester.pumpAndSettle();
+    // Use measured viewport offsets rather than dragUntilVisible, which
+    // unconditionally calls element(target) when its scroll budget expires.
+    // A missing target should produce an assertion with its actual finder.
+    for (var step = 0; step < 60 && target.evaluate().isEmpty; step++) {
+      final next = (position.pixels + position.viewportDimension / 2)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      if (next <= position.pixels) break;
+      position.jumpTo(next);
+      await tester.pumpAndSettle();
+    }
+  }
+  expect(target, findsOneWidget,
+      reason: 'Detail target must be mounted after revealing: $target');
+  await tester.ensureVisible(target);
+  await tester.pumpAndSettle();
+}
+
+/// Tap the actual interactive menu row, not its non-hit-testable Text child.
+Future<void> _selectSortOption(WidgetTester tester, MusicSort value) async {
+  final item = find.byWidgetPredicate(
+    (widget) => widget is CheckedPopupMenuItem<MusicSort> &&
+        widget.value == value,
+  );
+  expect(item, findsOneWidget);
+  await tester.ensureVisible(item);
+  await tester.pumpAndSettle();
+  expect(item.hitTestable(), findsOneWidget);
+  await tester.tap(item.hitTestable());
+  await tester.pumpAndSettle();
+}
+
 void main() {
+  testWidgets('artist release grid filters loaded releases and clears locally', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    addTearDown(discovery.dispose);
+    final entry = discovery.entryFor(MusicItem(kind: MusicKind.artist,
+        name: 'Artist', links: {'Spotify': 'https://open.spotify.com/artist/fixture'}));
+    entry.snapshot = {
+      'albums': [
+        for (final name in ['Café Nights', 'Other release'])
+          {'name': name, 'release_type': 'album',
+           'links': {'Spotify': 'https://example.test/release/$name'}},
+      ],
+    };
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_detailHarness(discovery, entry));
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const Key('artist-catalog-filter'));
+    if (filter.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(filter, 120, scrollable: find.byType(Scrollable).first);
+    }
+    final l = AppLocalizations.of(tester.element(filter))!;
+    final albums = find.widgetWithText(ChoiceChip, l.albums);
+    await tester.ensureVisible(albums);
+    await tester.tap(albums);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(filter);
+    await tester.enterText(filter, 'CAFE');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final grid = find.byType(SliverGrid);
+    if (grid.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(find.text('Café Nights'), 120,
+          scrollable: find.byType(Scrollable).first);
+    }
+    expect(grid, findsOneWidget);
+    expect(find.text('Café Nights'), findsOneWidget);
+    expect(find.text('Other release'), findsNothing);
+    await tester.ensureVisible(filter);
+    await tester.tap(find.descendant(of: filter, matching: find.byTooltip(l.clearSearch)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(filter).controller?.text, isEmpty);
+    expect(entry.rows(MusicKind.album), hasLength(2));
+    expect(provider.queries, isEmpty);
+    expect(provider.lookups, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('home shows only saved recent content and history without search traffic', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final repository = LocalRepository(MemoryIdentityCacheStore());
+    await repository.remember(Collection.recent, {
+      'key': 'saved-artist', 'kind': 'artist', 'name': 'Saved artist',
+      'links': {'Spotify': 'https://open.spotify.com/artist/saved'},
+    }, 'key');
+    final discovery = model([provider], repository: repository);
+    discovery.updateSettings(languageTag: 'en');
+    discovery.history = ['Saved query'];
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.pumpAndSettle();
+    expect(find.text('Find your next favorite'), findsOneWidget);
+    expect(find.text('Saved query'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Saved artist'), 180,
+        scrollable: find.descendant(of: find.byKey(const PageStorageKey('search-home')),
+            matching: find.byType(Scrollable)));
+    expect(find.text('Saved artist'), findsOneWidget);
+    expect(provider.queries, isEmpty);
+    expect(provider.lookups, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Enter does not restart search; source status expands locally', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    final field = find.byKey(const Key('search-field'));
+    await tester.enterText(field, 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final rows = discovery.searchRows;
+    final calls = List.of(provider.queries);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(discovery.searchRows, same(rows));
+    expect(provider.queries, calls);
+    expect(find.byType(ProviderStatus), findsNothing);
+    final status = find.byKey(const Key('search-source-status'));
+    await tester.tap(status);
+    await tester.pumpAndSettle();
+    expect(find.byType(ProviderStatus), findsOneWidget);
+    expect(provider.queries, calls);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('track long press opens common actions without starting playback', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final tile = find.widgetWithText(ItemTile, 'Song');
+    await tester.ensureVisible(tile);
+    await tester.longPress(find.descendant(of: tile, matching: find.byType(ListTile)));
+    await tester.pumpAndSettle();
+    expect(find.text('View details'), findsOneWidget);
+    expect(find.text('Play'), findsNothing);
+    expect(provider.queries, ['Song']);
+    expect(provider.lookups, 0);
+  });
+
+  testWidgets('search sort is local, resets and keeps its choice per category', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final response = Completer<ProviderResult>();
+    provider.pending['Song'] = response;
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    response.complete(ProviderResult([
+      provider.hit('Song Z').copyWith(durationMs: 120000),
+      provider.hit('Song A').copyWith(durationMs: 90000),
+    ]));
+    await tester.pumpAndSettle();
+    final native = discovery.searchRows.map((row) => row.name).toList();
+    expect(native, hasLength(2));
+    final calls = List.of(provider.queries);
+    final lookups = provider.lookups;
+    final menu = find.byKey(const Key('search-sort'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await _selectSortOption(tester, MusicSort.titleAsc);
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    List<String> titles() => tester.widgetList<ItemTile>(find.byType(ItemTile))
+        .map((tile) => tile.item.name).toList();
+    expect(titles(), ['Song A', 'Song Z']);
+    final localization = AppLocalizations.of(tester.element(menu))!;
+    await tester.tap(find.widgetWithText(ChoiceChip, localization.tracks));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.original);
+    expect(tester.widget<SortMenu>(menu).options, contains(MusicSort.durationAsc));
+    await tester.tap(find.widgetWithText(ChoiceChip, localization.all));
+    await tester.pumpAndSettle();
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await _selectSortOption(tester, MusicSort.original);
+    expect(titles(), native);
+    expect(discovery.searchRows.map((row) => row.name), native);
+    expect(provider.queries, calls);
+    expect(provider.lookups, lookups);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('artist local filter composes with sort without provider operations', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    addTearDown(discovery.dispose);
+    final entry = discovery.entryFor(MusicItem(kind: MusicKind.artist,
+      name: 'Artist', links: {'Spotify': 'https://example.test/artist'}));
+    entry.snapshot = {
+      'tracks': [
+        for (final title in ['Song Z', 'Other', 'Song A'])
+          {'name': title, 'links': {'Spotify': 'https://example.test/$title'}},
+      ],
+    };
+    await tester.pumpWidget(_detailHarness(discovery, entry));
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const Key('artist-catalog-filter'));
+    await _revealDetail(tester, filter);
+    await tester.enterText(filter, 'Song');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    // First verify the fixture actually produces the intended catalog.
+    final filtered = entry.rows(MusicKind.track).where((row) =>
+        row.releaseType == ReleaseType.track &&
+        matchesLoadedCatalog(row, 'Song', discovery.enabled));
+    expect(filtered.map((row) => row.name), ['Song Z', 'Song A']);
+    // Compare the value, not ValueKey's reified generic type: the production
+    // section record includes ReleaseType?, even when its value is track.
+    final menu = find.byWidgetPredicate(
+      (widget) {
+        final key = widget.key;
+        return widget is SortMenu && key is ValueKey<Object> &&
+            key.value == ('catalog-sort', (MusicKind.track, false, ReleaseType.track));
+      },
+      description: 'artist track catalog sort menu',
+    );
+    await _revealDetail(tester, menu);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await _selectSortOption(tester, MusicSort.titleAsc);
+    // Selecting a sort intentionally returns to the top of the detail view.
+    // Re-materialize the lazy sort header and rows before checking the result.
+    await _revealDetail(tester, menu);
+    expect(tester.widget<SortMenu>(menu).selected, MusicSort.titleAsc);
+    final first = find.widgetWithText(ItemTile, 'Song A');
+    final second = find.widgetWithText(ItemTile, 'Song Z');
+    await _revealDetail(tester, first);
+    await _revealDetail(tester, second);
+    expect(first, findsOneWidget);
+    expect(second, findsOneWidget);
+    expect(tester.getTopLeft(first).dy, lessThan(tester.getTopLeft(second).dy));
+    expect(find.widgetWithText(ItemTile, 'Other'), findsNothing);
+    expect(entry.rows(MusicKind.track).map((row) => row.name), ['Song Z', 'Other', 'Song A']);
+    expect(provider.queries, isEmpty);
+    expect(provider.lookups, 0);
+    expect(provider.identitySearches, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('live locale changes retain the search session and do not query again',
+      (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.pumpAndSettle();
+    expect(find.byType(TuneHubLogo), findsOneWidget); // Sidebar only.
+    expect(find.byTooltip('Search history'), findsOneWidget);
+    final field = find.byKey(const Key('search-field'));
+    await tester.enterText(field, 'test track');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final calls = List<String>.of(provider.queries);
+    expect(calls, isNotEmpty);
+    final lookups = provider.lookups;
+    final identitySearches = provider.identitySearches;
+    discovery.updateSettings(languageTag: 'fa');
+    await tester.pumpAndSettle();
+    expect(Directionality.of(tester.element(field)), TextDirection.rtl);
+    expect(discovery.query, 'test track');
+    expect(tester.widget<TextField>(field).controller?.text, 'test track');
+    expect(provider.queries, calls);
+    expect(provider.lookups, lookups);
+    expect(provider.identitySearches, identitySearches);
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpAndSettle();
+    expect(Directionality.of(tester.element(field)), TextDirection.ltr);
+    expect(provider.queries, calls);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'resizing a 500-track catalog keeps the visible anchor and builds only nearby tiles',
     (tester) async {
@@ -230,6 +530,8 @@ void main() {
       await tester.pumpAndSettle();
       final visible = find.byType(ItemTile).hitTestable();
       final anchor = tester.widget<ItemTile>(visible.at(2)).item.name;
+      final anchorFinder = find.widgetWithText(ItemTile, anchor).hitTestable();
+      final anchorY = tester.getTopLeft(anchorFinder).dy;
       final wideBuilt = find.byType(ItemTile).evaluate().length;
       tester.view.physicalSize = const Size(540, 790);
       await tester.pumpAndSettle();
@@ -238,7 +540,8 @@ void main() {
         find.widgetWithText(ItemTile, anchor).hitTestable(),
         findsOneWidget,
       );
-      expect(position.pixels, 12000);
+      // The same identity and visual pixel offset matter, not the raw index.
+      expect(tester.getTopLeft(anchorFinder).dy, closeTo(anchorY, 2));
       expect(entry.rows(MusicKind.track), same(projected));
       expect(wideBuilt, lessThan(32));
       expect(narrowBuilt, lessThan(32));
@@ -436,17 +739,41 @@ void main() {
     await tester.pumpWidget(
       _detailHarness(discovery, entry),
     );
-    final tile = find.text('Alternate versions');
+    await tester.pumpAndSettle();
+    final expansion = find.byKey(PageStorageKey(('detail-versions', entry.key)));
+    final tile = find.descendant(of: expansion, matching: find.text('Alternate versions'));
+    final alternate = find.text('https://example.test/alternate');
+    await _revealDetail(tester, tile);
     await tester.tap(tile);
     await tester.pumpAndSettle();
+    expect(alternate, findsOneWidget);
     await tester.tap(tile);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -1800));
+    expect(alternate, findsNothing);
+    await tester.tap(tile);
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 2400));
+    expect(alternate, findsOneWidget);
+
+    // Move the outer viewport beyond the lazy header's cache, then return
+    // to its saved pixel offset instead of assuming inverse drag distances.
+    final position = tester.state<ScrollableState>(_detailScrollable()).position;
+    final before = position.pixels;
+    position.jumpTo((before + 1800).clamp(
+        position.minScrollExtent, position.maxScrollExtent).toDouble());
     await tester.pumpAndSettle();
-    expect(tester.takeException(), isNull);
+    expect(position.pixels, greaterThan(before));
+    expect(tile.hitTestable(), findsNothing);
+    position.jumpTo(before);
+    await tester.pumpAndSettle();
+    expect(position.pixels, closeTo(before, 1));
+    await _revealDetail(tester, tile);
     expect(tile, findsOneWidget);
+    // PageStorage restores the expansion, including its child content.
+    expect(alternate, findsOneWidget);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(alternate, findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(
@@ -463,6 +790,8 @@ void main() {
       const field = Key('search-field');
       await tester.enterText(find.byKey(field), 'first');
       await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byKey(const Key('search-skeleton')), findsOneWidget);
+      expect(find.byType(ItemTile), findsNothing);
       await tester.enterText(find.byKey(field), 'second');
       await tester.pump(const Duration(milliseconds: 60));
       await tester.pumpAndSettle();
@@ -496,7 +825,7 @@ void main() {
       final pending = Completer<ProviderResult>();
       slow.pending['آهنگ'] = pending;
       final discovery = model([fast, slow]);
-      discovery.updateSettings(usePersian: true);
+      discovery.updateSettings(languageTag: 'fa');
       await tester.pumpWidget(MusicApp(discovery: discovery));
       final field = find.byKey(const Key('search-field'));
       expect(Directionality.of(tester.element(field)), TextDirection.rtl);
@@ -509,8 +838,52 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, 'آهنگ'), findsOneWidget);
       expect(discovery.search?.providers['SC']?['status'], 'error');
+      expect(find.byType(CatalogSkeleton), findsNothing);
+      expect(find.byKey(const Key('search-partial')), findsOneWidget);
+      final fastQueries = fast.queries.length;
+      final slowQueries = slow.queries.length;
+      discovery.updateSettings(languageTag: 'en');
+      await tester.pumpAndSettle();
+      expect(Directionality.of(tester.element(field)), TextDirection.ltr);
+      expect(tester.widget<TextField>(field).controller!.text, 'آهنگ');
+      expect(find.widgetWithText(ListTile, 'آهنگ'), findsOneWidget);
+      expect(fast.queries.length, fastQueries);
+      expect(slow.queries.length, slowQueries);
     },
   );
+
+  testWidgets('retry keeps usable search rows while providers refresh', (tester) async {
+    final fast = CountingProvider('Spotify');
+    final slow = CountingProvider('SC');
+    final first = Completer<ProviderResult>();
+    slow.pending['Song'] = first;
+    final discovery = model([fast, slow]);
+    // MusicApp owns and disposes the Discovery session on unmount.
+    discovery.updateSettings(languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.enterText(find.byKey(const Key('search-field')), 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pump();
+    first.completeError(StateError('fixture offline'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
+    final second = Completer<ProviderResult>();
+    slow.pending['Song'] = second;
+    await tester.tap(find.descendant(of: find.byKey(const Key('search-partial')),
+        matching: find.byType(TextButton)));
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
+    expect(find.byType(CatalogSkeleton), findsNothing);
+    expect(discovery.searching, isTrue);
+    // Successful search results are reused by the existing bounded cache.
+    expect(fast.queries, ['Song']);
+    expect(slow.queries, ['Song', 'Song']);
+    second.completeError(StateError('fixture offline'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ItemTile, 'Song'), findsOneWidget);
+    expect(find.byKey(const Key('search-partial')), findsOneWidget);
+    expect(discovery.searching, isFalse);
+  });
 
   test(
     'pagination reuses identity and retains previously visible tracks',
@@ -736,7 +1109,7 @@ void main() {
       order: ['Spotify', 'YM', 'Y', 'SC'],
       active: {'Spotify', 'YM'},
       mode: ThemeMode.dark,
-      usePersian: true,
+      languageTag: 'fa',
     );
     await repo.write(Collection.settings, 'barrier', {});
     first.dispose();
@@ -747,7 +1120,7 @@ void main() {
     expect(second.priority, ['Spotify', 'YM', 'Y', 'SC']);
     expect(second.enabled, {'Spotify', 'YM'});
     expect(second.theme, ThemeMode.dark);
-    expect(second.persian, true);
+    expect(second.localeTag, 'fa');
   });
 
   test(

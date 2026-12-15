@@ -32,6 +32,12 @@ class PlaybackHttpSession {
   bool _closed = false;
   bool _requestedInitialMedia = false;
   bool _initialFormatForbidden = false;
+  DateTime? _transientUpstreamAt;
+  bool takeTransientUpstream() {
+    final at = _transientUpstreamAt;
+    _transientUpstreamAt = null;
+    return at != null && DateTime.now().difference(at) < const Duration(seconds: 3);
+  }
   late final Uri playerUrl;
 
   bool get initialFormatForbidden => _initialFormatForbidden;
@@ -241,6 +247,10 @@ class PlaybackHttpSession {
         _initialFormatForbidden = response.statusCode == HttpStatus.forbidden;
       }
       final outgoing = incoming.response;
+      // Only explicit temporary server failures qualify for automatic recovery.
+      // Never classify authorization, rate limits or access denial as transient.
+      _transientUpstreamAt = const {502, 503, 504}.contains(response.statusCode)
+          ? DateTime.now() : null;
       outgoing.statusCode = response.statusCode;
       if (!const {200, 206}.contains(response.statusCode)) {
         debugDiagnostic(

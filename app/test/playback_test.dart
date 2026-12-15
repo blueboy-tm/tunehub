@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:tunehub_app/features/playback/application/background_playback.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,9 +16,12 @@ import 'package:tunehub_app/features/settings/application/provider_policy_contro
 import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dart';
 import 'package:tunehub_app/features/media_extraction/application/media_extractor.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
+import 'package:tunehub_app/features/playback/presentation/now_playing_screen.dart';
+import 'package:tunehub_app/features/playback/presentation/player_sheets.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 MusicItem track(
@@ -150,7 +156,368 @@ class FakeBackend implements PlaybackBackend {
   }
 }
 
+/// A deterministic delayed metadata stream. The real core proof and shared
+/// DetailEntry path are exercised separately in possible_sources_test.
+class DelayedPlaybackEntry extends DetailEntry {
+  DelayedPlaybackEntry(Discovery session, MusicItem seed) : super(session, 'fixture', seed);
+  final gate = Completer<void>();
+  int loads = 0;
+  int cancels = 0;
+  @override
+  MusicItem? get visibleItem => item;
+  @override
+  bool get hasPendingLoad => loads > 0 && !gate.isCompleted;
+  @override
+  Future<void> discoverForPlayback({bool retry = false}) {
+    loads++;
+    return gate.future;
+  }
+  @override
+  void cancelPlaybackDiscovery(Future<void> work) { cancels++; }
+  void update(MusicItem next) {
+    item = next;
+    notifyListeners();
+  }
+  void finish() {
+    if (!gate.isCompleted) gate.complete();
+  }
+}
+
 void main() {
+  test('explicit source picker starts only a verified enabled link and sets manual mode', () async {
+    final players = <FakeBackend>[];
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = FakeBackend();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final seed = track('Selected', {'YM': ym, 'SC': sc, 'Spotify': spotify});
+    await controller.playVerifiedSource(seed, 'Spotify', spotify);
+    await controller.playVerifiedSource(seed, 'SC', 'https://soundcloud.com/other/track');
+    await controller.playVerifiedSource(track('Candidate', {'SC': sc}, source: {'candidate': true}), 'SC', sc);
+    expect(calls, isEmpty);
+    await controller.playVerifiedSource(seed, 'SC', sc);
+    final first = container.read(playbackControllerProvider);
+    expect(first.request?.source.provider, 'SC');
+    expect(first.sourceMode, SourceSelectionMode.manual);
+    expect(calls, ['SC']);
+    await controller.seek(const Duration(seconds: 15));
+    await controller.playVerifiedSource(seed, 'SC', sc);
+    expect(players, hasLength(1));
+    expect(container.read(playbackControllerProvider).snapshot.position, const Duration(seconds: 15));
+    container.read(providerPolicyControllerProvider.notifier).setEnabled('YM', false);
+    await controller.playVerifiedSource(seed, 'YM', ym);
+    expect(calls, ['SC']);
+    expect(players.single.disposed, isFalse);
+    await controller.stop();
+  });
+
+  testWidgets('source sheet starts the selected provider without detail navigation or speculative resolution', (tester) async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final players = <FakeBackend>[];
+    final calls = <String>[];
+    final seed = track('Selected recording', {'YM': ym, 'SC': sc, 'Spotify': spotify});
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = FakeBackend();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp(locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Builder(builder: (context) => TextButton(
+          key: const Key('open-fixture-picker'),
+          onPressed: () => openSourcePicker(context, item: seed),
+          child: const Text('Fixture'),
+        ))),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('open-fixture-picker')));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
+    expect(find.text('Spotify'), findsNothing);
+    final scRow = find.widgetWithText(ListTile, 'SoundCloud');
+    expect(find.descendant(of: scRow, matching: find.text('Not checked')), findsOneWidget);
+    expect(tester.widget<ListTile>(scRow).selected, isFalse);
+    await tester.ensureVisible(scRow);
+    await tester.tap(scRow);
+    await tester.pumpAndSettle();
+    expect(calls, ['SC']);
+    expect(players.single.opens, 1);
+    expect(tester.widget<ListTile>(scRow).selected, isTrue);
+    expect(find.descendant(of: scRow, matching: find.text('Current stream')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('close-player-sheet')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('open-fixture-picker')), findsOneWidget);
+    expect(players.single.opens, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+  });
+
+  testWidgets('narrow RTL and wide player share one session with reduced motion', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp(locale: const Locale('fa'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(1.5), disableAnimations: true),
+          child: child!,
+        ),
+        home: Scaffold(body: Builder(builder: (context) => Align(
+          alignment: Alignment.bottomCenter,
+          child: MiniPlayer(onOpen: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const NowPlayingScreen()))),
+        ))),
+      ),
+    ));
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(MusicItem(kind: MusicKind.track,
+        name: 'نام بسیار طولانی آهنگ برای بررسی چیدمان راست به چپ و متن بزرگ',
+        artists: ['نام هنرمند طولانی'], links: {'SC': sc}));
+    await controller.seek(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    final mini = find.byType(MiniPlayer);
+    final context = tester.element(mini);
+    final l = AppLocalizations.of(context)!;
+    expect(Directionality.of(context), TextDirection.rtl);
+    expect(tester.widget<AnimatedSwitcher>(find.descendant(of: mini,
+        matching: find.byType(AnimatedSwitcher))).duration, Duration.zero);
+    expect(tester.widget<LinearProgressIndicator>(find.byKey(const Key('mini-player-progress'))).value,
+        closeTo(1 / 6, .001));
+    await tester.tap(find.byTooltip(l.openNowPlaying));
+    await tester.pumpAndSettle();
+    expect(find.byType(NowPlayingScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final request = container.read(playbackControllerProvider).request;
+    final stage = tester.element(find.byType(Artwork));
+    await tester.binding.setSurfaceSize(const Size(1200, 800));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(tester.element(find.byType(Artwork)), same(stage));
+    expect(container.read(playbackControllerProvider).request, same(request));
+    expect(backend.opens, 1);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    expect(backend.snapshot.position, const Duration(seconds: 30));
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+  });
+
+  test('known playback is ready before delayed discovery and enrichment never reopens it', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    final seed = track('Original', {'SC': sc});
+    final entry = DelayedPlaybackEntry(session, seed);
+    final backend = FakeBackend();
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((_) => entry),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(seed);
+      expect(entry.loads, 1);
+      expect(entry.gate.isCompleted, isFalse);
+      final request = container.read(playbackControllerProvider).request;
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.active);
+      await controller.seek(const Duration(seconds: 20));
+      entry.update(track('Enriched', {'SC': sc, 'YM': ym}));
+      expect(container.read(playbackDiscoveryProvider).item?.links['YM'], ym);
+      expect(container.read(playbackDiscoveryProvider).availability('YM',
+          container.read(playbackControllerProvider)), SourceAvailability.unknown);
+      expect(container.read(playbackControllerProvider).request, same(request));
+      expect(container.read(playbackControllerProvider).snapshot.position, const Duration(seconds: 20));
+      expect(backend.opens, 1);
+      expect(calls, ['SC']);
+      entry.finish();
+      await Future<void>.delayed(Duration.zero);
+      expect(container.read(playbackDiscoveryProvider).running, isFalse);
+      await controller.stop();
+    } finally {
+      entry.finish();
+      container.dispose();
+      entry.dispose();
+      session.dispose();
+    }
+  });
+
+  test('no-known-source starts at first exact publication, not final discovery', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    final seed = track('Original', {'Spotify': spotify});
+    final entry = DelayedPlaybackEntry(session, seed);
+    final backend = FakeBackend();
+    final resolved = Completer<void>();
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((_) => entry),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        if (!resolved.isCompleted) resolved.complete();
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      final pending = controller.playTrack(seed);
+      expect(container.read(playbackDiscoveryProvider).finding, isTrue);
+      await controller.playTrack(seed);
+      expect(entry.loads, 1);
+      entry.update(track('Wrong edition', {'YM': ym}));
+      expect(calls, isEmpty);
+      entry.update(track('Original', {'Spotify': spotify, 'YM': ym}));
+      await resolved.future;
+      expect(entry.gate.isCompleted, isFalse);
+      expect(container.read(playbackDiscoveryProvider).finding, isFalse);
+      entry.finish();
+      await pending;
+      expect(calls, ['YM']);
+      expect(backend.opens, 1);
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.active);
+      await controller.stop();
+    } finally {
+      entry.finish();
+      container.dispose();
+      entry.dispose();
+      session.dispose();
+    }
+  });
+
+  test('cancel, exhausted and disabled-provider results never start obsolete playback', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    final seed = track('Original', {'Spotify': spotify});
+    final entries = <DelayedPlaybackEntry>[];
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((item) {
+        final entry = DelayedPlaybackEntry(session, item);
+        entries.add(entry);
+        return entry;
+      }),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      final first = controller.playTrack(seed);
+      final old = entries.single;
+      controller.cancelSourceDiscovery();
+      old.update(track('Original', {'Spotify': spotify, 'YM': ym}));
+      old.finish();
+      await first;
+      expect(old.cancels, 1);
+      expect(calls, isEmpty);
+      final second = controller.playTrack(seed);
+      entries.last.finish();
+      await second;
+      expect(container.read(playbackDiscoveryProvider).exhausted, isTrue);
+      expect(container.read(playbackDiscoveryProvider).finding, isFalse);
+      final retry = controller.retrySourceDiscovery();
+      final latest = entries.last;
+      container.read(providerPolicyControllerProvider.notifier).setEnabled('YM', false);
+      latest.update(track('Original', {'Spotify': spotify, 'YM': ym}));
+      latest.finish();
+      await retry;
+      expect(calls, isEmpty);
+      expect(container.read(playbackDiscoveryProvider).item, isNull);
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.idle);
+      await controller.stop();
+    } finally {
+      for (final entry in entries) { entry.finish(); }
+      container.dispose();
+      for (final entry in entries) { entry.dispose(); }
+      session.dispose();
+    }
+  });
+
+  testWidgets('compact search rows identify the exact active source and reuse playback', (tester) async {
+    final backend = FakeBackend();
+    final discovery = Discovery(LocalRepository(MemoryIdentityCacheStore()),
+        MemoryIdentityCacheStore(), []);
+    addTearDown(discovery.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        discoveryProvider.overrideWithValue(discovery),
+        playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+        playbackBackendFactoryProvider.overrideWithValue(() => backend),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Column(children: [
+          ItemTile(key: const Key('exact-row'), compact: true,
+              item: track('Same title', {'SC': sc})),
+          ItemTile(key: const Key('other-row'), compact: true,
+              item: track('Same title', {'SC': 'https://soundcloud.com/fixture/other'})),
+        ])),
+      ),
+    ));
+    final exact = find.byKey(const Key('exact-row'));
+    final other = find.byKey(const Key('other-row'));
+    Finder row(Finder parent) => find.descendant(of: parent, matching: find.byType(ListTile));
+    Finder control(String label) => find.descendant(of: exact, matching: find.byTooltip(label));
+    await tester.tap(control('Play Same title'));
+    await tester.pumpAndSettle();
+    expect(backend.opens, 1);
+    expect(tester.widget<ListTile>(row(exact)).selected, isTrue);
+    expect(tester.widget<ListTile>(row(other)).selected, isFalse);
+    await tester.tap(control('Pause'));
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isFalse);
+    await tester.tap(control('Play Same title'));
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isTrue);
+    expect(backend.opens, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   test('system artwork survives duration updates and ignores stale tracks', () async {
     final first = Completer<Uri?>();
     final second = Completer<Uri?>();
@@ -454,17 +821,60 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    // Switching shell destinations and back must not create another backend.
+    final rail = tester.widget<NavigationRail>(find.byKey(const Key('shell-rail')));
+    rail.onDestinationSelected!(1);
+    await tester.pumpAndSettle();
+    expect(find.byType(MiniPlayer), findsOneWidget);
+    expect(backend.opens, 1);
+    tester.widget<NavigationRail>(find.byKey(const Key('shell-rail'))).onDestinationSelected!(0);
+    await tester.pumpAndSettle();
+    expect(backend.opens, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isTrue);
+
+    final editable = find.descendant(
+      of: find.byKey(const Key('search-field')), matching: find.byType(EditableText),
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(tester.widget<EditableText>(editable).focusNode.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isTrue);
+    tester.widget<EditableText>(editable).focusNode.unfocus();
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open Now Playing'));
     await tester.pumpAndSettle();
 
     expect(find.text('Now Playing'), findsOneWidget);
     expect(find.text('Selected track'), findsOneWidget);
     expect(find.text('An artist'), findsOneWidget);
-    expect(find.text('SoundCloud'), findsOneWidget);
+    final currentSource = find.byKey(const Key('now-playing-current-source'));
+    expect(find.descendant(of: currentSource, matching: find.text('SoundCloud')),
+        findsOneWidget);
+    final sourcePicker = find.byKey(const Key('open-source-picker'));
+    await tester.ensureVisible(sourcePicker);
+    await tester.tap(sourcePicker);
+    await tester.pumpAndSettle();
+    final sourceRow = find.widgetWithText(ListTile, 'SoundCloud');
+    expect(sourceRow, findsOneWidget);
+    expect(find.descendant(of: sourceRow, matching: find.text('Current stream')),
+        findsOneWidget);
+    expect(tester.widget<ListTile>(sourceRow).selected, isTrue);
+    await tester.tap(find.byKey(const Key('close-player-sheet')));
+    await tester.pumpAndSettle();
     expect(find.byType(Artwork), findsOneWidget);
     expect(find.byType(MiniPlayer), findsNothing);
     expect(backend.opens, 1);
 
+    await tester.ensureVisible(find.byTooltip('Pause'));
     await tester.tap(find.byTooltip('Pause'));
     await tester.pumpAndSettle();
     expect(backend.snapshot.playing, isFalse);
@@ -478,6 +888,7 @@ void main() {
     expect(backend.volume, 35);
     expect(find.text('35%'), findsOneWidget);
 
+    await tester.ensureVisible(find.byTooltip('Play'));
     await tester.tap(find.byTooltip('Play'));
     await tester.pumpAndSettle();
     await tester.pageBack();
@@ -485,6 +896,9 @@ void main() {
     expect(find.byType(MiniPlayer), findsOneWidget);
     expect(find.byTooltip('Pause'), findsOneWidget);
     expect(find.text('0:12'), findsOneWidget);
+    final progress = tester.widget<LinearProgressIndicator>(find.byKey(const Key('mini-player-progress')));
+    expect(progress.value, closeTo(backend.snapshot.position.inMilliseconds /
+        backend.snapshot.duration.inMilliseconds, .001));
     expect(backend.opens, 1);
     await tester.tap(find.byTooltip('Stop'));
     await tester.pumpAndSettle();

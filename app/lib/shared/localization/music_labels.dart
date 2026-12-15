@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
-String tr(BuildContext context, String english, String persian) =>
-    Localizations.localeOf(context).languageCode == 'fa' ? persian : english;
-
 String kindName(BuildContext context, MusicKind kind) => switch (kind) {
-  MusicKind.artist => tr(context, 'Artists', 'هنرمندان'),
-  MusicKind.album => tr(context, 'Releases', 'آثار منتشرشده'),
-  MusicKind.track => tr(context, 'Tracks', 'قطعه‌ها'),
+  MusicKind.artist => AppLocalizations.of(context)!.artists,
+  MusicKind.album => AppLocalizations.of(context)!.releases,
+  MusicKind.track => AppLocalizations.of(context)!.tracks,
 };
 
 const releaseSections = [
@@ -20,21 +19,17 @@ const releaseSections = [
 ];
 
 String releaseName(BuildContext context, ReleaseType type) => switch (type) {
-  ReleaseType.album => tr(context, 'Albums', 'آلبوم‌ها'),
-  ReleaseType.ep => tr(context, 'EPs', 'آلبوم‌های کوتاه'),
-  ReleaseType.single => tr(context, 'Singles', 'تک‌آهنگ‌ها'),
-  ReleaseType.compilation => tr(context, 'Compilations', 'مجموعه‌ها'),
-  ReleaseType.playlist => tr(context, 'Playlists', 'فهرست‌ها'),
+  ReleaseType.album => AppLocalizations.of(context)!.albums,
+  ReleaseType.ep => AppLocalizations.of(context)!.eps,
+  ReleaseType.single => AppLocalizations.of(context)!.singles,
+  ReleaseType.compilation => AppLocalizations.of(context)!.compilations,
+  ReleaseType.playlist => AppLocalizations.of(context)!.playlists,
   ReleaseType.track => kindName(context, MusicKind.track),
-  ReleaseType.unknown => tr(
-    context,
-    'Unclassified releases',
-    'آثار دسته‌بندی‌نشده',
-  ),
+  ReleaseType.unknown => AppLocalizations.of(context)!.unclassifiedReleases,
 };
 
 IconData kindIcon(MusicKind kind) => switch (kind) {
-  MusicKind.artist => Icons.person_outline,
-  MusicKind.album => Icons.album_outlined,
-  MusicKind.track => Icons.music_note_outlined,
+  MusicKind.artist => AppIcons.user,
+  MusicKind.album => AppIcons.disc,
+  MusicKind.track => AppIcons.musicNote,
 };

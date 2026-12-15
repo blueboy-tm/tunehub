@@ -1,7 +1,6 @@
-# TuneHub architecture — Goal 4.3
+# TuneHub architecture
 
-Status: refactoring candidate; final host verification and historical regression
-test commit are required before merging PR #1 or starting Goal 5.
+Status: current development architecture after Goals 1–5. See [roadmap](../ROADMAP.md).
 
 ## Architecture
 
@@ -48,28 +47,22 @@ Pure Dart discovery is independent of Flutter and Riverpod.
   its own state machine and lifecycle; future library data must be independent of
   disposable metadata and artwork caches.
 
-## Verification and release gate
+## Playback and runtime
 
-Host verification at `af12a91`: both analyzers clean, 127 core tests (including
-restored historical tests in the owner's local working tree), 22 Flutter tests,
-149 total. Those restored tests and regenerated app/pubspec.lock must still be
-committed. Earlier manual smoke passed after the initial migration, not after
-all subsequent commits.
+PlaybackController owns the session state machine, backend lifetime and staged
+quality switching. The private HTTP relay owns stream context and restricts
+upstream TLS/redirects/cookies. Background audio exposes the same session,
+not a second player. See [playback](PLAYBACK-V1.md) and [mobile audio](MOBILE-BACKGROUND-AUDIO.md).
+Runtime provisioning and signed update services remain independent of Discovery.
+Android uses a private same-UID extraction process; iOS uses WebKit workers
+for JS but CPython remains in the app process. Neither is a complete sandbox.
+Read [engine updates](ENGINE-UPDATES.md) before modifying runtime behavior.
 
-The following candidate changes await host execution: remaining UI/session
-boundaries, core shared predicates/errors, settings storage, history projection,
-and restored historical Flutter tests. Historical Flutter offline suite has been
-prepared from the private archive; native/live integration tests remain outside
-this candidate's executed evidence.
+## Verification
 
-Before merge:
-1. Restore and commit the sanitized historical core and Flutter tests/fixtures
-   and regenerated app/pubspec.lock; inspect git status and diff.
-2. Run root `dart analyze lib bin example test` and `dart test`;
-   app `flutter analyze` and `flutter test`. Resolve all failures.
-3. Build/run Linux release and build Android debug. Smoke search, detail,
-   provider disable/re-enable, Load More, gallery, history, cache clear, RTL,
-   restart and pending-request policy changes. Compare to the known baseline.
-4. Review the PR diff and record final test/build counts before marking ready.
-
-No new playback, Library or Recommendation functionality is included in Goal 4.3.
+Goal 5 merged via PR #11, c3985a1. Owner's Flutter run on 6b59a88:
+238 passed, 2 skipped, zero failures, analyze clean. Final Apple build
+configuration commit 6f2ea80 followed that run; it was not independently
+rebuilt by the documentation editor. Python regression passed on PR #11.
+Native verification records are historical and device-specific. See the
+[roadmap](../ROADMAP.md) for remaining development and release gates.

@@ -20,6 +20,11 @@ abstract interface class AppNavigation {
   void openDetail(BuildContext context, DetailEntry entry);
 }
 
+/// Optional composition-root source picker capability. Shared item widgets
+/// do not import playback presentation or create routes themselves.
+typedef SourcePickerOpener = Future<void> Function(BuildContext context, MusicItem item);
+final sourcePickerOpenerProvider = Provider<SourcePickerOpener?>((_) => null);
+
 final navigationProvider = Provider<AppNavigation>((ref) {
   throw StateError('AppNavigation must be supplied by the composition root');
 });

@@ -13,6 +13,11 @@ class SearchViewState {
   final List<String> history;
   final Set<String> enabled;
 
+  bool get hasProviderFailure => enabled.any((provider) {
+    final status = snapshot?.providers[provider]?['status'];
+    return status == 'error' || status == 'partial';
+  });
+
   SearchViewState.fromSession(Discovery session)
       : query = session.query,
         searching = session.searching,
@@ -36,9 +41,19 @@ class SearchController extends Notifier<SearchViewState> {
     return SearchViewState.fromSession(session);
   }
 
+  void retry() {
+    if (state.query.isEmpty || state.enabled.isEmpty) return;
+    ref.read(discoveryProvider).submit(state.query, keepVisible: true);
+  }
+
   String keyFor(MusicItem item) => ref.read(discoveryProvider).keyFor(item);
 
-  void submit(String query) => ref.read(discoveryProvider).submit(query);
+  void submit(String query) {
+    // The text field already submits on change; Enter and whitespace-only
+    // edits must not restart an identical in-flight or completed query.
+    if (query.trim() == state.query) return;
+    ref.read(discoveryProvider).submit(query);
+  }
 
   void lockOrder() => ref.read(discoveryProvider).searchOrderLocked = true;
 }

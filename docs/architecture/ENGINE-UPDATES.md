@@ -1,4 +1,4 @@
-# Phase 2.7 engine updates
+# Engine updates — current development contract
 
 Settings reads the engine inventory through Riverpod, independently of Discovery
 and extraction. The shared [runtime lock](../../packages/tunehub_ytdlp/lib/runtime.lock.json)
@@ -39,8 +39,7 @@ visibly and never bypasses protection. The workflow token may not trigger
 independent PR CI; regression runs explicitly before PR creation. A changed
 default branch stops automatic merge unless the exact pins are already present.
 Publication is not rolled back if the later PR fails; resolve the PR or rerun
-the failed sync job. This takes effect once the workflow reaches the default
-branch. iOS still requires a new signed application build.
+the failed sync job. The workflow is integrated on the default branch after PR #11; the complete production signing/publication and lock-sync path still needs end-to-end validation. iOS still requires a new signed application build.
 
 ## Updating bundled yt-dlp pins (build host)
 

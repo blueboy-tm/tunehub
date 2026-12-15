@@ -1,0 +1,175 @@
+import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/widgets/brand_assets.dart';
+
+/// Presentation-only navigation. One lazily mounted Navigator per real
+/// destination; resizing never changes the Navigator's parent or key.
+class AdaptiveShell extends StatefulWidget {
+  const AdaptiveShell({
+    super.key,
+    required this.search,
+    required this.recent,
+    required this.settings,
+    required this.player,
+  });
+
+  final WidgetBuilder search;
+  final WidgetBuilder recent;
+  final WidgetBuilder settings;
+  final Widget player;
+
+  static const compactBreakpoint = 600.0;
+  static const expandedBreakpoint = 1024.0;
+
+  @override
+  State<AdaptiveShell> createState() => _AdaptiveShellState();
+}
+
+class _AdaptiveShellState extends State<AdaptiveShell> {
+  final _navigators = List.generate(3, (_) => GlobalKey<NavigatorState>());
+  final _visited = <int>{0};
+  int _selected = 0;
+
+  void _select(int index) {
+    if (_selected == index) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _visited.add(index);
+      _selected = index;
+    });
+  }
+
+  Widget _destination(int index) {
+    if (!_visited.contains(index)) return const SizedBox.shrink();
+    final builder = [widget.search, widget.recent, widget.settings][index];
+    final active = index == _selected;
+    return TickerMode(
+      enabled: active,
+      child: ExcludeFocus(
+        excluding: !active,
+        child: NavigatorPopHandler<Object?>(
+          enabled: active,
+          onPopWithResult: (result) {
+            if (active) _navigators[index].currentState?.maybePop(result);
+          },
+          child: HeroControllerScope.none(
+            child: Navigator(
+              key: _navigators[index],
+              onGenerateRoute: (_) => MaterialPageRoute<void>(builder: builder),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final destinations = [
+      (AppIcons.search, AppIcons.searchActive, l10n.search),
+      (AppIcons.history, AppIcons.historyActive, l10n.recentlyViewed),
+      (AppIcons.settings, AppIcons.settingsActive, l10n.settings),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < AdaptiveShell.compactBreakpoint;
+        final extended = constraints.maxWidth >= AdaptiveShell.expandedBreakpoint &&
+            MediaQuery.textScalerOf(context).scale(14) <= 21;
+        final colors = Theme.of(context).colorScheme;
+        return Material(
+          color: Theme.of(context).scaffoldBackgroundColor,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    // Fixed slot keeps the content tree stable at breakpoints.
+                    if (compact)
+                      const SizedBox.shrink()
+                    else
+                      // Replace only the rail at a breakpoint, not the content stack.
+                      KeyedSubtree(
+                        key: ValueKey(extended),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: Brand.panelGradient(Theme.of(context)),
+                          ),
+                          child: SafeArea(
+                            bottom: false,
+                            child: SizedBox(
+                              width: extended ? 232 : 80,
+                              child: NavigationRail(
+                                key: const Key('shell-rail'),
+                                extended: extended,
+                                minWidth: 80,
+                                minExtendedWidth: 232,
+                                labelType: NavigationRailLabelType.none,
+                                scrollable: true,
+                                selectedIndex: _selected,
+                                onDestinationSelected: _select,
+                                leading: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: BrandSpace.xl),
+                                  child: TuneHubLogo(compact: !extended, height: 40),
+                                ),
+                                destinations: [
+                                  for (final (icon, selected, label) in destinations)
+                                    NavigationRailDestination(
+                                      icon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(icon)),
+                                      selectedIcon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(selected)),
+                                      label: Text(label, maxLines: 2, overflow: TextOverflow.ellipsis),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    SizedBox(
+                      width: compact ? 0 : 1,
+                      child: ColoredBox(color: colors.outlineVariant),
+                    ),
+                    Expanded(
+                      child: IndexedStack(
+                        key: const Key('shell-content'),
+                        index: _selected,
+                        children: [
+                          for (var i = 0; i < destinations.length; i++) _destination(i),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              MediaQuery.removePadding(
+                context: context,
+                removeBottom: compact,
+                child: widget.player,
+              ),
+              if (compact)
+                NavigationBar(
+                  key: const Key('shell-bottom-navigation'),
+                  selectedIndex: _selected,
+                  onDestinationSelected: _select,
+                  labelBehavior: MediaQuery.textScalerOf(context).scale(14) > 21
+                      ? NavigationDestinationLabelBehavior.alwaysHide
+                      : NavigationDestinationLabelBehavior.onlyShowSelected,
+                  destinations: [
+                    for (final (icon, selected, label) in destinations)
+                      NavigationDestination(
+                        icon: Icon(icon),
+                        selectedIcon: Icon(selected),
+                        label: label,
+                      ),
+                  ],
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

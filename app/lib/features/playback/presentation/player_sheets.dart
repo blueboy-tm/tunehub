@@ -1,0 +1,148 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/shared/widgets/design_components.dart';
+import '../application/playback_controller.dart';
+import '../application/playback_discovery.dart';
+import '../application/playback_selection.dart';
+import '../domain/playback_backend.dart';
+import 'playback_controls.dart';
+import 'source_discovery_panel.dart';
+
+Future<void> _openPlayerSheet(BuildContext context, Widget child) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  await showModalBottomSheet<void>(
+    context: context, isScrollControlled: true, useSafeArea: true,
+    sheetAnimationStyle: MediaQuery.disableAnimationsOf(context) ? AnimationStyle.noAnimation : null,
+    constraints: const BoxConstraints(maxWidth: 640),
+    builder: (context) => UncontrolledProviderScope(
+      container: container,
+      child: SafeArea(top: false, child: FractionallySizedBox(
+        heightFactor: .84, child: child,
+      )),
+    ),
+  );
+}
+
+Future<void> openSourcePicker(BuildContext context, {required MusicItem item}) =>
+    _openPlayerSheet(context, _SourcePicker(seed: item));
+
+Future<void> openQualityPicker(BuildContext context) =>
+    _openPlayerSheet(context, const _QualityPicker());
+
+class _SheetBody extends StatelessWidget {
+  const _SheetBody({required this.title, required this.child});
+  final String title;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Column(children: [
+    Padding(padding: const EdgeInsetsDirectional.fromSTEB(BrandSpace.lg, BrandSpace.sm, BrandSpace.sm, BrandSpace.sm),
+      child: Row(children: [
+        Expanded(child: Semantics(header: true,
+          child: Text(title, style: Theme.of(context).textTheme.titleLarge))),
+        IconButton(key: const Key('close-player-sheet'),
+          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+          onPressed: () => Navigator.of(context).pop(), icon: const Icon(AppIcons.x)),
+      ])),
+    const Divider(),
+    Expanded(child: SingleChildScrollView(
+      padding: const EdgeInsets.all(BrandSpace.lg), child: child,
+    )),
+  ]);
+}
+
+class _SourcePicker extends ConsumerStatefulWidget {
+  const _SourcePicker({required this.seed});
+  final MusicItem seed;
+  @override
+  ConsumerState<_SourcePicker> createState() => _SourcePickerState();
+}
+
+class _SourcePickerState extends ConsumerState<_SourcePicker> {
+  final _order = <String>[];
+  @override
+  Widget build(BuildContext context) {
+    final seed = widget.seed;
+    final view = ref.watch(playbackControllerProvider);
+    final discovery = ref.watch(playbackDiscoveryProvider);
+    final policy = ref.watch(providerPolicyControllerProvider);
+    final l = AppLocalizations.of(context)!;
+    final controller = ref.read(playbackControllerProvider.notifier);
+    final request = view.request;
+    final resolved = discovery.item;
+    final same = resolved != null && samePlaybackRecording(seed, resolved, policy);
+    final current = same ? discovery : request != null && !request.possible &&
+        samePlaybackRecording(seed, request.item, policy)
+        ? PlaybackDiscoveryView(item: request.item)
+        : PlaybackDiscoveryView(item: seed);
+    final item = current.item!;
+    for (final provider in policy.priority.where(item.links.containsKey)) {
+      if (!_order.contains(provider)) _order.add(provider);
+    }
+    return _SheetBody(title: l.sourceSelection, child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(item.name, style: Theme.of(context).textTheme.titleMedium),
+        if (item.artists.isNotEmpty) Text(item.artists.join(', ')),
+        const SizedBox(height: BrandSpace.md),
+        if (!current.matches(request) && !current.running && !current.exhausted &&
+            selectPlaybackSource(item, policy) == null && canDiscoverPlayback(item, policy))
+          FilledButton.tonalIcon(icon: const Icon(AppIcons.search),
+              label: Text(l.findPlayableSource),
+              onPressed: () => controller.playTrack(item)),
+        SourceDiscoveryPanel(discovery: current, playback: view,
+            controller: controller, allowStart: true, sourceOrder: List.unmodifiable(_order)),
+      ],
+    ));
+  }
+}
+
+class _QualityPicker extends ConsumerWidget {
+  const _QualityPicker();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(playbackControllerProvider);
+    final controller = ref.read(playbackControllerProvider.notifier);
+    final l = AppLocalizations.of(context)!;
+    final current = view.quality;
+    final enabled = view.phase == PlaybackPhase.active && !view.switchingQuality &&
+        !view.switchingSource && !view.recovering;
+    final audio = view.qualities.where((q) => q.mode == PlaybackMode.audio).toList();
+    final video = view.qualities.where((q) => q.mode == PlaybackMode.video).toList();
+    return _SheetBody(title: l.quality, child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (current != null) Text(view.loading
+            ? l.qualityTarget(playbackQualityLabel(context, current))
+            : l.qualityCurrent(playbackQualityLabel(context, current))),
+        if (view.pendingQuality case final PlaybackQuality target)
+          Text(l.qualityTarget(playbackQualityLabel(context, target))),
+        CatalogProgress(active: view.switchingQuality),
+        if (view.qualitySwitchFailed) Text(l.couldNotSwitchQuality),
+        const SizedBox(height: BrandSpace.md),
+        for (final (title, icon, choices) in [
+          (l.qualityMusic, AppIcons.headphones, audio),
+          (l.video, AppIcons.videoCamera, video),
+        ]) ...[
+          Row(children: [Icon(icon), const SizedBox(width: BrandSpace.sm),
+            Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium))]),
+          if (choices.isEmpty && icon == AppIcons.videoCamera) Text(l.noCompatibleVideo),
+          for (final quality in choices)
+            ListTile(
+              key: ObjectKey(quality),
+              title: Text(playbackQualityLabel(context, quality)),
+              selected: identical(current, quality) && view.snapshot.ready &&
+                  view.phase == PlaybackPhase.active,
+              trailing: identical(current, quality) && view.snapshot.ready &&
+                  view.phase == PlaybackPhase.active ? const Icon(AppIcons.checkCircle) : null,
+              onTap: enabled && !identical(current, quality)
+                  ? () => controller.switchQuality(quality) : null,
+            ),
+          const SizedBox(height: BrandSpace.md),
+        ],
+      ],
+    ));
+  }
+}

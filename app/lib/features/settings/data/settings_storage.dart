@@ -1,10 +1,12 @@
+import 'package:tunehub_app/core/localization/locale_preference.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
+import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 
 typedef StoredPreferences = ({
   ProviderSelection providers,
   String? themeName,
-  bool persian,
+  String localeTag,
 });
 
 typedef EngineUpdatePreferences = ({bool automatic, Duration interval});
@@ -14,6 +16,12 @@ typedef EngineUpdatePreferences = ({bool automatic, Duration interval});
 class SettingsStorage {
   final LocalRepository repository;
   const SettingsStorage(this.repository);
+
+  Future<QualityPreference> readQualityPreference() async => parseQualityPreference(
+      (await repository.read(Collection.settings, 'playback_quality'))?['preference']);
+
+  Future<void> writeQualityPreference(QualityPreference preference) =>
+      repository.write(Collection.settings, 'playback_quality', {'preference': preference.name});
 
   static int boundSearch(int entries) => entries.clamp(16, 256);
   static int boundArtwork(int mib) => mib.clamp(8, 128);
@@ -42,25 +50,31 @@ class SettingsStorage {
   Future<StoredPreferences?> readPreferences() async {
     final saved = await repository.read(Collection.settings, 'providers');
     if (saved == null) return null;
+    final localeTag = LocalePreference.readRecord(saved);
     return (
       providers: ProviderSelection(
         order: (saved['order'] as List? ?? []).whereType<String>(),
         active: (saved['enabled'] as List?)?.whereType<String>(),
       ),
       themeName: saved['theme'] is String ? saved['theme'] as String : null,
-      persian: saved['persian'] == true,
+      localeTag: localeTag,
     );
   }
 
   Future<void> writePreferences(
     ProviderSelection providers, {
     required String themeName,
-    required bool persian,
-  }) => repository.write(Collection.settings, 'providers', {
-    ...providers.toJson(),
-    'theme': themeName,
-    'persian': persian,
-  });
+    required String localeTag,
+  }) {
+    final preference = LocalePreference.normalize(localeTag);
+    return repository.write(Collection.settings, 'providers', {
+      ...providers.toJson(),
+      'theme': themeName,
+      'locale_tag': preference,
+      // Preserve the old field for older builds; locale_tag is authoritative.
+      'persian': LocalePreference.isPersian(preference),
+    });
+  }
 
   Future<int> readSearchLimit() async {
     final saved = await repository.read(Collection.settings, 'search_cache');

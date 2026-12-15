@@ -1,10 +1,23 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../features/playback/application/playback_controller.dart';
+import '../features/playback/application/playback_discovery.dart';
+import '../features/playback/presentation/player_sheets.dart';
+import '../features/playback/presentation/playback_controls.dart';
+import '../features/playback/application/quality_preferences.dart';
+import '../features/settings/data/settings_storage.dart';
 import '../features/playback/application/background_playback.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/localization/app_locale.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/search/presentation/search_page.dart';
+import 'package:tunehub_app/features/history/presentation/recently_viewed_page.dart';
+import 'package:tunehub_app/features/settings/presentation/settings_page.dart';
+import 'package:tunehub_app/shared/navigation/adaptive_shell.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
@@ -42,9 +55,18 @@ class _MusicAppState extends State<MusicApp> {
     key: ObjectKey(widget.discovery),
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
+      playbackQualityStorageProvider.overrideWithValue(SettingsStorage(widget.discovery.repository)),
+      playbackDiscoveryEntryProvider.overrideWithValue((item) {
+        final session = widget.discovery;
+        if (!session.enabled.any((p) => session.hasAdapter(p) && !item.links.containsKey(p))) {
+          return null;
+        }
+        return session.entryFor(item);
+      }),
       if (widget.backgroundPlayback != null)
         backgroundPlaybackProvider.overrideWithValue(widget.backgroundPlayback),
       navigationProvider.overrideWithValue(const TuneHubRouter()),
+      sourcePickerOpenerProvider.overrideWithValue((context, item) => openSourcePicker(context, item: item)),
     ],
     child: const _AppView(),
   );
@@ -57,19 +79,80 @@ class _AppView extends ConsumerStatefulWidget {
   ConsumerState<_AppView> createState() => _AppViewState();
 }
 
-class _AppViewState extends ConsumerState<_AppView> {
+class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver {
+  final _searchFocus = FocusNode(debugLabel: 'Music search');
+  bool get _mobile => defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (_mobile && (lifecycle == AppLifecycleState.hidden || lifecycle == AppLifecycleState.paused)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) didChangeAppLifecycleState(WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed);
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_mobile || !mounted) return;
+    // Inactive alone includes transient focus changes; do not pause/resume
+    // audio or toggle decoding on every interruption.
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused ||
+        state == AppLifecycleState.resumed) {
+      unawaited(ref.read(playbackControllerProvider.notifier).setVideoForeground(
+          state == AppLifecycleState.resumed));
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _searchFocus.dispose();
+    super.dispose();
+  }
   final _navigator = GlobalKey<NavigatorState>();
   bool _showingNowPlaying = false;
 
   Future<void> _openNowPlaying() async {
     final context = _navigator.currentContext;
     if (context == null || _showingNowPlaying) return;
-    setState(() => _showingNowPlaying = true);
+    _showingNowPlaying = true;
     try {
       await openAppPage(context, AppPage.nowPlaying);
     } finally {
-      if (mounted) setState(() => _showingNowPlaying = false);
+      _showingNowPlaying = false;
     }
+  }
+
+  KeyEventResult _handleShortcut(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is! KeyDownEvent || keyboard.isAltPressed || keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.keyF &&
+        keyboard.isControlPressed != keyboard.isMetaPressed) {
+      final search = _searchFocus.context;
+      if (!_showingNowPlaying && _searchFocus.canRequestFocus &&
+          search != null && ModalRoute.isCurrentOf(search) == true) {
+        _searchFocus.requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
+    if (event.logicalKey != LogicalKeyboardKey.space ||
+        keyboard.isControlPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final focus = FocusManager.instance.primaryFocus?.context;
+    if (focus?.findAncestorWidgetOfExactType<EditableText>() != null ||
+        !canToggleTransport(ref.read(playbackControllerProvider))) {
+      return KeyEventResult.ignored;
+    }
+    unawaited(ref.read(playbackControllerProvider.notifier).toggle());
+    return KeyEventResult.handled;
   }
 
   @override
@@ -83,19 +166,22 @@ class _AppViewState extends ConsumerState<_AppView> {
       theme: Brand.theme(Brightness.light),
       darkTheme: Brand.theme(Brightness.dark),
       themeMode: preferences.theme,
-      locale: preferences.persian ? const Locale('fa') : const Locale('en'),
-      supportedLocales: const [Locale('en'), Locale('fa')],
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      builder: (context, child) => Overlay.wrap(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(child: child ?? const SizedBox.shrink()),
-            if (!_showingNowPlaying) MiniPlayer(onOpen: _openNowPlaying),
-          ],
-        ),
+      locale: explicitAppLocale(preferences.localeTag),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localeListResolutionCallback: resolveAppLocale,
+      builder: (context, child) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _handleShortcut,
+        child: child!,
       ),
-      home: const HomeScreen(),
+      home: AdaptiveShell(
+        search: (_) => HomeScreen(searchFocus: _searchFocus),
+        recent: (_) => const RecentlyViewed(),
+        settings: (_) => const SettingsScreen(),
+        player: MiniPlayer(onOpen: _openNowPlaying),
+      ),
     );
   }
 }

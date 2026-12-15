@@ -207,9 +207,10 @@ class BackgroundPlayback extends BaseAudioHandler {
         ? AudioProcessingState.buffering
         : AudioProcessingState.ready;
     final previous = playbackState.value;
-    final controlsChanged = _canSeek != view.canSeek || _switching != view.switchingQuality;
+    final switching = view.switchingQuality || view.switchingSource || view.recovering;
+    final controlsChanged = _canSeek != view.canSeek || _switching != switching;
     _canSeek = view.canSeek;
-    _switching = view.switchingQuality;
+    _switching = switching;
     // A native player's position events can arrive many times per second.
     // Do not send each one across the system media-session platform channel.
     if (!changedTrack && !controlsChanged &&

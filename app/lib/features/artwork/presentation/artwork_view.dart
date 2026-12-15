@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter/services.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
@@ -236,7 +239,7 @@ class _ArtworkState extends State<Artwork> {
     if (widget.gallery && candidates.isNotEmpty) {
       content = Semantics(
         button: true,
-        label: tr(context, 'Open artist artwork', 'نمایش تصاویر هنرمند'),
+        label: AppLocalizations.of(context)!.openArtistArtwork,
         child: GestureDetector(
           key: const Key('open-artwork-gallery'),
           onTap: () => Navigator.of(context).push(
@@ -255,7 +258,11 @@ class _ArtworkState extends State<Artwork> {
     return widget.presentation == ArtworkContext.gallery
         ? content
         : ClipRRect(
-            borderRadius: BorderRadius.circular(widget.size * .2),
+            borderRadius: BorderRadius.circular(
+              widget.presentation == ArtworkContext.thumbnail
+                  ? BrandRadius.control
+                  : widget.size >= 160 ? BrandRadius.hero : BrandRadius.card,
+            ),
             child: SizedBox.square(dimension: widget.size, child: content),
           );
   }
@@ -349,7 +356,7 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
           child: Scaffold(
             appBar: AppBar(title: Text(widget.item.name)),
             body: pages.isEmpty
-                ? const Center(child: Icon(Icons.image_not_supported_outlined))
+                ? const Center(child: Icon(AppIcons.imageBroken))
                 : Column(
                     children: [
                       Expanded(
@@ -388,23 +395,19 @@ class _ArtworkGalleryState extends State<_ArtworkGallery> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           IconButton(
-                            tooltip: tr(
-                              context,
-                              'Previous image',
-                              'تصویر قبلی',
-                            ),
+                            tooltip: AppLocalizations.of(context)!.previousImage,
                             onPressed: index > 0
                                 ? () => _move(-1, pages.length)
                                 : null,
-                            icon: const Icon(Icons.chevron_left),
+                            icon: const Icon(AppIcons.caretLeft),
                           ),
-                          Text('${index + 1} / ${pages.length}'),
+                          Text(AppLocalizations.of(context)!.galleryPosition(index + 1, pages.length)),
                           IconButton(
-                            tooltip: tr(context, 'Next image', 'تصویر بعدی'),
+                            tooltip: AppLocalizations.of(context)!.nextImage,
                             onPressed: index + 1 < pages.length
                                 ? () => _move(1, pages.length)
                                 : null,
-                            icon: const Icon(Icons.chevron_right),
+                            icon: const Icon(AppIcons.caretRight),
                           ),
                         ],
                       ),

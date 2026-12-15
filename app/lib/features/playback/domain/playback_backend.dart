@@ -68,6 +68,12 @@ abstract interface class VideoPlaybackBackend implements PlaybackBackend {
   });
 }
 
+/// Optional native capability: change video decoding without touching audio,
+/// transport, relay ownership or playback position.
+abstract interface class VideoRenderingBackend implements VideoPlaybackBackend {
+  Future<void> setVideoRendering(bool visible);
+}
+
 enum PlaybackMode { audio, video }
 
 /// Display metadata only. Stream URLs and request credentials stay private.
@@ -85,7 +91,10 @@ class PlaybackQuality {
   final int? height;
 }
 
-enum PlaybackFailure { playerError, initialFormatForbidden }
+enum PlaybackFailure { playerError, initialFormatForbidden, transientUpstream }
+
+enum SourceSelectionMode { automatic, manual }
+enum SourceSwitchIssue { unavailable, timelineMismatch }
 
 enum PlaybackPhase { idle, extracting, opening, active, completed, failed }
 
@@ -98,6 +107,12 @@ class PlaybackView {
   final List<PlaybackQuality> qualities;
   final PlaybackQuality? quality;
   final bool switchingQuality, qualitySwitchFailed;
+  final PlaybackQuality? pendingQuality;
+  final SourceSelectionMode sourceMode;
+  final PlaybackSource? pendingSource, rejectedSource;
+  final SourceSwitchIssue? sourceIssue;
+  final bool recovering;
+  bool get switchingSource => pendingSource != null;
   const PlaybackView({
     this.phase = PlaybackPhase.idle,
     this.request,
@@ -108,10 +123,16 @@ class PlaybackView {
     this.quality,
     this.switchingQuality = false,
     this.qualitySwitchFailed = false,
+    this.pendingQuality,
+    this.sourceMode = SourceSelectionMode.automatic,
+    this.pendingSource,
+    this.rejectedSource,
+    this.sourceIssue,
+    this.recovering = false,
   });
 
   bool get canSeek =>
-      !switchingQuality &&
+      !switchingQuality && !switchingSource && !recovering &&
       (phase == PlaybackPhase.active || phase == PlaybackPhase.completed) &&
       snapshot.duration > Duration.zero;
 
@@ -126,6 +147,13 @@ class PlaybackView {
     PlaybackQuality? quality,
     bool? switchingQuality,
     bool? qualitySwitchFailed,
+    PlaybackQuality? pendingQuality,
+    SourceSelectionMode? sourceMode,
+    PlaybackSource? pendingSource,
+    PlaybackSource? rejectedSource,
+    SourceSwitchIssue? sourceIssue,
+    bool clearSourceTransition = false,
+    bool? recovering,
   }) => PlaybackView(
     phase: phase ?? this.phase,
     request: request,
@@ -136,5 +164,11 @@ class PlaybackView {
     quality: quality ?? this.quality,
     switchingQuality: switchingQuality ?? this.switchingQuality,
     qualitySwitchFailed: qualitySwitchFailed ?? this.qualitySwitchFailed,
+    pendingQuality: switchingQuality == false ? null : pendingQuality ?? this.pendingQuality,
+    sourceMode: sourceMode ?? this.sourceMode,
+    pendingSource: clearSourceTransition ? null : pendingSource ?? this.pendingSource,
+    rejectedSource: clearSourceTransition ? null : rejectedSource ?? this.rejectedSource,
+    sourceIssue: clearSourceTransition ? null : sourceIssue ?? this.sourceIssue,
+    recovering: recovering ?? this.recovering,
   );
 }

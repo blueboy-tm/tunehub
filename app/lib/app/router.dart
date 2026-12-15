@@ -14,7 +14,7 @@ class TuneHubRouter implements AppNavigation {
 
   @override
   Future<void> openPage(BuildContext context, AppPage page) =>
-      Navigator.of(context).push(
+      Navigator.of(context, rootNavigator: page == AppPage.nowPlaying).push(
         MaterialPageRoute<void>(
           builder: (_) => switch (page) {
             AppPage.settings => const SettingsScreen(),
