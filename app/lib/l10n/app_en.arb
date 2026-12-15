@@ -1,0 +1,47 @@
+{
+  "@@locale": "en",
+  "settings": "Settings",
+  "@settings": {
+    "description": "Title of the settings page."
+  },
+  "providers": "Providers",
+  "@providers": {
+    "description": "Heading for music provider settings."
+  },
+  "storageAndCache": "Storage & Cache",
+  "@storageAndCache": {
+    "description": "Navigation label for managing cache storage."
+  },
+  "theme": "Theme",
+  "@theme": {
+    "description": "Appearance setting."
+  },
+  "systemTheme": "System",
+  "@systemTheme": {
+    "description": "Theme follows the operating system."
+  },
+  "lightTheme": "Light",
+  "@lightTheme": {
+    "description": "Light appearance option."
+  },
+  "darkTheme": "Dark",
+  "@darkTheme": {
+    "description": "Dark appearance option."
+  },
+  "language": "Language",
+  "@language": {
+    "description": "Application interface language setting."
+  },
+  "systemLanguage": "System language",
+  "@systemLanguage": {
+    "description": "Follow the system locale, with English fallback."
+  },
+  "recentlyViewed": "Recently viewed",
+  "@recentlyViewed": {
+    "description": "Previously viewed music items, not listening history."
+  },
+  "developerDiagnostics": "Developer diagnostics",
+  "@developerDiagnostics": {
+    "description": "Navigation label for advanced diagnostic tools."
+  }
+}

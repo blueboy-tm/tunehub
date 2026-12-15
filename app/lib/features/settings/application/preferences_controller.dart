@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 
-typedef AppPreferences = ({ThemeMode theme, bool persian});
+typedef AppPreferences = ({ThemeMode theme, String localeTag, bool persian});
 
 final preferencesControllerProvider =
     NotifierProvider<PreferencesController, AppPreferences>(
@@ -14,7 +14,11 @@ class PreferencesController extends Notifier<AppPreferences> {
   @override
   AppPreferences build() {
     final session = ref.watch(discoveryProvider);
-    AppPreferences snapshot() => (theme: session.theme, persian: session.persian);
+    AppPreferences snapshot() => (
+      theme: session.theme,
+      localeTag: session.localeTag,
+      persian: session.persian,
+    );
     void changed() {
       final next = snapshot();
       if (next != state) state = next;
@@ -24,7 +28,11 @@ class PreferencesController extends Notifier<AppPreferences> {
     return snapshot();
   }
 
-  void update({ThemeMode? theme, bool? persian}) {
-    ref.read(discoveryProvider).updateSettings(mode: theme, usePersian: persian);
+  void update({ThemeMode? theme, String? localeTag, bool? persian}) {
+    ref.read(discoveryProvider).updateSettings(
+      mode: theme,
+      languageTag: localeTag,
+      usePersian: persian,
+    );
   }
 }

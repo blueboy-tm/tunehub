@@ -1,9 +1,11 @@
+import 'package:tunehub_app/core/localization/locale_preference.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 
 typedef StoredPreferences = ({
   ProviderSelection providers,
   String? themeName,
+  String localeTag,
   bool persian,
 });
 
@@ -42,25 +44,38 @@ class SettingsStorage {
   Future<StoredPreferences?> readPreferences() async {
     final saved = await repository.read(Collection.settings, 'providers');
     if (saved == null) return null;
+    final localeTag = LocalePreference.readRecord(saved);
     return (
       providers: ProviderSelection(
         order: (saved['order'] as List? ?? []).whereType<String>(),
         active: (saved['enabled'] as List?)?.whereType<String>(),
       ),
       themeName: saved['theme'] is String ? saved['theme'] as String : null,
-      persian: saved['persian'] == true,
+      localeTag: localeTag,
+      persian: LocalePreference.isPersian(localeTag),
     );
   }
 
   Future<void> writePreferences(
     ProviderSelection providers, {
     required String themeName,
-    required bool persian,
-  }) => repository.write(Collection.settings, 'providers', {
-    ...providers.toJson(),
-    'theme': themeName,
-    'persian': persian,
-  });
+    String? localeTag,
+    // Temporary compatibility for existing callers during 6.1A migration.
+    bool? persian,
+  }) {
+    final preference = LocalePreference.normalize(
+      localeTag ?? (persian == null
+          ? LocalePreference.system
+          : LocalePreference.fromLegacy(persian)),
+    );
+    return repository.write(Collection.settings, 'providers', {
+      ...providers.toJson(),
+      'theme': themeName,
+      'locale_tag': preference,
+      // Preserve the old field for older builds; locale_tag is authoritative.
+      'persian': LocalePreference.isPersian(preference),
+    });
+  }
 
   Future<int> readSearchLimit() async {
     final saved = await repository.read(Collection.settings, 'search_cache');

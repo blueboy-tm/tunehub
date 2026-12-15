@@ -1,4 +1,6 @@
 import 'dart:async';
+
+import 'package:tunehub_app/core/localization/locale_preference.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -66,7 +68,9 @@ class Discovery extends ChangeNotifier implements DetailSession {
   @override
   Set<String> get enabled => _providerSelection.enabled;
   ThemeMode theme = ThemeMode.system;
-  bool persian = false;
+  String localeTag = LocalePreference.system;
+  // Temporary compatibility for existing callers; new UI uses localeTag.
+  bool get persian => LocalePreference.isPersian(localeTag);
   List<String> history = [];
   int searchLimit = 128;
   void setSearchLimit(int entries) {
@@ -121,7 +125,7 @@ class Discovery extends ChangeNotifier implements DetailSession {
         (mode) => mode.name == saved.themeName,
         orElse: () => ThemeMode.system,
       );
-      persian = saved.persian;
+      localeTag = saved.localeTag;
       _engine.close();
       _buildEngine();
     }
@@ -189,6 +193,7 @@ class Discovery extends ChangeNotifier implements DetailSession {
     List<String>? order,
     Set<String>? active,
     ThemeMode? mode,
+    String? languageTag,
     bool? usePersian,
   }) {
     if (order != null || active != null) {
@@ -219,9 +224,13 @@ class Discovery extends ChangeNotifier implements DetailSession {
       }
     }
     theme = mode ?? theme;
-    persian = usePersian ?? persian;
+    if (languageTag != null) {
+      localeTag = LocalePreference.normalize(languageTag);
+    } else if (usePersian != null) {
+      localeTag = LocalePreference.fromLegacy(usePersian);
+    }
     _persist(_settingsStorage.writePreferences(
-      _providerSelection, themeName: theme.name, persian: persian,
+      _providerSelection, themeName: theme.name, localeTag: localeTag,
     ));
     notifyListeners();
   }
