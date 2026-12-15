@@ -925,5 +925,169 @@
   "featuredArtist": "Featured artist",
   "@featuredArtist": {
     "description": "music tiles: Featured artist"
+  },
+  "searchFailed": "Search failed. Try again.",
+  "@searchFailed": {
+    "description": "User-facing recoverable failure: Search failed. Try again."
+  },
+  "detailProviderRequired": "Enable a provider with a known link to refresh this item.",
+  "@detailProviderRequired": {
+    "description": "User-facing recoverable failure: Enable a provider with a known link to refresh this item."
+  },
+  "detailUnavailable": "Details are unavailable. Saved information is still shown.",
+  "@detailUnavailable": {
+    "description": "User-facing recoverable failure: Details are unavailable. Saved information is still shown."
+  },
+  "detailRefreshFailed": "Could not refresh details. Try again.",
+  "@detailRefreshFailed": {
+    "description": "User-facing recoverable failure: Could not refresh details. Try again."
+  },
+  "cacheInspectFailed": "Could not read cache usage. Try again.",
+  "@cacheInspectFailed": {
+    "description": "User-facing recoverable failure: Could not read cache usage. Try again."
+  },
+  "cacheClearFailed": "Could not clear the selected cache. Try again.",
+  "@cacheClearFailed": {
+    "description": "User-facing recoverable failure: Could not clear the selected cache. Try again."
+  },
+  "itemCacheClearFailed": "Could not clear this item's cache. Try again.",
+  "@itemCacheClearFailed": {
+    "description": "User-facing recoverable failure: Could not clear this item's cache. Try again."
+  },
+  "extractionBotConfirmation": "The source requires human verification. Open the original source to resolve it; automatic extraction cannot continue.",
+  "@extractionBotConfirmation": {
+    "description": "Extraction failure code: bot_confirmation"
+  },
+  "extractionAuthenticationRequired": "The source requires sign-in to access this media.",
+  "@extractionAuthenticationRequired": {
+    "description": "Extraction failure code: authentication_required"
+  },
+  "extractionAgeRestricted": "The source requires age verification.",
+  "@extractionAgeRestricted": {
+    "description": "Extraction failure code: age_restricted"
+  },
+  "extractionGeoRestricted": "This media is not available in your region.",
+  "@extractionGeoRestricted": {
+    "description": "Extraction failure code: geo_restricted"
+  },
+  "extractionRateLimited": "The source is limiting requests. Try again later.",
+  "@extractionRateLimited": {
+    "description": "Extraction failure code: rate_limited"
+  },
+  "extractionPrivateVideo": "This media is private.",
+  "@extractionPrivateVideo": {
+    "description": "Extraction failure code: private_video"
+  },
+  "extractionMembersOnly": "This media is restricted to members.",
+  "@extractionMembersOnly": {
+    "description": "Extraction failure code: members_only"
+  },
+  "extractionVideoUnavailable": "This media is unavailable or has been removed.",
+  "@extractionVideoUnavailable": {
+    "description": "Extraction failure code: video_unavailable"
+  },
+  "extractionTlsError": "The secure connection could not be verified.",
+  "@extractionTlsError": {
+    "description": "Extraction failure code: tls_error"
+  },
+  "extractionNetworkTimeout": "The connection to the source timed out.",
+  "@extractionNetworkTimeout": {
+    "description": "Extraction failure code: network_timeout"
+  },
+  "extractionNetworkError": "Could not connect to the source.",
+  "@extractionNetworkError": {
+    "description": "Extraction failure code: network_error"
+  },
+  "extractionNoFormats": "No usable media formats were found.",
+  "@extractionNoFormats": {
+    "description": "Extraction failure code: no_formats"
+  },
+  "extractionExtractorParseError": "The extraction engine could not interpret the source response.",
+  "@extractionExtractorParseError": {
+    "description": "Extraction failure code: extractor_parse_error"
+  },
+  "extractionAccessDenied": "The source denied access (HTTP 403).",
+  "@extractionAccessDenied": {
+    "description": "Extraction failure code: access_denied"
+  },
+  "extractionServiceUnavailable": "The source returned a server error (HTTP 5xx).",
+  "@extractionServiceUnavailable": {
+    "description": "Extraction failure code: service_unavailable"
+  },
+  "extractionHttpError": "The source returned an HTTP error.",
+  "@extractionHttpError": {
+    "description": "Extraction failure code: http_error"
+  },
+  "extractionJavascriptRuntimeError": "The JavaScript extraction engine failed.",
+  "@extractionJavascriptRuntimeError": {
+    "description": "Extraction failure code: javascript_runtime_error"
+  },
+  "extractionBusy": "An extraction is already in progress.",
+  "@extractionBusy": {
+    "description": "Extraction failure code: busy"
+  },
+  "extractionTimeout": "The extraction exceeded its time limit.",
+  "@extractionTimeout": {
+    "description": "Extraction failure code: timeout"
+  },
+  "extractionUnsupportedSource": "This source or link is not supported.",
+  "@extractionUnsupportedSource": {
+    "description": "Extraction failure code: unsupported_source"
+  },
+  "extractionProviderDisabled": "This source is disabled.",
+  "@extractionProviderDisabled": {
+    "description": "Extraction failure code: provider_disabled"
+  },
+  "extractionPolicyChanged": "Source settings changed during extraction.",
+  "@extractionPolicyChanged": {
+    "description": "Extraction failure code: policy_changed"
+  },
+  "extractionPlaylistNotSupported": "Playlist extraction is not supported.",
+  "@extractionPlaylistNotSupported": {
+    "description": "Extraction failure code: playlist_not_supported"
+  },
+  "extractionTrackRequired": "Select an individual track.",
+  "@extractionTrackRequired": {
+    "description": "Extraction failure code: track_required"
+  },
+  "extractionSourceMissing": "The selected track has no link for this source.",
+  "@extractionSourceMissing": {
+    "description": "Extraction failure code: source_missing"
+  },
+  "extractionCookiesNotSupported": "Cookie files are not supported on this platform.",
+  "@extractionCookiesNotSupported": {
+    "description": "Extraction failure code: cookies_not_supported"
+  },
+  "extractionCookieFileMissing": "The configured cookie file is missing.",
+  "@extractionCookieFileMissing": {
+    "description": "Extraction failure code: cookie_file_missing"
+  },
+  "extractionPythonInitFailed": "The embedded Python engine could not start.",
+  "@extractionPythonInitFailed": {
+    "description": "Extraction failure code: python_init_failed"
+  },
+  "extractionEngineStartFailed": "The extraction engine could not start.",
+  "@extractionEngineStartFailed": {
+    "description": "Extraction failure code: engine_start_failed"
+  },
+  "extractionVersionMismatch": "The bundled extraction engine versions do not match.",
+  "@extractionVersionMismatch": {
+    "description": "Extraction failure code: version_mismatch"
+  },
+  "extractionEngineInitializationFailed": "Restart TuneHub to recover the extraction engine.",
+  "@extractionEngineInitializationFailed": {
+    "description": "Extraction failure code: engine_initialization_failed"
+  },
+  "extractionOutputLimit": "The extraction result exceeded the size limit.",
+  "@extractionOutputLimit": {
+    "description": "Extraction failure code: output_limit"
+  },
+  "extractionInvalidJson": "The extraction engine returned invalid data.",
+  "@extractionInvalidJson": {
+    "description": "Extraction failure code: invalid_json"
+  },
+  "extractionUnknown": "The extraction engine failed for an unknown reason.",
+  "@extractionUnknown": {
+    "description": "Fallback for unknown extraction failures."
   }
 }

@@ -58,11 +58,11 @@ class ItemActions extends ConsumerWidget {
                 ),
               );
             }
-          } catch (error) {
+          } catch (_) {
             if (context.mounted) {
               ScaffoldMessenger.of(
                 context,
-              ).showSnackBar(SnackBar(content: Text('$error')));
+              ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.itemCacheClearFailed)));
             }
           }
           return;

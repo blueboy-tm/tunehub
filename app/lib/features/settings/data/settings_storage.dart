@@ -6,7 +6,6 @@ typedef StoredPreferences = ({
   ProviderSelection providers,
   String? themeName,
   String localeTag,
-  bool persian,
 });
 
 typedef EngineUpdatePreferences = ({bool automatic, Duration interval});
@@ -52,22 +51,15 @@ class SettingsStorage {
       ),
       themeName: saved['theme'] is String ? saved['theme'] as String : null,
       localeTag: localeTag,
-      persian: LocalePreference.isPersian(localeTag),
     );
   }
 
   Future<void> writePreferences(
     ProviderSelection providers, {
     required String themeName,
-    String? localeTag,
-    // Temporary compatibility for existing callers during 6.1A migration.
-    bool? persian,
+    required String localeTag,
   }) {
-    final preference = LocalePreference.normalize(
-      localeTag ?? (persian == null
-          ? LocalePreference.system
-          : LocalePreference.fromLegacy(persian)),
-    );
+    final preference = LocalePreference.normalize(localeTag);
     return repository.write(Collection.settings, 'providers', {
       ...providers.toJson(),
       'theme': themeName,

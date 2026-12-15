@@ -104,7 +104,11 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         if (view.error != null)
                           ListTile(
                             leading: const Icon(Icons.info_outline),
-                            title: Text(view.error!),
+                            title: Text(switch (view.error) {
+                              'detail_provider_required' => AppLocalizations.of(context)!.detailProviderRequired,
+                              'detail_unavailable' => AppLocalizations.of(context)!.detailUnavailable,
+                              _ => AppLocalizations.of(context)!.detailRefreshFailed,
+                            }),
                             trailing: TextButton(
                               onPressed: controller.retry,
                               child: Text(AppLocalizations.of(context)!.retry),

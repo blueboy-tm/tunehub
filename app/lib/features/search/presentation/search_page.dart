@@ -176,7 +176,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         if (view.searching) const LinearProgressIndicator(),
                         if (view.error != null)
                           ListTile(
-                            title: Text(view.error!),
+                            title: Text(AppLocalizations.of(context)!.searchFailed),
                             trailing: TextButton(
                               onPressed: () => controller.submit(view.query),
                               child: Text(AppLocalizations.of(context)!.retry),

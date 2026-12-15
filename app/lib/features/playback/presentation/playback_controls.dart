@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
-import '../../media_extraction/application/media_extractor.dart';
+import 'playback_error_labels.dart';
 import '../application/playback_controller.dart';
 import '../domain/playback_backend.dart';
 
@@ -19,7 +19,7 @@ String? playbackStatus(BuildContext context, PlaybackView view) =>
       PlaybackPhase.failed =>
         view.error == 'playback_failed'
             ? AppLocalizations.of(context)!.playbackFailed
-            : ExtractionException(view.error ?? 'unknown').message,
+            : extractionErrorLabel(AppLocalizations.of(context)!, view.error ?? 'unknown'),
       PlaybackPhase.active when view.snapshot.buffering => AppLocalizations.of(context)!.buffering,
       _ => null,
     };

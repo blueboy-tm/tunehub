@@ -544,7 +544,7 @@ class DetailEntry extends ChangeNotifier {
         if (selection.links.isEmpty &&
             references.isEmpty &&
             mode != IdentityResolutionMode.revalidate) {
-          error = 'Enable a provider with a known link to refresh this item.';
+          error = 'detail_provider_required';
           return;
         }
         final reusable = force
@@ -660,7 +660,7 @@ class DetailEntry extends ChangeNotifier {
       }
       if (token.isCancelled || _disposed) return;
       if (result.sources.isEmpty) {
-        error = 'Details are unavailable. Saved information is still shown.';
+        error = 'detail_unavailable';
         discovery.record('detail_unavailable', {'providers': result.providers});
         return;
       }
@@ -781,7 +781,7 @@ class DetailEntry extends ChangeNotifier {
       }
     } catch (failure) {
       if (!token.isCancelled && !_disposed) {
-        error = 'Could not refresh details. Try again.';
+        error = 'detail_refresh_failed';
         discovery.record('detail_error', {
           'type': failure.runtimeType.toString(),
         });

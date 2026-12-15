@@ -34,8 +34,8 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
           fileBytes = result.fileBytes;
         });
       }
-    } catch (failure) {
-      if (mounted) setState(() => error = '$failure');
+    } catch (_) {
+      if (mounted) setState(() => error = 'inspect');
     }
   }
 
@@ -80,8 +80,8 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
         ),
       );
       await _inspect();
-    } catch (failure) {
-      if (mounted) setState(() => error = '$failure');
+    } catch (_) {
+      if (mounted) setState(() => error = 'clear');
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -198,7 +198,10 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                       }
                     }),
             ),
-          if (error != null) SelectableText(error!),
+          if (error != null)
+            Text(error == 'inspect'
+                ? AppLocalizations.of(context)!.cacheInspectFailed
+                : AppLocalizations.of(context)!.cacheClearFailed),
           if (busy) const LinearProgressIndicator(),
           FilledButton(
             onPressed: busy || selected.isEmpty

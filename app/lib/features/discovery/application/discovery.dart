@@ -68,8 +68,6 @@ class Discovery extends ChangeNotifier implements DetailSession {
   Set<String> get enabled => _providerSelection.enabled;
   ThemeMode theme = ThemeMode.system;
   String localeTag = LocalePreference.system;
-  // Temporary compatibility for existing callers; new UI uses localeTag.
-  bool get persian => LocalePreference.isPersian(localeTag);
   List<String> history = [];
   int searchLimit = 128;
   void setSearchLimit(int entries) {
@@ -193,7 +191,6 @@ class Discovery extends ChangeNotifier implements DetailSession {
     Set<String>? active,
     ThemeMode? mode,
     String? languageTag,
-    bool? usePersian,
   }) {
     if (order != null || active != null) {
       final next = _providerSelection.update(order: order, active: active);
@@ -225,8 +222,6 @@ class Discovery extends ChangeNotifier implements DetailSession {
     theme = mode ?? theme;
     if (languageTag != null) {
       localeTag = LocalePreference.normalize(languageTag);
-    } else if (usePersian != null) {
-      localeTag = LocalePreference.fromLegacy(usePersian);
     }
     _persist(_settingsStorage.writePreferences(
       _providerSelection, themeName: theme.name, localeTag: localeTag,
@@ -319,7 +314,7 @@ class Discovery extends ChangeNotifier implements DetailSession {
         }
       } catch (error) {
         if (_disposed || generation != _queryGeneration) return;
-        searchError = 'Search failed. Try again.';
+        searchError = 'search_failed';
         searching = false;
         record('search_error', {'type': error.runtimeType.toString()});
         notifyListeners();
