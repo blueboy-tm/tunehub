@@ -38,13 +38,17 @@ class EngineUpdateSummary extends StatelessWidget {
         AppIcons.warning,
         AppLocalizations.of(context)!.engineRecoveryRequired,
       ),
-      (final a?, _) when a.requiresRestart => (
+      (final a?, _) when a.requiresRestart && a.operation != 'reloading' => (
         AppIcons.arrowCounterClockwise,
-        AppLocalizations.of(context)!.restartRequired,
+        AppLocalizations.of(context)!.engineActivationPending,
       ),
       (final a?, _) when a.state == 'trial_activation' => (
         AppIcons.hourglassHigh,
         AppLocalizations.of(context)!.verifyingEngineOnStartup,
+      ),
+      (final a?, _) when a.operation == 'reloading' => (
+        AppIcons.arrowsClockwise,
+        AppLocalizations.of(context)!.activatingEngineAfterCurrentExtractionFinishes,
       ),
       (final a?, _) when a.operation == 'downloading' => (
         AppIcons.downloadSimple,
@@ -82,7 +86,7 @@ class EngineUpdateSummary extends StatelessWidget {
         AppIcons.info,
         AppLocalizations.of(context)!.engineUpdateNeedsAttention,
       ),
-      (final a?, _) when a.enabled && a.update != null => (
+      (final a?, _) when a.enabled && a.update != null && !a.requiresRestart && a.state != 'trial_activation' && a.state != 'rollback_required' => (
         AppIcons.downloadSimple,
         AppLocalizations.of(context)!.verifiedUpdateAvailable,
       ),
@@ -97,6 +101,14 @@ class EngineUpdateSummary extends StatelessWidget {
       (_, final d?) when d.step == DesktopEngineStep.current => (
         AppIcons.sealCheck,
         AppLocalizations.of(context)!.noNewerApprovedEngine,
+      ),
+      _ when state?.checking == true => (
+        AppIcons.arrowsClockwise,
+        AppLocalizations.of(context)!.checkForEngineUpdates,
+      ),
+      _ when state?.check?.error != null => (
+        AppIcons.info,
+        AppLocalizations.of(context)!.engineCheckFailed,
       ),
       _ when loadFailed => (
         AppIcons.info,
@@ -190,7 +202,7 @@ class EngineTransferProgress extends StatelessWidget {
         ].join(' ')),
         const SizedBox(height: 8),
         LinearProgressIndicator(
-          value: progress,
+          value: progress ?? (MediaQuery.disableAnimationsOf(context) ? 0 : null),
           semanticsLabel: label,
           semanticsValue: percent,
         ),

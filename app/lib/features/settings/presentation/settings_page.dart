@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:tunehub_app/shared/theme/brand.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
+import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 import 'package:tunehub_app/features/playback/application/quality_preferences.dart';
 import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
@@ -19,117 +23,190 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
+    final l = AppLocalizations.of(context)!;
     final policy = ref.watch(providerPolicyControllerProvider);
     final preferences = ref.watch(preferencesControllerProvider);
-    final policyController = ref.read(providerPolicyControllerProvider.notifier);
-    final preferencesController = ref.read(preferencesControllerProvider.notifier);
+    final commands = ref.read(providerPolicyControllerProvider.notifier);
+    final prefs = ref.read(preferencesControllerProvider.notifier);
+    final activeProvider = ref.watch(playbackControllerProvider.select((view) =>
+        view.phase == PlaybackPhase.idle || view.phase == PlaybackPhase.failed ||
+        view.phase == PlaybackPhase.completed ? null : view.request?.source.provider));
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.settings)),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 760),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                SectionHeading(title: l10n.providers),
-                ReorderableListView(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  onReorderItem: policyController.reorder,
-                  children: [
-                    for (final provider in policy.priority)
+      appBar: AppBar(title: Text(l.settings)),
+      body: SafeArea(child: Center(child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: ListView(
+          key: const PageStorageKey('settings-scroll'),
+          padding: const EdgeInsets.all(BrandSpace.lg),
+          children: [
+            _SettingsGroup(title: l.settingsAppearance, children: [
+              _ChoiceSetting(title: l.theme, child: DropdownButton<ThemeMode>(
+                key: const Key('theme-setting'), isExpanded: true,
+                value: preferences.theme,
+                items: [
+                  DropdownMenuItem(value: ThemeMode.system, child: Text(l.systemTheme)),
+                  DropdownMenuItem(value: ThemeMode.light, child: Text(l.lightTheme)),
+                  DropdownMenuItem(value: ThemeMode.dark, child: Text(l.darkTheme)),
+                ],
+                onChanged: (mode) => prefs.update(theme: mode),
+              )),
+              _ChoiceSetting(title: l.language, child: DropdownButton<String>(
+                key: const Key('language-setting'), isExpanded: true,
+                value: localeSelectionValue(preferences.localeTag),
+                items: [
+                  DropdownMenuItem(value: LocalePreference.system, child: Text(l.systemLanguage)),
+                  for (final locale in AppLocalizations.supportedLocales)
+                    DropdownMenuItem(value: locale.toLanguageTag(), child: Text(nativeLanguageName(locale))),
+                ],
+                onChanged: (value) {
+                  if (value != null) prefs.update(localeTag: value);
+                },
+              )),
+            ]),
+            _SettingsGroup(title: l.settingsMusicSources, children: [
+              Padding(padding: const EdgeInsets.all(BrandSpace.md),
+                child: Text(l.providerPriorityHint)),
+              ReorderableListView(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                buildDefaultDragHandles: false,
+                onReorderItem: commands.reorder,
+                children: [
+                  for (final (index, provider) in policy.priority.indexed)
+                    Column(key: ValueKey(provider), children: [
                       SwitchListTile(
-                        key: ValueKey(provider),
-                        contentPadding: const EdgeInsetsDirectional.only(
-                          start: 12,
-                          end: 44,
-                        ),
+                        key: ValueKey(('provider-toggle', provider)),
                         secondary: ProviderMark(provider: provider, muted: !policy.enabled.contains(provider)),
-                        title: Text(providerNames[provider]!),
+                        title: Text(providerNames[provider] ?? provider),
+                        subtitle: Text([
+                          provider == 'Spotify' ? l.providerMetadataRole : l.providerPlaybackRole,
+                          if (activeProvider == provider) l.providerInUse,
+                        ].join('\n')),
                         value: policy.enabled.contains(provider),
-                        onChanged: (value) =>
-                            policyController.setEnabled(provider, value),
+                        onChanged: (value) async {
+                          final view = ref.read(playbackControllerProvider);
+                          if (!value && view.request?.source.provider == provider &&
+                              view.phase != PlaybackPhase.failed && view.phase != PlaybackPhase.completed) {
+                            final confirmed = await showDialog<bool>(
+                              context: context,
+                              builder: (dialog) => AlertDialog(
+                                title: Text(l.disablePlayingProvider(providerNames[provider] ?? provider)),
+                                content: Text(l.disablePlayingProviderHint),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(dialog, false), child: Text(l.cancel)),
+                                  FilledButton(onPressed: () => Navigator.pop(dialog, true), child: Text(l.confirm)),
+                                ],
+                              ),
+                            );
+                            if (confirmed != true || !context.mounted) return;
+                          }
+                          commands.setEnabled(provider, value);
+                        },
                       ),
-                  ],
-                ),
-                const Divider(),
-                ListTile(
-                  leading: const Icon(AppIcons.database),
-                  title: Text(
-                    l10n.storageAndCache,
-                  ),
-                  onTap: () => openAppPage(context, AppPage.storage),
-                ),
-                const Divider(),
-                const EngineUpdatesEntry(),
-                const Divider(),
-                const _QualityPreferenceSetting(),
-                const Divider(),
-                ListTile(
-                  title: Text(l10n.theme),
-                  trailing: DropdownButton<ThemeMode>(
-                    value: preferences.theme,
-                    items: [
-                      DropdownMenuItem(
-                        value: ThemeMode.system,
-                        child: Text(l10n.systemTheme),
+                      Padding(padding: const EdgeInsetsDirectional.only(start: BrandSpace.lg, end: BrandSpace.sm),
+                        child: Row(children: [
+                          Expanded(child: Text(l.providerPriorityPosition(index + 1),
+                              style: Theme.of(context).textTheme.labelMedium)),
+                          IconButton(
+                            key: ValueKey(('provider-up', provider)),
+                            tooltip: l.moveProviderEarlier(providerNames[provider] ?? provider),
+                            onPressed: index == 0 ? null : () => commands.reorder(index, index - 1),
+                            icon: const Icon(AppIcons.priorityUp),
+                          ),
+                          IconButton(
+                            key: ValueKey(('provider-down', provider)),
+                            tooltip: l.moveProviderLater(providerNames[provider] ?? provider),
+                            onPressed: index == policy.priority.length - 1 ? null : () => commands.reorder(index, index + 1),
+                            icon: const Icon(AppIcons.priorityDown),
+                          ),
+                          ReorderableDragStartListener(index: index,
+                            child: const SizedBox(width: 48, height: 48, child: Icon(AppIcons.dragHandle))),
+                        ]),
                       ),
-                      DropdownMenuItem(
-                        value: ThemeMode.light,
-                        child: Text(l10n.lightTheme),
-                      ),
-                      DropdownMenuItem(
-                        value: ThemeMode.dark,
-                        child: Text(l10n.darkTheme),
-                      ),
-                    ],
-                    onChanged: (mode) => preferencesController.update(theme: mode),
-                  ),
-                ),
-                ListTile(
-                  title: Text(l10n.language),
-                  trailing: DropdownButton<String>(
-                    key: const Key('language-setting'),
-                    value: localeSelectionValue(preferences.localeTag),
-                    items: [
-                      DropdownMenuItem(
-                        value: LocalePreference.system,
-                        child: Text(l10n.systemLanguage),
-                      ),
-                      for (final locale in AppLocalizations.supportedLocales)
-                        DropdownMenuItem(
-                          value: locale.toLanguageTag(),
-                          child: Text(nativeLanguageName(locale)),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) {
-                        preferencesController.update(localeTag: value);
-                      }
-                    },
-                  ),
-                ),
-                ListTile(
-                  leading: const Icon(AppIcons.bookmark),
-                  title: Text(l10n.recentlyViewed),
-                  onTap: () => openAppPage(context, AppPage.recentlyViewed),
-                ),
-                ListTile(
-                  leading: const Icon(AppIcons.heartbeat),
-                  title: Text(
-                    l10n.developerDiagnostics,
-                  ),
-                  trailing: Icon(AppIcons.forward(context)),
-                  onTap: () => openAppPage(context, AppPage.diagnostics),
-                ),
-              ],
-            ),
-          ),
+                      if (index != policy.priority.length - 1) const Divider(),
+                    ]),
+                ],
+              ),
+              if (policy.enabled.isEmpty)
+                Padding(padding: const EdgeInsets.all(BrandSpace.md),
+                  child: Text(l.enableAProviderInSettings)),
+            ]),
+            _SettingsGroup(title: l.settingsPlayback, children: [const _QualityPreferenceSetting()]),
+            _SettingsGroup(title: l.storageAndCache, children: [
+              ListTile(
+                leading: const Icon(AppIcons.database),
+                title: Text(l.manageCache),
+                subtitle: Text(l.storageSettingsHint),
+                trailing: Icon(AppIcons.forward(context)),
+                onTap: () => openAppPage(context, AppPage.storage),
+              ),
+            ]),
+            _SettingsGroup(title: l.settingsUpdates, children: [const EngineUpdatesEntry()]),
+            _SettingsGroup(title: l.settingsAdvanced, children: [
+              ListTile(leading: const Icon(AppIcons.bookmark), title: Text(l.recentlyViewed),
+                trailing: Icon(AppIcons.forward(context)),
+                onTap: () => openAppPage(context, AppPage.recentlyViewed)),
+              ListTile(leading: const Icon(AppIcons.heartbeat), title: Text(l.developerDiagnostics),
+                trailing: Icon(AppIcons.forward(context)),
+                onTap: () => openAppPage(context, AppPage.diagnostics)),
+            ]),
+            _SettingsGroup(title: l.settingsAbout, children: [
+              const _AboutBuild(),
+              ListTile(leading: const Icon(AppIcons.info), title: Text(l.openSourceLicenses),
+                trailing: Icon(AppIcons.forward(context)),
+                onTap: () => showLicensePage(context: context, applicationName: Brand.name)),
+            ]),
+          ],
         ),
-      ),
+      ))),
     );
+  }
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.title, required this.children});
+  final String title;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: BrandSpace.xl),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      SectionHeading(title: title),
+      Card(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)),
+    ]),
+  );
+}
+
+class _ChoiceSetting extends StatelessWidget {
+  const _ChoiceSetting({required this.title, required this.child, this.subtitle});
+  final String title;
+  final String? subtitle;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(BrandSpace.md),
+    child: LayoutBuilder(builder: (context, constraints) {
+      final label = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        if (subtitle != null) Text(subtitle!),
+      ]);
+      if (constraints.maxWidth < 480 || MediaQuery.textScalerOf(context).scale(14) > 21) {
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [label, child]);
+      }
+      return Row(children: [Expanded(child: label), const SizedBox(width: BrandSpace.md),
+        SizedBox(width: 220, child: child)]);
+    }),
+  );
+}
+
+class _AboutBuild extends ConsumerWidget {
+  const _AboutBuild();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context)!;
+    final build = ref.watch(engineInventoryProvider).value?.applicationBuild;
+    return ListTile(title: const Text(Brand.name),
+      subtitle: Text(build == null ? l.appVersionUnavailable : l.appBuildVersion(build)));
   }
 }
 
@@ -145,10 +222,11 @@ class _QualityPreferenceSetting extends ConsumerWidget {
       QualityPreference.balanced => l.qualityBalanced,
       QualityPreference.dataSaver => l.qualityDataSaver,
     };
-    return ListTile(
-      title: Text(l.defaultPlaybackQuality),
-      subtitle: Text(l.qualityPreferenceHint),
-      trailing: DropdownButton<QualityPreference>(
+    return _ChoiceSetting(
+      title: l.defaultPlaybackQuality,
+      subtitle: l.qualityPreferenceHint,
+      child: DropdownButton<QualityPreference>(
+        isExpanded: true,
         key: const Key('default-playback-quality'),
         value: preference.value ?? QualityPreference.best,
         items: [for (final value in QualityPreference.values)

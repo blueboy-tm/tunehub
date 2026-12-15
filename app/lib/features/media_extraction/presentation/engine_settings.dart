@@ -62,9 +62,10 @@ class EngineSettings extends ConsumerWidget {
           style: Theme.of(context).textTheme.titleLarge,
         ),
         if (inventory.value case final value?)
-          _InventoryDetails(
-            inventory: value,
-            standalone: android?.standalone == true,
+          ExpansionTile(
+            key: const PageStorageKey('engine-runtime-inventory'),
+            title: Text(AppLocalizations.of(context)!.runtimeTechnicalDetails),
+            children: [_InventoryDetails(inventory: value, standalone: android?.standalone == true)],
           )
         else if (inventory.hasError)
           ListTile(
@@ -108,7 +109,7 @@ class EngineSettings extends ConsumerWidget {
           ),
         if (desktop != null)
           _DesktopUpdateDetails(status: desktop, controller: controller),
-        if (approved != null)
+        if (approved != null && inventory.value?.strategy == UpdateStrategy.reviewedDesktopBundle && !inventory.isLoading)
           ListTile(
             title: Text(
               AppLocalizations.of(context)!.installApprovedRuntime,
