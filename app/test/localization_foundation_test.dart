@@ -137,7 +137,9 @@ void main() {
   test('legacy inline translation helper is absent from app source', () {
     for (final entry in Directory('lib').listSync(recursive: true).whereType<File>()) {
       if (!entry.path.endsWith('.dart') ||
-          entry.path.replaceAll('\\\\', '/').contains('/l10n/generated/')) continue;
+          entry.path.replaceAll('\\', '/').contains('/l10n/generated/')) {
+        continue;
+      }
       expect(RegExp(r'\btr\s*\(').hasMatch(entry.readAsStringSync()),
           isFalse, reason: entry.path);
     }
