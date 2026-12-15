@@ -1281,5 +1281,17 @@
   "viewKnownArtist": "View artist: {name}",
   "@viewKnownArtist": {"description":"Navigate to an already loaded related artist.","placeholders":{"name":{"type":"String"}}},
   "viewKnownAlbum": "View album: {name}",
-  "@viewKnownAlbum": {"description":"Navigate to an already loaded related album.","placeholders":{"name":{"type":"String"}}}
+  "@viewKnownAlbum": {"description":"Navigate to an already loaded related album.","placeholders":{"name":{"type":"String"}}},
+  "detailReleaseDate": "Release: {date}",
+  "@detailReleaseDate": {"description":"Known release date with original precision.","placeholders":{"date":{"type":"String"}}},
+  "detailDuration": "Duration: {duration}",
+  "@detailDuration": {"description":"Known duration of selected recording or release.","placeholders":{"duration":{"type":"String"}}},
+  "detailReportedTracks": "Reported tracks: {count}",
+  "@detailReportedTracks": {"description":"Provider-reported count, not number of loaded items.","placeholders":{"count":{"type":"int"}}},
+  "detailRecordingCode": "ISRC: {code}",
+  "@detailRecordingCode": {"description":"Known exact recording identifier.","placeholders":{"code":{"type":"String"}}},
+  "detailEligibleSources": "Playback sources",
+  "@detailEligibleSources": {"description":"Eligible primary sources, not guaranteed stream availability."},
+  "detailReferenceSources": "Reference pages",
+  "@detailReferenceSources": {"description":"Metadata and other reference pages, not advertised as playable."}
 }

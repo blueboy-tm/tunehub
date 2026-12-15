@@ -309,5 +309,11 @@
   "recentSearches": "جست‌وجوهای اخیر",
   "playItem": "پخش {title}",
   "viewKnownArtist": "مشاهده هنرمند: {name}",
-  "viewKnownAlbum": "مشاهده آلبوم: {name}"
+  "viewKnownAlbum": "مشاهده آلبوم: {name}",
+  "detailReleaseDate": "انتشار: {date}",
+  "detailDuration": "مدت: {duration}",
+  "detailReportedTracks": "تعداد ترک گزارش‌شده: {count}",
+  "detailRecordingCode": "ISRC: {code}",
+  "detailEligibleSources": "منابع قابل پخش",
+  "detailReferenceSources": "صفحات مرجع"
 }
