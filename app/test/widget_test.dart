@@ -10,6 +10,7 @@ import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/app/tunehub_app.dart';
 import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
+import 'package:tunehub_app/features/discovery/domain/detail_facts.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
@@ -210,11 +211,20 @@ Future<void> _revealDetail(WidgetTester tester, Finder target) async {
     final position = tester.state<ScrollableState>(scrollable).position;
     position.jumpTo(position.minScrollExtent);
     await tester.pumpAndSettle();
-    if (target.evaluate().isEmpty) {
-      await tester.scrollUntilVisible(target, 120, scrollable: scrollable);
+    // Use measured viewport offsets rather than dragUntilVisible, which
+    // unconditionally calls element(target) when its scroll budget expires.
+    // A missing target should produce an assertion with its actual finder.
+    for (var step = 0; step < 60 && target.evaluate().isEmpty; step++) {
+      final next = (position.pixels + position.viewportDimension / 2)
+          .clamp(position.minScrollExtent, position.maxScrollExtent)
+          .toDouble();
+      if (next <= position.pixels) break;
+      position.jumpTo(next);
+      await tester.pumpAndSettle();
     }
   }
-  expect(target, findsOneWidget);
+  expect(target, findsOneWidget,
+      reason: 'Detail target must be mounted after revealing: $target');
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
 }
@@ -412,11 +422,21 @@ void main() {
     await tester.pumpAndSettle();
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
-    // A keyed finder can return an empty result while the lazy header is
-    // unmounted. A .first finder throws before scrollUntilVisible can help.
-    final menu = find.byKey(const ValueKey(
-      ('catalog-sort', (MusicKind.track, false, ReleaseType.track)),
-    ));
+    // First verify the fixture actually produces the intended catalog.
+    final filtered = entry.rows(MusicKind.track).where((row) =>
+        row.releaseType == ReleaseType.track &&
+        matchesLoadedCatalog(row, 'Song', discovery.enabled));
+    expect(filtered.map((row) => row.name), ['Song Z', 'Song A']);
+    // Compare the value, not ValueKey's reified generic type: the production
+    // section record includes ReleaseType?, even when its value is track.
+    final menu = find.byWidgetPredicate(
+      (widget) {
+        final key = widget.key;
+        return widget is SortMenu && key is ValueKey<Object> &&
+            key.value == ('catalog-sort', (MusicKind.track, false, ReleaseType.track));
+      },
+      description: 'artist track catalog sort menu',
+    );
     await _revealDetail(tester, menu);
     await tester.tap(menu);
     await tester.pumpAndSettle();
