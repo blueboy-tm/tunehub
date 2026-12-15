@@ -33,6 +33,23 @@ PlaybackSource? selectPlaybackSource(MusicItem item, ProviderSelection policy) {
   return null;
 }
 
+/// Only primary exact links of the current recording are candidates.
+/// A caller must pass the committed or anchor-compatible projected item.
+List<PlaybackSource> verifiedPlaybackSources(MusicItem item, ProviderSelection policy) =>
+    item.kind != MusicKind.track || item.source['candidate'] == true ||
+        (item.matchStatus?.startsWith('possible') ?? false)
+    ? const []
+    : [for (final provider in policy.priority)
+        if (item.links[provider] case final String url)
+          if (canPlaySource(provider, url, policy.enabled)) PlaybackSource(provider, url)];
+
+/// Duration agreement is necessary, not proof of recording identity.
+/// Unknown or materially different timelines require an explicit restart.
+bool compatiblePlaybackTimeline(PlaybackSnapshot previous, PlaybackSnapshot next) =>
+    previous.duration > Duration.zero && next.duration > Duration.zero &&
+    (previous.duration - next.duration).inMilliseconds.abs() <= 1000 &&
+    previous.position <= next.duration;
+
 /// A known enabled reference is required; no global name-only search.
 /// Explicit candidates are never resolved into a different recording.
 bool canResolvePlaybackMetadata(MusicItem item, ProviderSelection policy) =>

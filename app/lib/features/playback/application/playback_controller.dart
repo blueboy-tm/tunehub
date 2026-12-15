@@ -51,6 +51,220 @@ class PlaybackController extends Notifier<PlaybackView> {
   ExtractedMedia? _recentMedia;
   (String, String)? _recentSource;
   Timer? _expiry;
+  Completer<void>? _sourceCancel;
+  int _sourceEpoch = 0;
+  bool _recoveryUsed = false;
+  bool _pauseRequested = false;
+
+  void _cancelSourceSwitch() {
+    _sourceEpoch++;
+    final cancel = _sourceCancel;
+    if (cancel != null && !cancel.isCompleted) cancel.complete();
+    _sourceCancel = null;
+  }
+
+  void cancelSourceSwitch() {
+    _cancelSourceSwitch();
+    if (state.switchingSource || state.recovering) {
+      state = state.copyWith(clearSourceTransition: true, recovering: false);
+    }
+  }
+
+  void setSourceMode(SourceSelectionMode mode) {
+    cancelSourceSwitch();
+    state = state.copyWith(sourceMode: mode);
+  }
+
+  MusicItem _switchItem(PlaybackRequest request) {
+    final discovery = ref.read(playbackDiscoveryProvider);
+    return discovery.matches(request) ? discovery.item! : request.item;
+  }
+
+  bool _sameSource(PlaybackSource a, PlaybackSource b) =>
+      a.provider == b.provider && a.url == b.url;
+
+  Future<void> switchSource(String provider, String url, {bool restart = false}) async {
+    final view = state;
+    final request = view.request;
+    if (request == null || request.possible || view.switchingQuality ||
+        view.phase != PlaybackPhase.active || _backend == null) return;
+    final item = _switchItem(request);
+    final choices = verifiedPlaybackSources(item, ref.read(providerPolicyControllerProvider));
+    final source = choices.where((s) => s.provider == provider && s.url == url).firstOrNull;
+    if (source == null || _sameSource(source, request.source)) return;
+    if (restart && (view.sourceIssue != SourceSwitchIssue.timelineMismatch ||
+        view.rejectedSource == null || !_sameSource(view.rejectedSource!, source))) return;
+    if (ref.read(playbackDiscoveryProvider).finding) _detachDiscovery();
+    _pauseRequested = false;
+    await _stageSource(request, item, source, restart: restart, recovery: false);
+  }
+
+  Future<bool> _stageSource(PlaybackRequest original, MusicItem item, PlaybackSource source,
+      {required bool restart, required bool recovery}) async {
+    _cancelSourceSwitch();
+    final epoch = _sourceEpoch;
+    final generation = _generation;
+    final cancel = _sourceCancel = Completer<void>();
+    final policy = ref.read(providerPolicyControllerProvider);
+    final previous = _backend;
+    if (previous == null) return false;
+    final nextRequest = PlaybackRequest(item, source);
+    final oldMode = state.quality?.mode ?? PlaybackMode.audio;
+    final wasPlaying = previous.snapshot.playing || (recovery && state.snapshot.playing);
+    state = state.copyWith(clearSourceTransition: true, recovering: recovery);
+    state = state.copyWith(pendingSource: source,
+        sourceMode: recovery ? state.sourceMode : SourceSelectionMode.manual);
+    var committed = false;
+    await _enqueue(() async {
+      bool current() => _current(generation) && epoch == _sourceEpoch &&
+          !cancel.isCompleted && identical(previous, _backend) &&
+          identical(policy, ref.read(providerPolicyControllerProvider)) &&
+          _enabled(original) && _enabled(nextRequest) && identical(state.request, original);
+      bool sameRecording() => _sameSource(original.source, source) ||
+          verifiedPlaybackSources(_switchItem(original), policy).any((s) => _sameSource(s, source));
+      PlaybackBackend? staged;
+      StreamSubscription<PlaybackFailure>? errors;
+      final rejected = Completer<void>();
+      var paused = false;
+      var issue = SourceSwitchIssue.unavailable;
+      try {
+        if (!current() || !sameRecording()) return;
+        // Fresh resolve only for the selected candidate; never test all options.
+        final media = await ref.read(playbackResolverProvider)(source);
+        if (!current() || !sameRecording()) return;
+        final variants = _eligibleVariants(media, nextRequest, DateTime.now().toUtc());
+        final selected = variants.where((v) => v.quality.mode == oldMode).firstOrNull;
+        if (selected == null) return;
+        staged = ref.read(playbackBackendFactoryProvider)();
+        final candidate = staged;
+        errors = candidate.errors.listen((_) {
+          if (!rejected.isCompleted) rejected.complete();
+        });
+        final interrupted = Future.any([cancel.future, rejected.future]);
+        // Native open stays serialized until it settles; never abandon a live
+        // native call and start another extraction/player concurrently.
+        if (selected.quality.mode == PlaybackMode.video) {
+          if (candidate is! VideoPlaybackBackend) return;
+          await candidate.openVideo(selected.format, audio: selected.audio, volume: 0);
+        } else {
+          await candidate.open(selected.format, volume: 0);
+        }
+        if (!current() || rejected.isCompleted ||
+            !await _awaitSnapshot(candidate, (s) => s.ready, interrupted)) return;
+        await candidate.pause();
+        if (!current() || rejected.isCompleted) return;
+        final oldSnapshot = previous.snapshot;
+        if (!restart && !_sameSource(original.source, source) &&
+            !compatiblePlaybackTimeline(oldSnapshot, candidate.snapshot)) {
+          issue = SourceSwitchIssue.timelineMismatch;
+          return;
+        }
+        if (previous.snapshot.playing) {
+          paused = true;
+          await previous.pause();
+        }
+        if (!current() || rejected.isCompleted) return;
+        final target = restart ? Duration.zero : previous.snapshot.position;
+        if (target > Duration.zero) {
+          if (candidate.snapshot.duration < target) {
+            issue = SourceSwitchIssue.timelineMismatch;
+            return;
+          }
+          issue = SourceSwitchIssue.timelineMismatch;
+          await candidate.seek(target);
+          if (!await _awaitSnapshot(candidate,
+              (s) => (s.position - target).inMilliseconds.abs() <= 250, interrupted)) return;
+          issue = SourceSwitchIssue.unavailable;
+        } else if (candidate.snapshot.position > const Duration(milliseconds: 250)) {
+          await candidate.seek(Duration.zero);
+          if (!await _awaitSnapshot(candidate, (s) => s.position <= const Duration(milliseconds: 250), interrupted)) {
+            issue = SourceSwitchIssue.timelineMismatch;
+            return;
+          }
+        }
+        if (!current() || rejected.isCompleted || !sameRecording() ||
+            selected.needsRefresh(DateTime.now().toUtc())) return;
+        final resume = wasPlaying && !_pauseRequested;
+        if (resume && await _background?.activate() == false) return;
+        if (!current() || rejected.isCompleted) return;
+        await candidate.setVolume(state.volume);
+        if (!current() || rejected.isCompleted) return;
+        if (resume) await candidate.play();
+        if (!current() || rejected.isCompleted || _pauseRequested && resume) return;
+        final oldUpdates = _updates;
+        final oldErrors = _errors;
+        _backend = candidate;
+        staged = null;
+        _variants = variants;
+        _forgetResolution();
+        _observeBackend(candidate, generation, nextRequest);
+        final mode = state.sourceMode;
+        state = PlaybackView(phase: PlaybackPhase.active, request: nextRequest,
+            snapshot: candidate.snapshot, volume: state.volume,
+            quality: selected.quality, qualities: _qualityChoices(variants), sourceMode: mode);
+        committed = true;
+        try {
+          await oldUpdates?.cancel();
+          await oldErrors?.cancel();
+        } finally {
+          await previous.dispose();
+        }
+        debugDiagnostic('playback.source_switch', () => 'committed provider=${playbackProviderLabel(source.provider)}');
+      } catch (error, stack) {
+        debugDiagnosticError('playback.source_switch', error, stack, category: 'player_error');
+      } finally {
+        try {
+          await errors?.cancel();
+          await staged?.dispose();
+        } finally {
+          // Roll back a paused old backend only if still the same session and
+          // the user did not request pause/stop. Latest switch may be queued.
+          if (!committed && _current(generation) && identical(previous, _backend)) {
+            if (paused && wasPlaying && !_pauseRequested && _enabled(original)) {
+              try { await previous.play(); } catch (_) { _fail(generation, original, 'playback_failed'); }
+            }
+            if (current()) {
+              state = state.copyWith(clearSourceTransition: true, recovering: false);
+              state = state.copyWith(rejectedSource: source, sourceIssue: issue);
+            }
+          }
+          if (identical(_sourceCancel, cancel)) _sourceCancel = null;
+        }
+      }
+    });
+    return committed;
+  }
+
+  void _recoverTransient(int generation, PlaybackRequest request) {
+    if (!_current(generation) || _recoveryUsed || state.switchingSource || state.switchingQuality ||
+        state.phase != PlaybackPhase.active || !state.snapshot.playing || request.possible) {
+      _fail(generation, request, 'playback_failed');
+      return;
+    }
+    _recoveryUsed = true;
+    final item = _switchItem(request);
+    final mode = state.sourceMode;
+    final policy = ref.read(providerPolicyControllerProvider);
+    final choices = verifiedPlaybackSources(item, policy);
+    _pauseRequested = false;
+    unawaited(() async {
+      final restored = await _stageSource(request, item, request.source, restart: false, recovery: true);
+      if (restored || !_current(generation) || _pauseRequested || state.switchingSource ||
+          !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
+      if (mode == SourceSelectionMode.automatic && state.sourceMode == mode) {
+        final alternate = choices.where((s) => !_sameSource(s, request.source)).firstOrNull;
+        if (alternate != null) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+          if (!_current(generation) || _pauseRequested || state.switchingSource ||
+              !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
+          if (await _stageSource(request, item, alternate, restart: false, recovery: true)) return;
+        }
+      }
+      if (_current(generation) && identical(state.request, request) && !state.switchingSource && !_pauseRequested) {
+        _fail(generation, request, 'playback_failed');
+      }
+    }());
+  }
   int _discoveryEpoch = 0;
   DetailEntry? _discoveryEntry;
   VoidCallback? _discoveryListener;
@@ -201,6 +415,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     ref.listen(providerPolicyControllerProvider, (_, next) {
       _forgetResolution();
+      cancelSourceSwitch();
       _detachDiscovery();
       final request = state.request;
       if (request != null && !next.enabled.contains(request.source.provider)) {
@@ -212,6 +427,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     ref.onDispose(() {
       _forgetResolution();
       _disposed = true;
+      _cancelSourceSwitch();
       _detachDiscovery(publish: false);
       background?.unbind();
       _generation++;
@@ -330,6 +546,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     Stopwatch? requestClock,
   }) {
     _cancelQualitySwitch();
+    _cancelSourceSwitch();
+    _pauseRequested = false;
+    if (alternate == null) _recoveryUsed = false;
     final generation = ++_generation;
     final attempt = Stopwatch()..start();
     final startup = requestClock ?? attempt;
@@ -595,6 +814,10 @@ class PlaybackController extends Notifier<PlaybackView> {
         );
         return;
       }
+      if (failure == PlaybackFailure.transientUpstream) {
+        _recoverTransient(generation, request);
+        return;
+      }
       _fail(generation, request, 'playback_failed');
     });
   }
@@ -627,7 +850,7 @@ class PlaybackController extends Notifier<PlaybackView> {
         .where((item) => identical(item.quality, quality))
         .firstOrNull;
     if (view.phase != PlaybackPhase.active ||
-        view.switchingQuality ||
+        view.switchingQuality || view.switchingSource || view.recovering ||
         view.quality == quality ||
         variant == null ||
         playing == null) {
@@ -821,6 +1044,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   void _fail(int generation, PlaybackRequest request, String code) {
     if (!_current(generation)) return;
     _cancelQualitySwitch();
+    _cancelSourceSwitch();
     _variants = const [];
     _forgetResolution();
     final failed = ++_generation;
@@ -829,6 +1053,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       request: request,
       volume: state.volume,
       error: code,
+      sourceMode: state.sourceMode,
     );
     unawaited(
       _enqueue(() async {
@@ -849,6 +1074,8 @@ class PlaybackController extends Notifier<PlaybackView> {
   Future<void> stop() {
     _detachDiscovery();
     _cancelQualitySwitch();
+    _cancelSourceSwitch();
+    _pauseRequested = true;
     _variants = const [];
     final generation = ++_generation;
     state = PlaybackView(volume: state.volume);
@@ -859,6 +1086,7 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<void> toggle() {
     final view = state;
+    if (view.switchingSource || view.recovering) return pause();
     if (view.switchingQuality) return Future.value();
     if (view.phase == PlaybackPhase.completed) {
       return _start(view.request!);
@@ -877,7 +1105,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   // System media commands are explicit/idempotent, never toggle blindly.
   Future<void> play() => _control((backend) async {
     if (state.phase == PlaybackPhase.active &&
-        !state.switchingQuality &&
+        !state.switchingQuality && !state.switchingSource && !state.recovering &&
         !backend.snapshot.playing &&
         !backend.snapshot.completed) {
       await _playBackend(backend);
@@ -885,6 +1113,8 @@ class PlaybackController extends Notifier<PlaybackView> {
   });
 
   Future<void> pause() {
+    _pauseRequested = true;
+    if (state.switchingSource || state.recovering) cancelSourceSwitch();
     if (state.loading || state.switchingQuality) {
       // Do not allow an interrupted staged open to become audible later.
       return stop();
@@ -907,7 +1137,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<void> seek(Duration position) => _control((backend) async {
-    if (state.switchingQuality) return;
+    if (state.switchingQuality || state.switchingSource || state.recovering) return;
     final duration = backend.snapshot.duration;
     if (duration > Duration.zero &&
         position >= Duration.zero &&
