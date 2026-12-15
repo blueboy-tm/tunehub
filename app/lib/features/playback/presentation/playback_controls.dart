@@ -15,6 +15,8 @@ String playbackProvider(BuildContext context, PlaybackRequest request) {
 }
 
 String? playbackStatus(BuildContext context, PlaybackView view) =>
+    view.recovering ? AppLocalizations.of(context)!.sourceRecovering :
+    view.switchingSource ? AppLocalizations.of(context)!.sourceSwitching :
     switch (view.phase) {
       PlaybackPhase.extracting => AppLocalizations.of(context)!.resolvingAudio,
       PlaybackPhase.opening => AppLocalizations.of(context)!.openingStream,

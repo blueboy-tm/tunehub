@@ -58,7 +58,7 @@ class MiniPlayer extends ConsumerWidget {
                 if (discovery.finding || discovery.exhausted)
                   SourceDiscoveryPanel(discovery: discovery, playback: view,
                       controller: controller, compact: true, onOpen: onOpen),
-                if (view.loading || view.snapshot.buffering)
+                if (view.loading || view.snapshot.buffering || view.switchingSource || view.recovering)
                   const LinearProgressIndicator(),
                 Row(
                   children: [

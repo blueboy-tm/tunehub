@@ -59,7 +59,9 @@ class PlaybackController extends Notifier<PlaybackView> {
   void _cancelSourceSwitch() {
     _sourceEpoch++;
     final cancel = _sourceCancel;
-    if (cancel != null && !cancel.isCompleted) cancel.complete();
+    if (cancel != null && !cancel.isCompleted) {
+      cancel.complete();
+    }
     _sourceCancel = null;
   }
 
@@ -87,14 +89,22 @@ class PlaybackController extends Notifier<PlaybackView> {
     final view = state;
     final request = view.request;
     if (request == null || request.possible || view.switchingQuality ||
-        view.phase != PlaybackPhase.active || _backend == null) return;
+        (view.phase != PlaybackPhase.active && view.phase != PlaybackPhase.failed)) return;
     final item = _switchItem(request);
     final choices = verifiedPlaybackSources(item, ref.read(providerPolicyControllerProvider));
     final source = choices.where((s) => s.provider == provider && s.url == url).firstOrNull;
     if (source == null || _sameSource(source, request.source)) return;
+    if (view.phase == PlaybackPhase.failed) {
+      _detachDiscovery();
+      await _start(PlaybackRequest(item, source), sourceMode: SourceSelectionMode.manual);
+      return;
+    }
+    if (_backend == null) return;
     if (restart && (view.sourceIssue != SourceSwitchIssue.timelineMismatch ||
         view.rejectedSource == null || !_sameSource(view.rejectedSource!, source))) return;
-    if (ref.read(playbackDiscoveryProvider).finding) _detachDiscovery();
+    if (ref.read(playbackDiscoveryProvider).finding) {
+      _detachDiscovery();
+    }
     _pauseRequested = false;
     await _stageSource(request, item, source, restart: restart, recovery: false);
   }
@@ -190,7 +200,7 @@ class PlaybackController extends Notifier<PlaybackView> {
         await candidate.setVolume(state.volume);
         if (!current() || rejected.isCompleted) return;
         if (resume) await candidate.play();
-        if (!current() || rejected.isCompleted || _pauseRequested && resume) return;
+        if (!current() || rejected.isCompleted || !sameRecording() || (_pauseRequested && resume)) return;
         final oldUpdates = _updates;
         final oldErrors = _errors;
         _backend = candidate;
@@ -248,19 +258,25 @@ class PlaybackController extends Notifier<PlaybackView> {
     final choices = verifiedPlaybackSources(item, policy);
     _pauseRequested = false;
     unawaited(() async {
-      final restored = await _stageSource(request, item, request.source, restart: false, recovery: true);
-      if (restored || !_current(generation) || _pauseRequested || state.switchingSource ||
+      final first = _stageSource(request, item, request.source, restart: false, recovery: true);
+      var epoch = _sourceEpoch;
+      final restored = await first;
+      if (restored || epoch != _sourceEpoch || !_current(generation) || _pauseRequested || state.switchingSource ||
           !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
       if (mode == SourceSelectionMode.automatic && state.sourceMode == mode) {
         final alternate = choices.where((s) => !_sameSource(s, request.source)).firstOrNull;
         if (alternate != null) {
           await Future<void>.delayed(const Duration(milliseconds: 500));
-          if (!_current(generation) || _pauseRequested || state.switchingSource ||
+          if (epoch != _sourceEpoch || !_current(generation) || _pauseRequested || state.switchingSource ||
               !identical(policy, ref.read(providerPolicyControllerProvider)) || !identical(state.request, request)) return;
-          if (await _stageSource(request, item, alternate, restart: false, recovery: true)) return;
+          final next = _stageSource(request, item, alternate, restart: false, recovery: true);
+          epoch = _sourceEpoch;
+          if (await next) return;
         }
       }
-      if (_current(generation) && identical(state.request, request) && !state.switchingSource && !_pauseRequested) {
+      if (epoch == _sourceEpoch && _current(generation) && identical(state.request, request) &&
+          !state.switchingSource && !_pauseRequested) {
+        if (_backend?.snapshot.ready == true && _backend?.snapshot.playing == true) return;
         _fail(generation, request, 'playback_failed');
       }
     }());
@@ -491,6 +507,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       unawaited(stop());
     }
     _detachDiscovery();
+    cancelSourceSwitch();
     if (source != null) {
       final start = _start(PlaybackRequest(item, source,
           possible: item.source['candidate'] == true));
@@ -544,6 +561,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     PlaybackRequest request, {
     PlaybackVariant? alternate,
     Stopwatch? requestClock,
+    SourceSelectionMode? sourceMode,
   }) {
     _cancelQualitySwitch();
     _cancelSourceSwitch();
@@ -572,6 +590,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           : PlaybackPhase.opening,
       request: request,
       volume: state.volume,
+      sourceMode: sourceMode ?? (alternate != null ? state.sourceMode : SourceSelectionMode.automatic),
     );
     return _enqueue(() async {
       if (!_current(generation)) return;
@@ -815,6 +834,7 @@ class PlaybackController extends Notifier<PlaybackView> {
         return;
       }
       if (failure == PlaybackFailure.transientUpstream) {
+        if (state.recovering) return;
         _recoverTransient(generation, request);
         return;
       }
@@ -1067,7 +1087,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (request != null &&
         state.phase == PlaybackPhase.failed &&
         _enabled(request)) {
-      await _start(request); // Re-extract; never reuse a stale CDN URL.
+      _forgetResolution();
+      await _start(request, sourceMode: state.sourceMode); // Re-extract fresh URLs.
     }
   }
 
@@ -1089,7 +1110,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (view.switchingSource || view.recovering) return pause();
     if (view.switchingQuality) return Future.value();
     if (view.phase == PlaybackPhase.completed) {
-      return _start(view.request!);
+      return _start(view.request!, sourceMode: view.sourceMode);
     }
     if (view.phase != PlaybackPhase.active) return Future.value();
     return _control((backend) async {
@@ -1114,7 +1135,9 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<void> pause() {
     _pauseRequested = true;
-    if (state.switchingSource || state.recovering) cancelSourceSwitch();
+    if (state.switchingSource || state.recovering) {
+      cancelSourceSwitch();
+    }
     if (state.loading || state.switchingQuality) {
       // Do not allow an interrupted staged open to become audible later.
       return stop();

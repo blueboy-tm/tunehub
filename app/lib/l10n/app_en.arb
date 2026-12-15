@@ -1313,5 +1313,21 @@
   "cancelSourceDiscovery": "Cancel source search",
   "@cancelSourceDiscovery": {"description":"Cancel pending source intent without stopping prior playback."},
   "sourceMetadataOnly": "Metadata only",
-  "@sourceMetadataOnly": {"description":"Provider is not eligible for playback."}
+  "@sourceMetadataOnly": {"description":"Provider is not eligible for playback."},
+  "sourceSelection": "Source selection",
+  "@sourceSelection": {"description": "Playback source selection and staged recovery status."},
+  "sourceAutomatic": "Automatic",
+  "@sourceAutomatic": {"description": "Playback source selection and staged recovery status."},
+  "sourceManual": "Manual",
+  "@sourceManual": {"description": "Playback source selection and staged recovery status."},
+  "sourceSwitching": "Preparing another source…",
+  "@sourceSwitching": {"description": "Playback source selection and staged recovery status."},
+  "sourceRecovering": "Recovering playback…",
+  "@sourceRecovering": {"description": "Playback source selection and staged recovery status."},
+  "sourceTimelineMismatch": "The replacement timeline could not be aligned. Restart only if you choose to.",
+  "@sourceTimelineMismatch": {"description": "Playback source selection and staged recovery status."},
+  "sourceSwitchFailed": "Could not prepare this source. The previous session is retained if available.",
+  "@sourceSwitchFailed": {"description": "Playback source selection and staged recovery status."},
+  "sourceRestart": "Restart from beginning",
+  "@sourceRestart": {"description": "Playback source selection and staged recovery status."}
 }

@@ -325,5 +325,13 @@
   "sourceAvailabilityActive": "جریان فعلی",
   "sourceAvailabilityUnavailable": "پخش ناموفق بود",
   "cancelSourceDiscovery": "لغو جست‌وجوی منبع",
-  "sourceMetadataOnly": "فقط اطلاعات موسیقی"
+  "sourceMetadataOnly": "فقط اطلاعات موسیقی",
+  "sourceSelection": "انتخاب منبع",
+  "sourceAutomatic": "خودکار",
+  "sourceManual": "دستی",
+  "sourceSwitching": "در حال آماده‌سازی منبع دیگر…",
+  "sourceRecovering": "در حال بازیابی پخش…",
+  "sourceTimelineMismatch": "هم‌ترازی زمانی منبع جایگزین ممکن نبود. فقط در صورت انتخاب شما پخش از ابتدا شروع می‌شود.",
+  "sourceSwitchFailed": "آماده‌سازی این منبع ممکن نبود. پخش قبلی در صورت امکان حفظ می‌شود.",
+  "sourceRestart": "پخش از ابتدا"
 }

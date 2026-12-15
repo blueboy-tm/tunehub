@@ -142,7 +142,11 @@ class NowPlayingScreen extends ConsumerWidget {
                                 view: view,
                                 controller: controller,
                               ),
-                            if (discovery.item != null)
+                            SourceDiscoveryPanel(
+                              discovery: discovery.matches(request) ? discovery :
+                                  PlaybackDiscoveryView(item: request.item),
+                              playback: view, controller: controller),
+                            if (discovery.finding || discovery.exhausted)
                               SourceDiscoveryPanel(discovery: discovery, playback: view,
                                   controller: controller),
                             const SizedBox(height: 12),
@@ -194,7 +198,8 @@ class _QualityControls extends StatelessWidget {
     );
     final options = current.mode == PlaybackMode.audio ? audio : video;
     final canSwitch =
-        view.phase == PlaybackPhase.active && !view.switchingQuality;
+        view.phase == PlaybackPhase.active && !view.switchingQuality &&
+        !view.switchingSource && !view.recovering;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
