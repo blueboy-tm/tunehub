@@ -54,22 +54,34 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
 
   void _updateTitle() {
     final compact = _scroll.hasClients && _scroll.offset > 150;
-    if (mounted && compact != _compactTitle) setState(() => _compactTitle = compact);
+    if (!mounted || compact == _compactTitle) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final next = _scroll.hasClients && _scroll.offset > 150;
+      if (next != _compactTitle) setState(() => _compactTitle = next);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _filterCatalog(String value) {
     final wasEmpty = _catalogQuery.trim().isEmpty;
     final empty = value.trim().isEmpty;
-    if (wasEmpty && !empty && _scroll.hasClients) _unfilteredOffset = _scroll.offset;
+    if (wasEmpty && !empty && _scroll.hasClients) {
+      _unfilteredOffset = _scroll.offset;
+    }
     setState(() {
       _catalogQuery = value;
       _sortProjection.clear();
     });
     if (!wasEmpty && empty && _unfilteredOffset != null) {
       final offset = _unfilteredOffset!;
+      final category = _catalogType;
       _unfilteredOffset = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || !_scroll.hasClients || _catalogQuery.trim().isNotEmpty) return;
+        if (!mounted || !_scroll.hasClients || _catalogType != category ||
+            _catalogQuery.trim().isNotEmpty) {
+          return;
+        }
         final position = _scroll.position;
         if (position.hasContentDimensions && !position.isScrollingNotifier.value) {
           _scroll.jumpTo(offset.clamp(position.minScrollExtent, position.maxScrollExtent).toDouble());
@@ -210,7 +222,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                             view.possibleSources.isNotEmpty)
                           _possibleSources(context, view),
                         if (item.kind == MusicKind.album &&
-                            (view.loading || view.canExpand || view.retryableProviders.isNotEmpty ||
+                            (view.loading || view.retryableProviders.isNotEmpty ||
                               sections[MusicKind.track]!.length < (view.snapshot?['tracks'] as List? ?? []).length ||
                               (DetailFacts.read(item, view.snapshot?['sources'] as Map?, view.priority, view.enabled).trackCount ?? 0) > sections[MusicKind.track]!.length))
                           Text(
@@ -239,7 +251,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                                     enabled: view.enabled.contains(
                                       provider,
                                     ),
-                                    onTap: view.enabled.contains(provider)
+                                    onTap: view.enabled.contains(provider) &&
+                                            publicProviderPage(provider, url) != null
                                         ? () => _open(context, provider, url)
                                         : null,
                                   ),
@@ -292,7 +305,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                             suffixIcon: _catalogQuery.isEmpty ? null : IconButton(
                               tooltip: AppLocalizations.of(context)!.clearSearch,
                               icon: const Icon(AppIcons.x),
-                              onPressed: () { _catalogInput.clear(); _filterCatalog(''); },
+                              onPressed: () {
+                                _catalogInput.clear();
+                                _filterCatalog('');
+                              },
                             ),
                             helperText: AppLocalizations.of(context)!.sortLoadedOnly,
                             helperMaxLines: 2,
@@ -550,6 +566,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             const SizedBox(height: BrandSpace.sm),
             Semantics(header: true, child: Text(item.name, style: theme.textTheme.headlineMedium)),
             if (item.artists.isNotEmpty) Text(item.artists.join(', '), style: theme.textTheme.bodyLarge),
+            if (facts.album case final String album) Text(album, style: theme.textTheme.bodyMedium),
             const SizedBox(height: BrandSpace.md),
             Wrap(spacing: BrandSpace.md, runSpacing: BrandSpace.sm, children: [
               if (facts.date case final String date) Text(l.detailReleaseDate(date)),
@@ -667,11 +684,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                   : null,
               trailing: IconButton(
                 tooltip: AppLocalizations.of(context)!.openInBrowser,
-                onPressed: () {
+                onPressed: view.enabled.contains(source.provider) &&
+                    publicProviderPage(source.provider, source.url) != null ? () {
                   if (entry.discovery.enabled.contains(source.provider)) {
                     _open(context, source.provider, source.url);
                   }
-                },
+                } : null,
                 icon: const Icon(AppIcons.arrowSquareOut, size: 16),
               ),
             ),
@@ -686,7 +704,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     children: [
       for (final provider in view.priority.where(links.containsKey))
         OutlinedButton.icon(
-          onPressed: view.enabled.contains(provider)
+          onPressed: view.enabled.contains(provider) &&
+                  publicProviderPage(provider, links[provider]) != null
               ? () => _open(context, provider, links[provider]!)
               : null,
           icon: ProviderMark(provider: provider, muted: !view.enabled.contains(provider)),

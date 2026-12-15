@@ -262,7 +262,11 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(_detail(fixture));
       await tester.pumpAndSettle();
-      expect(find.text('Possible Sources'), findsOneWidget);
+      final heading = find.text('Possible Sources');
+      if (heading.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(heading, 140, scrollable: find.byType(Scrollable).first);
+      }
+      expect(heading, findsOneWidget);
       expect(_row(fixture.audio), findsOneWidget);
       expect(_row(fixture.video), findsOneWidget);
       expect(
@@ -321,6 +325,8 @@ void main() {
         findsOneWidget,
       );
       expect(_row(fixture.video), findsNothing);
+      await tester.ensureVisible(_row(fixture.audio));
+      await tester.pumpAndSettle();
       await tester.tap(
         find.descendant(
           of: _row(fixture.audio),

@@ -21,13 +21,13 @@ Iterable<Map> detailFacts(MusicItem item, Map? sources, List<String> priority,
 }
 
 class DetailFacts {
-  const DetailFacts({this.date, this.durationMs, this.trackCount, this.isrc});
-  final String? date, isrc;
+  const DetailFacts({this.date, this.durationMs, this.trackCount, this.isrc, this.album});
+  final String? date, isrc, album;
   final int? durationMs, trackCount;
 
   factory DetailFacts.read(MusicItem item, Map? sources, List<String> priority,
       Set<String> enabled) {
-    String? date, isrc;
+    String? date, isrc, album;
     int? duration, count;
     int? positive(Object? v) => v is int && v > 0 ? v : null;
     for (final row in detailFacts(item, sources, priority, enabled)) {
@@ -42,13 +42,20 @@ class DetailFacts {
             positive(row['totalTracks']) ?? positive(meta['totalTracks']) ??
             positive(meta['trackCount']) ?? positive(meta['track_count']);
       }
+      if (item.kind == MusicKind.track) {
+        for (final key in ['album_name', 'album_title']) {
+          if (row[key] case final String text when text.trim().isNotEmpty) {
+            album ??= text;
+          }
+        }
+      }
       if (item.kind == MusicKind.track && row['isrc'] is String &&
           (row['isrc'] as String).trim().isNotEmpty) {
         final code = row['isrc'] as String;
         isrc ??= code;
       }
     }
-    return DetailFacts(date: date, durationMs: duration, trackCount: count, isrc: isrc);
+    return DetailFacts(date: date, durationMs: duration, trackCount: count, isrc: isrc, album: album);
   }
 }
 

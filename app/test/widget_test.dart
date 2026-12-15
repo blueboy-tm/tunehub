@@ -211,6 +211,55 @@ Future<void> _selectSortOption(WidgetTester tester, MusicSort value) async {
 }
 
 void main() {
+  testWidgets('artist release grid filters loaded releases and clears locally', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    addTearDown(discovery.dispose);
+    final entry = discovery.entryFor(MusicItem(kind: MusicKind.artist,
+        name: 'Artist', links: {'Spotify': 'https://open.spotify.com/artist/fixture'}));
+    entry.snapshot = {
+      'albums': [
+        for (final name in ['Café Nights', 'Other release'])
+          {'name': name, 'release_type': 'album',
+           'links': {'Spotify': 'https://example.test/release/$name'}},
+      ],
+    };
+    await tester.binding.setSurfaceSize(const Size(1000, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(_detailHarness(discovery, entry));
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const Key('artist-catalog-filter'));
+    if (filter.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(filter, 120, scrollable: find.byType(Scrollable).first);
+    }
+    final l = AppLocalizations.of(tester.element(filter))!;
+    final albums = find.widgetWithText(ChoiceChip, l.albums);
+    await tester.ensureVisible(albums);
+    await tester.tap(albums);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(filter);
+    await tester.enterText(filter, 'CAFE');
+    await tester.pumpAndSettle();
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
+    final grid = find.byType(SliverGrid);
+    if (grid.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(find.text('Café Nights'), 120,
+          scrollable: find.byType(Scrollable).first);
+    }
+    expect(grid, findsOneWidget);
+    expect(find.text('Café Nights'), findsOneWidget);
+    expect(find.text('Other release'), findsNothing);
+    await tester.ensureVisible(filter);
+    await tester.tap(find.descendant(of: filter, matching: find.byTooltip(l.clearSearch)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(filter).controller?.text, isEmpty);
+    expect(entry.rows(MusicKind.album), hasLength(2));
+    expect(provider.queries, isEmpty);
+    expect(provider.lookups, 0);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('home shows only saved recent content and history without search traffic', (tester) async {
     final provider = CountingProvider('Spotify');
     final repository = LocalRepository(MemoryIdentityCacheStore());
@@ -340,6 +389,9 @@ void main() {
     FocusManager.instance.primaryFocus?.unfocus();
     await tester.pumpAndSettle();
     final menu = find.byType(SortMenu).first;
+    if (menu.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(menu, 120, scrollable: find.byType(Scrollable).first);
+    }
     await tester.ensureVisible(menu);
     await tester.tap(menu);
     await tester.pumpAndSettle();
@@ -630,6 +682,11 @@ void main() {
       _detailHarness(discovery, entry),
     );
     final tile = find.text('Alternate versions');
+    if (tile.evaluate().isEmpty) {
+      await tester.scrollUntilVisible(tile, 100, scrollable: find.byType(Scrollable).first);
+    }
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
     await tester.tap(tile);
     await tester.pumpAndSettle();
     await tester.tap(tile);
