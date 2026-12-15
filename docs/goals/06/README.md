@@ -30,7 +30,7 @@ merely to make a mockup look complete.
 | ID | Task | Depends on | Status |
 | --- | --- | --- | --- |
 | 6.1 | [UX contracts and visual direction](6.1-ux-contracts.md) | Goal 5 | Complete — documentation and initial asset baseline; implementation review in 6.2+ |
-| 6.1A | [Official Flutter localization foundation](6.1A-localization.md) | 6.1 UX contracts; independent of visual reference | Planned |
+| 6.1A | [Official Flutter localization foundation](6.1A-localization.md) | 6.1 UX contracts; independent of visual reference | In progress — 6.1A.1 candidate; host verification pending |
 | 6.2 | [Design system and responsive shell](6.2-shell-design-system.md) | 6.1 visual approval, 6.1A | Planned |
 | 6.3 | [Stable progressive loading](6.3-progressive-loading.md) | 6.2 | Planned |
 | 6.3A | [Shared sorting and view ordering](6.3A-sorting.md) | 6.3 | Planned |

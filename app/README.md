@@ -68,3 +68,11 @@ are not runtime dependencies. Optional
 `--dart-define=PLAYBACK_YTDLP_RUNTIME=/absolute/path/to/runtime` enables the
 live public YouTube check. Physical device/native validation is separate from
 offline Flutter tests. Report actual platform, configuration, and results.
+
+## Localization development
+
+From app/, run `flutter pub get` and `flutter gen-l10n` before `flutter analyze`
+and `flutter test`. The UTF-8 ARB files in lib/l10n are authoritative;
+generated sources in lib/l10n/generated are ignored. See
+[Goal 6.1A](../docs/goals/06/6.1A-localization.md). Only English and Persian
+are exposed until remaining messages and additional translations are complete.

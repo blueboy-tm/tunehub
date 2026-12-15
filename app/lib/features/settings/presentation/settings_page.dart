@@ -4,7 +4,9 @@ import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/media_extraction/presentation/engine_updates_page.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_app/features/settings/application/preferences_controller.dart';
-import 'package:tunehub_app/shared/localization/music_labels.dart';
+import 'package:tunehub_app/core/localization/locale_preference.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/shared/localization/app_locale.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -12,12 +14,13 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final policy = ref.watch(providerPolicyControllerProvider);
     final preferences = ref.watch(preferencesControllerProvider);
     final policyController = ref.read(providerPolicyControllerProvider.notifier);
     final preferencesController = ref.read(preferencesControllerProvider.notifier);
     return Scaffold(
-      appBar: AppBar(title: Text(tr(context, 'Settings', 'تنظیمات'))),
+      appBar: AppBar(title: Text(l10n.settings)),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -26,7 +29,7 @@ class SettingsScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 Text(
-                  tr(context, 'Providers', 'سرویس‌ها'),
+                  l10n.providers,
                   style: Theme.of(context).textTheme.titleLarge,
                 ),
                 ReorderableListView(
@@ -52,7 +55,7 @@ class SettingsScreen extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.storage),
                   title: Text(
-                    tr(context, 'Storage & Cache', 'فضای ذخیره‌سازی و حافظه'),
+                    l10n.storageAndCache,
                   ),
                   onTap: () => openAppPage(context, AppPage.storage),
                 ),
@@ -60,45 +63,58 @@ class SettingsScreen extends ConsumerWidget {
                 const EngineUpdatesEntry(),
                 const Divider(),
                 ListTile(
-                  title: Text(tr(context, 'Theme', 'پوسته')),
+                  title: Text(l10n.theme),
                   trailing: DropdownButton<ThemeMode>(
                     value: preferences.theme,
                     items: [
                       DropdownMenuItem(
                         value: ThemeMode.system,
-                        child: Text(tr(context, 'System', 'سیستم')),
+                        child: Text(l10n.systemTheme),
                       ),
                       DropdownMenuItem(
                         value: ThemeMode.light,
-                        child: Text(tr(context, 'Light', 'روشن')),
+                        child: Text(l10n.lightTheme),
                       ),
                       DropdownMenuItem(
                         value: ThemeMode.dark,
-                        child: Text(tr(context, 'Dark', 'تیره')),
+                        child: Text(l10n.darkTheme),
                       ),
                     ],
                     onChanged: (mode) => preferencesController.update(theme: mode),
                   ),
                 ),
-                SwitchListTile(
-                  title: const Text('فارسی'),
-                  value: preferences.persian,
-                  onChanged: (value) =>
-                      preferencesController.update(persian: value),
+                ListTile(
+                  title: Text(l10n.language),
+                  trailing: DropdownButton<String>(
+                    key: const Key('language-setting'),
+                    value: localeSelectionValue(preferences.localeTag),
+                    items: [
+                      DropdownMenuItem(
+                        value: LocalePreference.system,
+                        child: Text(l10n.systemLanguage),
+                      ),
+                      for (final locale in AppLocalizations.supportedLocales)
+                        DropdownMenuItem(
+                          value: locale.toLanguageTag(),
+                          child: Text(nativeLanguageName(locale)),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        preferencesController.update(localeTag: value);
+                      }
+                    },
+                  ),
                 ),
                 ListTile(
                   leading: const Icon(Icons.bookmark_outline),
-                  title: Text(tr(context, 'Recently viewed', 'بازدیدهای اخیر')),
+                  title: Text(l10n.recentlyViewed),
                   onTap: () => openAppPage(context, AppPage.recentlyViewed),
                 ),
                 ListTile(
                   leading: const Icon(Icons.monitor_heart_outlined),
                   title: Text(
-                    tr(
-                      context,
-                      'Developer diagnostics',
-                      'عیب‌یابی توسعه‌دهنده',
-                    ),
+                    l10n.developerDiagnostics,
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => openAppPage(context, AppPage.diagnostics),

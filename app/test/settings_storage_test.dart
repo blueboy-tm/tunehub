@@ -27,11 +27,54 @@ void main() {
       expect(record.providers.enabled, {'SC'});
       expect(record.themeName, 'dark');
       expect(record.persian, isTrue);
+      expect(record.localeTag, 'fa');
       expect(await restored.readSearchLimit(), 256);
       expect(await restored.readArtworkLimit(), 8);
       expect(await cache.read('v1:settings:providers'), isNull);
     },
   );
+  test('legacy locale migration and explicit system selection survive writes',
+      () async {
+    final repository = LocalRepository(
+      MemoryIdentityCacheStore(),
+      preferences: MemoryIdentityCacheStore(),
+    );
+    final settings = SettingsStorage(repository);
+    for (final value in [true, false]) {
+      await repository.write(Collection.settings, 'providers', {
+        'order': ['SC', 'YM'],
+        'enabled': ['SC'],
+        'theme': 'dark',
+        'persian': value,
+      });
+      final record = (await settings.readPreferences())!;
+      expect(record.localeTag, value ? 'fa' : 'en');
+      expect(record.providers.enabled, {'SC'});
+      expect(record.themeName, 'dark');
+    }
+    await repository.write(Collection.settings, 'providers', {
+      'persian': true,
+      'locale_tag': 'system',
+    });
+    expect((await settings.readPreferences())!.localeTag, 'system');
+    await settings.writePreferences(
+      ProviderSelection(order: ['SC', 'YM'], active: {'SC'}),
+      themeName: 'dark',
+      localeTag: 'FA-ir',
+    );
+    final restored = (await settings.readPreferences())!;
+    expect(restored.localeTag, 'fa-IR');
+    expect(restored.providers.enabled, {'SC'});
+    expect(restored.themeName, 'dark');
+    await repository.write(Collection.settings, 'providers', {
+      'persian': true,
+      'locale_tag': 123,
+    });
+    expect((await settings.readPreferences())!.localeTag, 'en');
+    await repository.write(Collection.settings, 'providers', {});
+    expect((await settings.readPreferences())!.localeTag, 'en');
+  });
+
   test(
     'engine checks are opt-in and their interval persists in preferences',
     () async {
