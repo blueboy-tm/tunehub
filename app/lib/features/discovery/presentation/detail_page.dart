@@ -18,6 +18,7 @@ import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
 
 class DetailScreen extends ConsumerStatefulWidget {
   final DetailEntry entry;
@@ -30,6 +31,13 @@ class DetailScreen extends ConsumerStatefulWidget {
 class _DetailScreenState extends ConsumerState<DetailScreen> {
   ReleaseType _catalogType = ReleaseType.track;
   DetailEntry get entry => widget.entry;
+  final _anchor = CatalogAnchor();
+
+  @override
+  void dispose() {
+    _anchor.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +47,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       final policy = ref.watch(providerPolicyControllerProvider);
       final playable = selectPlaybackSource(item, policy) != null;
       final isArtist = item.kind == MusicKind.artist;
+      _anchor.capture((entry.key, isArtist ? _catalogType : null));
       final sections = isArtist
           ? const <MusicKind, List<MusicItem>>{}
           : {for (final kind in MusicKind.values) kind: view.rows(kind)};
@@ -89,12 +98,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     ),
                     sliver: SliverList.list(
                       children: [
-                        SizedBox(
-                          height: 4,
-                          child: view.loading
-                              ? const LinearProgressIndicator()
-                              : null,
-                        ),
+                        CatalogProgress(active: view.loading),
                         if (view.cached)
                           ListTile(
                             leading: const Icon(AppIcons.checkCircle),
@@ -248,6 +252,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         ),
                       ),
                     ),
+                  if (view.loading && view.snapshot == null &&
+                      item.kind != MusicKind.track)
+                    const SliverToBoxAdapter(child: CatalogSkeleton()),
                   if (artistRows.isNotEmpty)
                     SliverPadding(
                       padding: const EdgeInsetsDirectional.fromSTEB(
@@ -288,6 +295,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         MusicKind.track,
                         view.alternateTracks,
                         title: AppLocalizations.of(context)!.otherEditionTracks,
+                        alternate: true,
                       ),
                     ),
                   SliverPadding(
@@ -326,6 +334,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     List<MusicItem> rows, {
     String? title,
     bool showHeading = true,
+    bool alternate = false,
   }) {
     final orderedTracks =
         title == null &&
@@ -333,28 +342,38 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
         kind == MusicKind.track;
     final heading = showHeading ? 1 : 0;
     final indexes = <Key, int>{};
-    final keys = [
-      for (final (index, row) in rows.indexed)
-        ValueKey((
-          row.source['presentation_id'] ?? ref.read(itemActionsControllerProvider).keyFor(row),
-          orderedTracks ? index : null,
-        )),
-    ];
+    // Repeated album occurrences keep distinct keys without coupling identity
+    // to their absolute position in the album.
+    final occurrences = <Object, int>{};
+    final keys = <ValueKey>[];
+    for (final row in rows) {
+      final id = row.source['presentation_id'] ??
+          ref.read(itemActionsControllerProvider).keyFor(row);
+      final occurrence = occurrences.update(id, (n) => n + 1, ifAbsent: () => 0);
+      keys.add(ValueKey((id, occurrence)));
+    }
+    final sectionId = (kind, alternate, showHeading ? null : _catalogType);
     for (final (index, key) in keys.indexed) {
       indexes[key] = index + heading;
     }
     return SliverMainAxisGroup(
-      key: ValueKey((kind, title)),
+      key: ValueKey(sectionId),
       slivers: [
         SliverList.builder(
           itemCount: rows.length + heading,
           findChildIndexCallback: (key) => indexes[key],
           itemBuilder: (context, index) => showHeading && index == 0
               ? SectionHeading(title: title ?? kindName(context, kind))
-              : ItemTile(
+              : CatalogAnchorRow(
                   key: keys[index - heading],
-                  item: rows[index - heading],
-                  position: orderedTracks ? index : null,
+                  anchor: _anchor,
+                  section: sectionId,
+                  identity: keys[index - heading].value,
+                  aliases: rows[index - heading].links.values.toSet(),
+                  child: ItemTile(
+                    item: rows[index - heading],
+                    position: orderedTracks ? index : null,
+                  ),
                 ),
         ),
       ],

@@ -273,5 +273,6 @@
   "providerStatusUnknown": "نامشخص",
   "numberedTrack": "{position}. {title}",
   "unverifiedPlaybackProvider": "{provider} · منبع تأییدنشده",
-  "loadingContent": "در حال بارگیری"
+  "loadingContent": "در حال بارگیری" ,
+  "partialResults": "دریافت نتایج از بعضی منابع کامل نشد. نتایج موجود حفظ شده‌اند."
 }

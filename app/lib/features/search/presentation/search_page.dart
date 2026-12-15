@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/features/search/application/search_controller.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
+import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -20,9 +21,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _focus = FocusNode();
   MusicKind? _kind;
   ReleaseType? _release;
+  final _anchor = CatalogAnchor();
 
   @override
   void dispose() {
+    _anchor.dispose();
     _input.dispose();
     _focus.dispose();
     super.dispose();
@@ -48,6 +51,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             _release == null || item.releaseType == _release,
                       )
                       .toList();
+                  final scope = (view.query, _kind, _release);
+                  _anchor.capture(scope);
                   final indexes = {
                     for (final (index, row) in items.indexed)
                       ValueKey(row.source['presentation_id'] ?? controller.keyFor(row)):
@@ -166,27 +171,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           statuses: view.snapshot?.providers ?? {},
                         ),
                         const SizedBox(height: 8),
-                        if (view.searching) const LinearProgressIndicator(),
-                        if (view.error != null)
-                          ContentState(
-                            kind: ContentStateKind.error,
-                            message: AppLocalizations.of(context)!.searchFailed,
-                            action: TextButton(
-                              onPressed: () => controller.submit(view.query),
+                        CatalogProgress(active: view.searching),
+                        if (items.isNotEmpty &&
+                            (view.error != null || (!view.searching && view.hasProviderFailure)))
+                          ListTile(
+                            dense: true,
+                            leading: const Icon(AppIcons.info),
+                            title: Text(AppLocalizations.of(context)!.partialResults),
+                            trailing: TextButton(
+                              onPressed: view.searching ? null : controller.retry,
                               child: Text(AppLocalizations.of(context)!.retry),
                             ),
                           ),
-                        if (!view.searching &&
-                            items.isEmpty &&
-                            view.error == null)
-                          ContentState(
-                            kind: ContentStateKind.empty,
-                            message: view.enabled.isEmpty
-                                ? AppLocalizations.of(context)!.enableAProviderInSettings
-                                : AppLocalizations.of(context)!.noMatchingResults,
-                          ),
                         Expanded(
-                          child: NotificationListener<ScrollUpdateNotification>(
+                          child: items.isEmpty
+                              ? ListView(
+                                  key: ValueKey(('search-state', scope)),
+                                  children: [
+                                    if (view.searching)
+                                      const CatalogSkeleton(key: Key('search-skeleton'))
+                                    else if (view.error != null || view.hasProviderFailure)
+                                      ContentState(
+                                        kind: ContentStateKind.error,
+                                        message: AppLocalizations.of(context)!.searchFailed,
+                                        action: TextButton(
+                                          onPressed: controller.retry,
+                                          child: Text(AppLocalizations.of(context)!.retry),
+                                        ),
+                                      )
+                                    else
+                                      ContentState(
+                                        kind: ContentStateKind.empty,
+                                        message: view.enabled.isEmpty
+                                            ? AppLocalizations.of(context)!.enableAProviderInSettings
+                                            : AppLocalizations.of(context)!.noMatchingResults,
+                                      ),
+                                  ],
+                                )
+                              : NotificationListener<ScrollUpdateNotification>(
                             onNotification: (notification) {
                               if (notification.metrics.pixels > 0) {
                                 controller.lockOrder();
@@ -204,12 +226,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               findChildIndexCallback: (key) => indexes[key],
                               itemBuilder: (context, index) {
                                 final result = items[index];
-                                return ItemTile(
-                                  key: ValueKey(
-                                    result.source['presentation_id'] ??
-                                        controller.keyFor(result),
-                                  ),
-                                  item: result,
+                                final id = result.source['presentation_id'] ??
+                                    controller.keyFor(result);
+                                return CatalogAnchorRow(
+                                  key: ValueKey(id),
+                                  anchor: _anchor,
+                                  section: 'search',
+                                  identity: id,
+                                  aliases: result.links.values.toSet(),
+                                  child: ItemTile(item: result),
                                 );
                               },
                             ),

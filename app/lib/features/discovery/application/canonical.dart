@@ -347,11 +347,12 @@ extension CatalogIdentities on Discovery {
       searchRows.map((r) => r.toJson()).toList(),
       next,
       retainUnmatched: (r) =>
-          result.stage != 'complete' &&
           (r['links'] as Map).keys.any(
-            (p) =>
-                enabled.contains(p) &&
-                result.providers[p]?['status'] == 'pending',
+            (p) => enabled.contains(p) &&
+                (result.providers[p]?['status'] == 'error' ||
+                 result.providers[p]?['status'] == 'partial' ||
+                 (result.stage != 'complete' &&
+                  result.providers[p]?['status'] == 'pending')),
           ),
     );
     if (!searchOrderLocked) {
@@ -381,5 +382,8 @@ extension CatalogIdentities on Discovery {
       for (final row in placed)
         ?_project(MusicKind.values.byName(row['kind'] as String), row),
     ];
+    // The first useful publication may be ranked; subsequent publications
+    // reconcile in place. Explicit fresh searches reset the lock.
+    if (searchRows.isNotEmpty) searchOrderLocked = true;
   }
 }

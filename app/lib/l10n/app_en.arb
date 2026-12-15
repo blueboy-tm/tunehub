@@ -1209,5 +1209,7 @@
   "loadingContent": "Loading",
   "@loadingContent": {
     "description": "Accessible label for content loading without a known percentage."
-  }
+  },
+  "partialResults": "Some sources could not finish. Available results are kept.",
+  "@partialResults": {"description": "Shown when a search retains usable results despite a provider failure."}
 }

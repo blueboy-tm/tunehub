@@ -262,7 +262,7 @@ class Discovery extends ChangeNotifier implements DetailSession {
     final generation = ++_queryGeneration;
     final identityEpoch = _identityEpoch;
     enrichment = null;
-    searchOrderLocked = false;
+    searchOrderLocked = keepVisible && searchRows.isNotEmpty;
     query = value.trim();
     search = null;
     searchRows = keepVisible

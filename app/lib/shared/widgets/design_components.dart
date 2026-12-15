@@ -75,3 +75,75 @@ class ContentState extends StatelessWidget {
     );
   }
 }
+
+ 
+/// Fixed-size, noninteractive placeholders; deliberately static even when
+/// animations are enabled. No artificial progress or network requests.
+class CatalogSkeleton extends StatelessWidget {
+  const CatalogSkeleton({super.key, this.rows = 3});
+  final int rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    Widget block(double height, {double? width}) => Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(BrandRadius.control),
+      ),
+    );
+    return Semantics(
+      liveRegion: true,
+      label: AppLocalizations.of(context)!.loadingContent,
+      child: ExcludeSemantics(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < rows; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: BrandSpace.md, vertical: BrandSpace.sm,
+                ),
+                child: Row(
+                  children: [
+                    block(44, width: 44),
+                    const SizedBox(width: BrandSpace.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          FractionallySizedBox(widthFactor: .72, child: block(14)),
+                          const SizedBox(height: BrandSpace.sm),
+                          FractionallySizedBox(widthFactor: .42, child: block(10)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Reserve the progress slot during idle/active transitions.
+class CatalogProgress extends StatelessWidget {
+  const CatalogProgress({super.key, required this.active});
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 4,
+    child: active
+        ? MediaQuery.disableAnimationsOf(context)
+            ? ColoredBox(color: Theme.of(context).colorScheme.primary)
+            : LinearProgressIndicator(
+                semanticsLabel: AppLocalizations.of(context)!.loadingContent,
+              )
+        : null,
+  );
+}
