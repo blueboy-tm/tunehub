@@ -12,12 +12,14 @@ class AdaptiveShell extends StatefulWidget {
     required this.search,
     required this.recent,
     required this.settings,
+    this.playlists,
     required this.player,
   });
 
   final WidgetBuilder search;
   final WidgetBuilder recent;
   final WidgetBuilder settings;
+  final WidgetBuilder? playlists;
   final Widget player;
 
   static const compactBreakpoint = 600.0;
@@ -28,9 +30,15 @@ class AdaptiveShell extends StatefulWidget {
 }
 
 class _AdaptiveShellState extends State<AdaptiveShell> {
-  final _navigators = List.generate(3, (_) => GlobalKey<NavigatorState>());
+  final _navigators = List.generate(4, (_) => GlobalKey<NavigatorState>());
   final _visited = <int>{0};
   int _selected = 0;
+
+  @override
+  void didUpdateWidget(AdaptiveShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.playlists == null && _selected == 3) _selected = 0;
+  }
 
   void _select(int index) {
     if (_selected == index) return;
@@ -43,7 +51,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 
   Widget _destination(int index) {
     if (!_visited.contains(index)) return const SizedBox.shrink();
-    final builder = [widget.search, widget.recent, widget.settings][index];
+    final builder = [widget.search, widget.recent, widget.settings,
+      if (widget.playlists != null) widget.playlists!][index];
     final active = index == _selected;
     return TickerMode(
       enabled: active,
@@ -74,6 +83,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       (AppIcons.search, AppIcons.searchActive, l10n.search),
       (AppIcons.history, AppIcons.historyActive, l10n.recentlyViewed),
       (AppIcons.settings, AppIcons.settingsActive, l10n.settings),
+      if (widget.playlists != null)
+        (Icons.queue_music, Icons.queue_music, l10n.playlists),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {

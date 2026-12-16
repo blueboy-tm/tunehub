@@ -10,6 +10,9 @@ import '../features/playback/application/quality_preferences.dart';
 import '../features/settings/data/settings_storage.dart';
 import '../features/library/application/library_dependencies.dart';
 import '../features/library/domain/library_repository.dart';
+import '../features/library/domain/playlist_repository.dart';
+import '../features/library/application/playlists_controller.dart';
+import '../features/library/presentation/playlists_page.dart';
 import '../features/playback/application/background_playback.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -32,11 +35,13 @@ class MusicApp extends StatefulWidget {
   final Discovery discovery;
   final BackgroundPlayback? backgroundPlayback;
   final LibraryRepository? libraryRepository;
+  final PlaylistRepository? playlistRepository;
   const MusicApp({
     super.key,
     required this.discovery,
     this.backgroundPlayback,
     this.libraryRepository,
+    this.playlistRepository,
   });
 
   @override
@@ -65,6 +70,8 @@ class _MusicAppState extends State<MusicApp> {
       discoveryProvider.overrideWithValue(widget.discovery),
       if (widget.libraryRepository != null)
         libraryRepositoryProvider.overrideWithValue(widget.libraryRepository!),
+      if (widget.playlistRepository != null)
+        playlistRepositoryProvider.overrideWithValue(widget.playlistRepository!),
       playbackQualityStorageProvider.overrideWithValue(SettingsStorage(widget.discovery.repository)),
       playbackDiscoveryEntryProvider.overrideWithValue(widget.discovery.entryFor),
       if (widget.backgroundPlayback != null)
@@ -185,6 +192,8 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
         search: (_) => HomeScreen(searchFocus: _searchFocus),
         recent: (_) => const RecentlyViewed(),
         settings: (_) => const SettingsScreen(),
+        playlists: ref.watch(playlistRepositoryProvider) == null
+            ? null : (_) => const PlaylistsPage(),
         player: MiniPlayer(onOpen: _openNowPlaying),
       ),
     );

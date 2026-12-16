@@ -22,7 +22,7 @@ class FileLibraryRepository implements LibraryRepository {
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
     final operation = _pending.then((_) => action());
-    _pending = operation.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _pending = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return operation;
   }
 

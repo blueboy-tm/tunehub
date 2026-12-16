@@ -28,7 +28,9 @@ LibraryIdentity? libraryIdentityFromVerifiedRow(Json? row) {
       if (kind == MusicKind.track && !const {
         'selected_page', 'recording_metadata', 'recording_isrc',
         'shared_youtube_resource',
-      }.contains(evidence)) return null;
+      }.contains(evidence)) {
+        return null;
+      }
       if (evidence == 'shared_youtube_resource') {
         final peer = sources[source['shared_with']] as Map?;
         if (peer == null || peer['id'] != source['id'] ||
@@ -36,7 +38,9 @@ LibraryIdentity? libraryIdentityFromVerifiedRow(Json? row) {
             links[peer['platform']] != source['shared_with'] ||
             !const {'Y', 'YM'}.contains(link.key) ||
             !const {'Y', 'YM'}.contains(peer['platform']) ||
-            peer['evidence'] == 'shared_youtube_resource') return null;
+            peer['evidence'] == 'shared_youtube_resource') {
+          return null;
+        }
       }
       final reference = LibraryReference(kind, link.key, link.value);
       final isrc = source['isrc'] as String?;

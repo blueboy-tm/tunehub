@@ -18,6 +18,7 @@ dependencies:
   tunehub_ytdlp:
     path: ../packages/tunehub_ytdlp
   path_provider: ^2.1.6
+  file_selector: 1.1.0
   package_info_plus: 10.2.2
   url_launcher: ^6.3.2
   cached_network_image: ^4.1.1

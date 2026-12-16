@@ -110,7 +110,7 @@ class _Repository implements LibraryRepository {
       publish(snapshot.invalidate(kind, valid, contradicted));
 }
 
-Widget harness(_Repository repository, List<MusicItem> items) => ProviderScope(
+Widget _harness(_Repository repository, List<MusicItem> items) => ProviderScope(
   overrides: [
     libraryRepositoryProvider.overrideWithValue(repository),
     providerPolicyControllerProvider.overrideWith(_Policy.new),
@@ -170,7 +170,7 @@ void main() {
     final repository = _Repository();
     addTearDown(repository.changes.close);
     final artist = item(MusicKind.artist, 'SC', artistUrl);
-    await tester.pumpWidget(harness(repository, [
+    await tester.pumpWidget(_harness(repository, [
       artist, artist, item(MusicKind.track, 'SC', sc), item(MusicKind.album, 'SC', albumUrl),
     ]));
     await tester.pumpAndSettle();
@@ -192,7 +192,7 @@ void main() {
   testWidgets('late verified proof updates aliases but not a same-title remix', (tester) async {
     final repository = _Repository();
     addTearDown(repository.changes.close);
-    await tester.pumpWidget(harness(repository, [
+    await tester.pumpWidget(_harness(repository, [
       item(MusicKind.track, 'SC', sc), item(MusicKind.track, 'YM', ym),
       item(MusicKind.track, 'YM', other),
     ]));
@@ -214,7 +214,7 @@ void main() {
   testWidgets('write failure never marks an item saved', (tester) async {
     final repository = _Repository()..failWrite = true;
     addTearDown(repository.changes.close);
-    await tester.pumpWidget(harness(repository, [item(MusicKind.album, 'SC', albumUrl)]));
+    await tester.pumpWidget(_harness(repository, [item(MusicKind.album, 'SC', albumUrl)]));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save album'));
     await tester.pumpAndSettle();
@@ -227,7 +227,7 @@ void main() {
   testWidgets('read failure is actionable and retry restores true state', (tester) async {
     final repository = _Repository()..failRead = true;
     addTearDown(repository.changes.close);
-    await tester.pumpWidget(harness(repository, [item(MusicKind.artist, 'SC', artistUrl)]));
+    await tester.pumpWidget(_harness(repository, [item(MusicKind.artist, 'SC', artistUrl)]));
     await tester.pumpAndSettle();
     expect(find.text('Library unavailable · Retry'), findsOneWidget);
     expect(find.text('Follow artist'), findsNothing);

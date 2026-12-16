@@ -10,6 +10,7 @@ import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'tunehub_app.dart';
 import '../features/library/data/file_library_repository.dart';
+import '../features/library/data/file_playlist_repository.dart';
 import '../features/library/application/library_identity_bridge.dart';
 import '../features/playback/application/background_playback.dart';
 import '../features/artwork/application/artwork_access.dart';
@@ -21,6 +22,12 @@ Future<void> bootstrap() async {
   late final Discovery discovery;
   final library = FileLibraryRepository(
     File('${directory.path}/personal-library.json'),
+    identityFor: (reference) => libraryIdentityFromVerifiedRow(
+      discovery.verifiedIdentityRow(reference.kind, reference.provider, reference.url),
+    ),
+  );
+  final playlists = FilePlaylistRepository(
+    File('${directory.path}/personal-playlists.json'),
     identityFor: (reference) => libraryIdentityFromVerifiedRow(
       discovery.verifiedIdentityRow(reference.kind, reference.provider, reference.url),
     ),
@@ -42,10 +49,14 @@ Future<void> bootstrap() async {
     ],
     onVerifiedIdentity: (row) {
       final identity = libraryIdentityFromVerifiedRow(row);
-      if (identity != null) observeLibraryWrite(library.reconcileIdentity(identity));
+      if (identity != null) {
+        observeLibraryWrite(library.reconcileIdentity(identity));
+        observeLibraryWrite(playlists.reconcileIdentity(identity));
+      }
     },
     onIdentityContradiction: (kind, valid, rejected) {
       observeLibraryWrite(library.invalidateIdentity(kind, valid, rejected));
+      observeLibraryWrite(playlists.invalidateIdentity(kind, valid, rejected));
     },
     saveReport: (json) async {
       final reports = Directory('${directory.path}/diagnostics');
@@ -79,5 +90,6 @@ Future<void> bootstrap() async {
     discovery: discovery,
     backgroundPlayback: background,
     libraryRepository: library,
+    playlistRepository: playlists,
   ));
 }
