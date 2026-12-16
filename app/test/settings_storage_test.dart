@@ -6,6 +6,17 @@ import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 void main() {
+  test('possible queue fallback defaults on and persists explicit choices', () async {
+    final cache = MemoryIdentityCacheStore();
+    final preferences = MemoryIdentityCacheStore();
+    SettingsStorage open() => SettingsStorage(LocalRepository(cache, preferences: preferences));
+    expect(await open().readPossibleQueueFallback(), isTrue);
+    await open().writePossibleQueueFallback(false);
+    expect(await open().readPossibleQueueFallback(), isFalse);
+    await open().writePossibleQueueFallback(true);
+    expect(await open().readPossibleQueueFallback(), isTrue);
+  });
+
   test('quality preference is durable, separate from caches and defaults safely', () async {
     final cache = MemoryIdentityCacheStore();
     final preferences = MemoryIdentityCacheStore();
