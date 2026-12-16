@@ -59,6 +59,26 @@ void main() {
     expect(await file.readAsString(), isNot(contains('secret-token')));
   });
 
+  test('add-if-absent is atomic while explicit duplicate slots stay independent', () async {
+    final id = await repo.create('Mix');
+    final library = FileLibraryRepository(File('${directory.path}/personal-library.json'));
+    final item = track('SC', sc);
+    final saved = await library.save(item, 'SC', enabled: {'SC'});
+    Future<void> addOnce() => repo.addTrack(id, item, reference('SC', sc),
+      enabled: {'SC'}, allowDuplicate: false);
+
+    await Future.wait([addOnce(), addOnce()]);
+    final first = (await repo.read()).find(id)!.tracks.single;
+    await add(id);
+    final slots = (await repo.read()).find(id)!.tracks;
+    expect(slots, hasLength(2));
+    expect(slots.last.id, isNot(first.id));
+    await repo.removeTrack(id, first.id);
+    expect((await library.read()).entries.single.id, saved.id);
+    await library.remove(saved.id);
+    expect((await repo.read()).find(id)!.tracks.single.id, slots.last.id);
+  });
+
   test('reorder persists and rejects stale order without dropping tracks', () async {
     final id = await repo.create('Order');
     await add(id); await add(id); await add(id);

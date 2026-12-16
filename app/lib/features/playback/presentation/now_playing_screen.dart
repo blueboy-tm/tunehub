@@ -3,16 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
-import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/features/library/presentation/personal_artwork.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
-import 'package:tunehub_app/features/library/presentation/saved_item_action.dart';
-import 'package:tunehub_app/features/library/presentation/playlist_actions.dart';
+import 'package:tunehub_app/features/library/presentation/add_to_collection.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'queue_sheet.dart';
 import '../application/playback_controller.dart';
 import '../application/playback_discovery.dart';
 import '../domain/playback_backend.dart';
@@ -74,10 +74,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         !view.switchingSource && !view.recovering;
     return Scaffold(
       appBar: AppBar(title: Text(l.nowPlaying), actions: [
-        SavedItemButton(item: request.possible ? request.item : item,
-            preferredProvider: request.source.provider, compact: true),
-        AddToPlaylistButton(item: request.item, preferredProvider: request.source.provider),
-        if (!request.possible) ItemActions(item: item),
+        AddToCollectionButton(item: request.possible ? request.item : item,
+            preferredProvider: request.source.provider),
+        const QueueButton(),
+        ItemActions(item: request.possible ? request.item : item,
+          origin: ItemActionOrigin.nowPlaying, preferredProvider: request.source.provider,
+          explicitCandidate: request.possible),
       ]),
       body: DecoratedBox(
         decoration: BoxDecoration(gradient: Brand.heroGradient(theme, Directionality.of(context))),
@@ -91,7 +93,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           final media = Center(child: SizedBox(width: size,
             child: ClipRRect(borderRadius: BorderRadius.circular(BrandRadius.hero),
               child: video == null
-                  ? Artwork(key: ObjectKey(request), access: access, item: item,
+                  ? PersonalArtwork(key: ObjectKey(request), access: access, item: item,
+                      preferredProvider: request.source.provider,
                       size: size, presentation: ArtworkContext.detail)
                   : AspectRatio(aspectRatio: 16 / 9, child: Video(
                       key: ObjectKey(video), controller: video,
@@ -141,6 +144,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               PlaybackProgress(key: ObjectKey(request), snapshot: view.snapshot,
                   enabled: view.canSeek, onSeek: controller.seek),
               Center(child: PlaybackTransport(view: view, controller: controller, large: true)),
+              const QueueTransport(),
               const SizedBox(height: BrandSpace.lg),
               if (view.quality != null)
                 Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [

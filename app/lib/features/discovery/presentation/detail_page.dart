@@ -24,8 +24,11 @@ import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/discovery/application/item_actions_controller.dart';
 import 'package:tunehub_app/shared/localization/music_labels.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
-import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/features/library/presentation/add_to_collection.dart';
+import 'package:tunehub_app/features/library/presentation/personal_artwork.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/shared/widgets/context_actions.dart';
+import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
 
 class DetailScreen extends ConsumerStatefulWidget {
@@ -126,6 +129,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       final sections = isArtist
           ? const <MusicKind, List<MusicItem>>{}
           : {for (final kind in MusicKind.values) kind: view.rows(kind)};
+      final albumTracks = item.kind == MusicKind.album
+          ? sections[MusicKind.track]!.where((track) =>
+              track.source['candidate'] != true &&
+              !(track.matchStatus?.startsWith('possible') ?? false)).toList()
+          : const <MusicItem>[];
+      final canDiscover = ref.watch(playbackDiscoveryEntryProvider) != null;
+      final canPlayAlbum = !view.loading && albumTracks.any((track) =>
+          selectPlaybackSource(track, policy) != null ||
+          (canDiscover && canDiscoverPlayback(track, policy)));
+      void playAlbum({bool shuffle = false}) =>
+          ref.read(playbackControllerProvider.notifier).playAll(albumTracks,
+            context: item.name, shuffle: shuffle);
       final artistKind = _catalogType == ReleaseType.track
           ? MusicKind.track
           : MusicKind.album;
@@ -145,14 +160,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           title: Text(_compactTitle ? item.name : kindName(context, item.kind),
               maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
-            IconButton(
-              onPressed: view.loading
-                  ? null
-                  : controller.refresh,
-              icon: const Icon(AppIcons.arrowClockwise),
-              tooltip: AppLocalizations.of(context)!.refreshDetails,
-            ),
-            ItemActions(item: item, entry: entry),
+            ItemActions(item: item, entry: entry, origin: ItemActionOrigin.detail,
+              onPlay: canPlayAlbum ? playAlbum : null,
+              onShuffleAlbum: canPlayAlbum && albumTracks.length > 1 ? () => playAlbum(shuffle: true) : null),
           ],
         ),
         body: SafeArea(
@@ -441,6 +451,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
           row.source['presentation_id'] ?? ref.read(itemActionsControllerProvider).keyFor(row)),
       selected,
     );
+    final tracks = kind == MusicKind.track ? sorted.map((row) => row.item).toList(growable: false) : null;
     final keys = [for (final row in sorted) ValueKey(row.id)];
     final indexes = <Key, int>{
       for (final (index, key) in keys.indexed) key: index + heading,
@@ -464,7 +475,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               maxCrossAxisExtent: 220,
               mainAxisSpacing: BrandSpace.md,
               crossAxisSpacing: BrandSpace.md,
-              mainAxisExtent: 160 + 76 * scale,
+              mainAxisExtent: 166 + 84 * scale,
             ),
             itemCount: sorted.length,
             findChildIndexCallback: (key) {
@@ -476,6 +487,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               final item = row.item;
               final facts = DetailFacts.read(item, null,
                   item.links.keys.toList(), item.links.keys.toSet());
+              final menuKey = GlobalKey<ContextActionsButtonState>();
               return CatalogAnchorRow(
                 key: keys[index], anchor: _anchor, section: sectionId,
                 identity: row.id, aliases: item.links.values.toSet(),
@@ -484,16 +496,21 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onTap: () => showDetail(context, item),
+                    onSecondaryTap: () => menuKey.currentState?.open(),
+                    onLongPress: () => menuKey.currentState?.open(),
                     child: Padding(
                       padding: const EdgeInsets.all(BrandSpace.sm),
                       child: LayoutBuilder(builder: (context, constraints) => Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Center(child: Artwork(access: access, item: item,
+                          Center(child: PersonalArtwork(access: access, item: item,
                               size: constraints.maxWidth.clamp(0.0, 136.0).toDouble())),
                           const SizedBox(height: BrandSpace.sm),
-                          Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleSmall),
+                          Row(children: [
+                            Expanded(child: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleSmall)),
+                            ItemActions(item: item, menuKey: menuKey),
+                          ]),
                           if (facts.date != null)
                             Text(facts.date!, maxLines: 1, overflow: TextOverflow.ellipsis),
                         ],
@@ -535,6 +552,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     item: sorted[index - heading].item,
                     position: orderedTracks ? sorted[index - heading].nativeIndex + 1 : null,
                     compact: kind == MusicKind.track,
+                    playbackContext: tracks,
+                    playbackIndex: kind == MusicKind.track ? index - heading : null,
+                    playbackLabel: title ?? kindName(context, kind),
                   ),
                 ),
         ),
@@ -559,7 +579,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       ),
       child: LayoutBuilder(builder: (context, constraints) {
         final stacked = constraints.maxWidth < 460 || MediaQuery.textScalerOf(context).scale(14) > 21;
-        final artwork = Artwork(access: access, item: item,
+        final artwork = PersonalArtwork(access: access, item: item,
           size: stacked ? constraints.maxWidth.clamp(0.0, 184.0).toDouble() : 192,
           presentation: ArtworkContext.detail, gallery: item.kind == MusicKind.artist, entry: entry);
         final info = Column(
@@ -578,7 +598,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               if (facts.trackCount case final int count) Text(l.detailReportedTracks(count)),
               if (facts.isrc case final String code) Text(l.detailRecordingCode(code)),
             ]),
-            SavedItemButton(item: item),
+            if (item.kind == MusicKind.track)
+              AddToCollectionButton(item: item)
+            else SavedItemButton(item: item),
             if (item.kind == MusicKind.track) ...[
               const SizedBox(height: BrandSpace.lg),
               FilledButton.icon(

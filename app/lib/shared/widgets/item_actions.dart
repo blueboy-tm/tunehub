@@ -1,196 +1,403 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-import 'package:tunehub_app/features/discovery/domain/public_provider_page.dart';
-import 'package:tunehub_app/features/playback/application/playback_controller.dart';
-import 'package:tunehub_app/features/playback/application/playback_selection.dart';
-import 'package:tunehub_app/shared/theme/app_icons.dart';
-import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
-import 'package:tunehub_app/features/discovery/application/item_actions_controller.dart';
-import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
-import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
-import 'package:tunehub_app/l10n/generated/app_localizations.dart';
-import 'package:tunehub_app/shared/navigation/navigation.dart';
-import 'package:tunehub_app/features/library/presentation/saved_item_action.dart';
-import 'package:tunehub_app/features/library/application/playlists_controller.dart';
-import 'package:tunehub_app/features/library/application/saved_items_controller.dart';
-import 'package:tunehub_app/features/library/presentation/playlist_actions.dart';
+import 'package:tunehub_core/tunehub_core.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/provider_policy/provider_selection.dart';
+import '../../features/artwork/application/artwork_access.dart';
+import '../../features/discovery/application/detail_entry.dart';
+import '../../features/discovery/application/item_actions_controller.dart';
+import '../../features/discovery/domain/public_provider_page.dart';
+import '../../features/library/application/library_dependencies.dart';
+import '../../features/library/application/library_editor.dart';
+import '../../features/library/application/playlists_controller.dart';
+import '../../features/library/application/saved_items_controller.dart';
+import '../../features/library/data/custom_cover_import.dart';
+import '../../features/library/domain/library_repository.dart';
+import '../../features/library/presentation/add_to_collection.dart';
+import '../../features/library/presentation/personal_artwork.dart';
+import '../../features/library/presentation/saved_item_action.dart';
+import '../../features/playback/application/music_queue.dart';
+import '../../features/playback/application/playback_controller.dart';
+import '../../features/playback/application/playback_discovery.dart';
+import '../../features/playback/application/playback_selection.dart';
+import '../../features/settings/application/provider_policy_controller.dart';
+import '../../l10n/generated/app_localizations.dart';
+import '../navigation/navigation.dart';
+import '../theme/app_icons.dart';
+import 'context_actions.dart';
+
+enum ItemActionOrigin { browse, detail, library, playlist, nowPlaying, queue }
 
 class ItemActions extends ConsumerWidget {
-  final MusicItem item;
-  final DetailEntry? entry;
-  final GlobalKey<PopupMenuButtonState<String>>? menuKey;
   const ItemActions({
     super.key,
     required this.item,
     this.entry,
     this.menuKey,
+    this.onPlay,
+    this.onShuffleAlbum,
+    this.origin = ItemActionOrigin.browse,
+    this.remove,
+    this.preferredProvider,
+    this.explicitCandidate = false,
   });
+
+  final MusicItem item;
+  final DetailEntry? entry;
+  final GlobalKey<ContextActionsButtonState>? menuKey;
+  final VoidCallback? onPlay;
+  final VoidCallback? onShuffleAlbum;
+  final ItemActionOrigin origin;
+  final ItemMenuAction? remove;
+  final String? preferredProvider;
+  final bool explicitCandidate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final selection = ref.watch(providerPolicyControllerProvider);
-    final controller = ref.read(itemActionsControllerProvider);
     final l = AppLocalizations.of(context)!;
-    final sourcePicker = ref.watch(sourcePickerOpenerProvider);
-    final savedAction = watchSavedItemAction(ref, item);
-    final showPlaylist = item.kind == MusicKind.track &&
-        ref.watch(playlistRepositoryProvider) != null;
-    final canAdd = showPlaylist && savedItemReference(item, selection) != null;
-    final pages = {
+    final selection = ref.watch(providerPolicyControllerProvider);
+    final track = item.kind == MusicKind.track;
+    final detail = origin == ItemActionOrigin.detail;
+    final player = origin == ItemActionOrigin.nowPlaying;
+    final queue = origin == ItemActionOrigin.queue;
+    final possible =
+        explicitCandidate ||
+        item.source['candidate'] == true ||
+        (item.matchStatus?.startsWith('possible') ?? false);
+    final direct = selectPlaybackSource(item, selection) != null;
+    final playable =
+        track &&
+        (direct ||
+            (canDiscoverPlayback(item, selection) &&
+                ref.watch(playbackDiscoveryEntryProvider) != null));
+    final sourcePicker = playable && !possible
+        ? ref.watch(sourcePickerOpenerProvider)
+        : null;
+    final saved = !track && !detail && remove == null
+        ? watchSavedItemAction(ref, item)
+        : null;
+    final hasDestination =
+        track &&
+        !detail &&
+        !player &&
+        (ref.watch(libraryRepositoryProvider) != null ||
+            ref.watch(playlistRepositoryProvider) != null) &&
+        savedItemReference(
+              item,
+              selection,
+              preferredProvider: preferredProvider,
+            ) !=
+            null;
+    final pages = [
       for (final provider in selection.priority)
-        if (selection.enabled.contains(provider))
-          if (publicProviderPage(provider, item.links[provider]) case final Uri uri)
-            provider: uri,
-    };
-    // Only use already-loaded related entities; never derive links from names.
-    final related = <MusicItem>[
-      if (entry != null && item.kind == MusicKind.track)
-        for (final kind in [MusicKind.artist, MusicKind.album])
-          ...entry!.rows(kind).where((row) =>
-              row.links.keys.any(selection.enabled.contains) &&
-              row.source['candidate'] != true &&
-              !(row.matchStatus?.startsWith('possible') ?? false)).take(3),
+        if (selection.enabled.contains(provider) &&
+            publicProviderPage(provider, item.links[provider]) != null)
+          ItemMenuAction(
+            l.originalProviderPage(providerNames[provider] ?? provider),
+            AppIcons.arrowSquareOut,
+            () => _openPage(context, ref, provider),
+          ),
     ];
-    final relatedActions = {
-      for (final row in related)
-        'related:${row.kind.name}:${row.links.entries.first.key}:${row.links.entries.first.value}': row,
-    };
-    final everyday = {
-      if (selectPlaybackSource(item, selection) != null || canDiscoverPlayback(item, selection))
-        'play': selectPlaybackSource(item, selection) != null ? l.play : l.findPlayableSource,
-      if (entry == null) 'details': l.viewDetails,
-      if (sourcePicker != null && item.kind == MusicKind.track &&
-          (selectPlaybackSource(item, selection) != null || canDiscoverPlayback(item, selection)))
-        'sources': l.sourceSelection,
-      for (final action in relatedActions.entries)
-        action.key: action.value.kind == MusicKind.artist
-            ? l.viewKnownArtist(action.value.name) : l.viewKnownAlbum(action.value.name),
-      for (final provider in pages.keys)
-        'page:$provider': l.originalProviderPage(providerNames[provider] ?? provider),
-    };
-    final labels = {
-      'refresh': AppLocalizations.of(context)!.refreshDetails,
-      'missing': AppLocalizations.of(context)!.resolveMissingSources,
-      'scratch': AppLocalizations.of(context)!.searchAgainFromScratch,
-      for (final p in selection.priority.where(
-        (p) => selection.enabled.contains(p) && item.links.containsKey(p),
-      ))
-        p: AppLocalizations.of(context)!.refreshProvider(providerNames[p] ?? p),
-      'clear': AppLocalizations.of(context)!.clearItemCache,
-      'inspect': AppLocalizations.of(context)!.viewDiagnostics,
-    };
-    return PopupMenuButton<String>(
-      key: menuKey,
-      icon: const Icon(AppIcons.dotsThree),
-      tooltip: l.itemActions,
-      itemBuilder: (_) => [
-        if (savedAction != null)
-          PopupMenuItem(value: 'library', enabled: savedAction.enabled,
-              child: Text(savedAction.label(l, item.kind))),
-        if (showPlaylist)
-          PopupMenuItem(value: 'playlist', enabled: canAdd, child: Text(l.playlistAddTrack)),
-        for (final e in everyday.entries)
-          PopupMenuItem(value: e.key, child: Text(e.value)),
-        if (everyday.isNotEmpty || savedAction != null || showPlaylist) const PopupMenuDivider(),
-        for (final e in labels.entries)
-          PopupMenuItem(value: e.key, child: Text(e.value)),
-      ],
-      onSelected: (action) async {
-        if (!context.mounted) return;
-        if (action == 'playlist') {
-          await openAddToPlaylist(context, ref, item);
-          return;
-        }
-        if (action == 'library') {
-          if (savedAction != null) {
-            await performSavedItemAction(context, ref, item, savedAction);
-          }
-          return;
-        }
-        if (action == 'play') {
-          await ref.read(playbackControllerProvider.notifier).playTrack(item);
-          return;
-        }
-        if (action.startsWith('related:')) {
-          final row = relatedActions[action];
-          if (row != null && row.links.keys.any(
-              ref.read(providerPolicyControllerProvider).enabled.contains)) {
-            showDetail(context, row);
-          }
-          return;
-        }
-        if (action.startsWith('page:')) {
-          final provider = action.substring(5);
-          final current = ref.read(providerPolicyControllerProvider);
-          final uri = current.enabled.contains(provider)
-              ? publicProviderPage(provider, item.links[provider]) : null;
-          if (uri != null) {
-            try {
-              if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
-            } catch (_) {
-              // Never include the URL or raw platform error in the message.
-            }
-          }
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(l.couldNotOpenThisLink)),
-            );
-          }
-          return;
-        }
-        if (action == 'sources') {
-          await sourcePicker?.call(context, item);
-          return;
-        }
-        if (action == 'details') {
-          showDetail(context, item);
-          return;
-        }
-        final detail = entry ?? controller.entryFor(item);
-        if (action == 'clear') {
-          try {
-            await controller.clear(detail);
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    AppLocalizations.of(context)!.itemCacheCleared,
-                  ),
-                ),
-              );
-            }
-          } catch (_) {
-            if (context.mounted) {
-              ScaffoldMessenger.of(
-                context,
-              ).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context)!.itemCacheClearFailed)));
-            }
-          }
-          return;
-        }
-        if (action == 'inspect') {
-          final report = controller.report(detail);
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => Scaffold(
-                appBar: AppBar(title: Text(labels[action]!)),
-                body: SingleChildScrollView(
-                  padding: const EdgeInsets.all(16),
-                  child: SelectableText(report),
-                ),
-              ),
+
+    final related = [
+      if (entry != null && !possible && item.kind != MusicKind.artist)
+        for (final kind in [MusicKind.artist, if (track) MusicKind.album])
+          for (final row
+              in entry!
+                  .rows(kind)
+                  .where(
+                    (row) =>
+                        row.links.keys.any(selection.enabled.contains) &&
+                        row.source['candidate'] != true &&
+                        !(row.matchStatus?.startsWith('possible') ?? false),
+                  )
+                  .take(2))
+            ItemMenuAction(
+              kind == MusicKind.artist
+                  ? l.viewKnownArtist(row.name)
+                  : l.viewKnownAlbum(row.name),
+              kind == MusicKind.artist ? AppIcons.user : AppIcons.disc,
+              () {
+                if (row.links.keys.any(
+                  ref.read(providerPolicyControllerProvider).enabled.contains,
+                )) {
+                  showDetail(context, row);
+                }
+              },
             ),
-          );
-          return;
-        }
-        final work = controller.refresh(detail, action);
-        if (entry == null) {
-          openDetailEntry(context, detail);
-        }
-        await work;
-      },
+    ];
+    final more = <ItemMenuAction>[
+      if (sourcePicker != null && !detail && !player)
+        ItemMenuAction(
+          l.sourceSelection,
+          AppIcons.headphones,
+          () => sourcePicker(context, item),
+        ),
+      if (related.isNotEmpty)
+        ItemMenuAction.group(
+          l.contextRelated,
+          AppIcons.forward(context),
+          related,
+        ),
+      ..._artworkActions(context, ref),
+      if (pages.length == 1) pages.single,
+      if (pages.length > 1)
+        ItemMenuAction.group(
+          l.contextProviderPages,
+          AppIcons.arrowSquareOut,
+          pages,
+        ),
+    ];
+    final advanced = <ItemMenuAction>[
+      for (final (id, label, icon) in [
+        ('refresh', l.refreshDetails, AppIcons.arrowClockwise),
+        ('missing', l.resolveMissingSources, AppIcons.search),
+        ('scratch', l.searchAgainFromScratch, AppIcons.arrowsClockwise),
+      ])
+        ItemMenuAction(label, icon, () => _technical(context, ref, id)),
+      if (pages.isNotEmpty)
+        ItemMenuAction.group(
+          l.contextRefreshProviders,
+          AppIcons.arrowClockwise,
+          [
+            for (final p in selection.priority)
+              if (selection.enabled.contains(p) &&
+                  publicProviderPage(p, item.links[p]) != null)
+                ItemMenuAction(
+                  l.refreshProvider(providerNames[p] ?? p),
+                  AppIcons.arrowClockwise,
+                  () => _technical(context, ref, p),
+                ),
+          ],
+        ),
+      ItemMenuAction(
+        l.clearItemCache,
+        AppIcons.database,
+        () => _technical(context, ref, 'clear'),
+      ),
+      ItemMenuAction(
+        l.viewDiagnostics,
+        AppIcons.info,
+        () => _technical(context, ref, 'inspect'),
+      ),
+    ];
+
+    return ContextActionsButton(
+      key: menuKey,
+      title: item.name,
+      subtitle: item.artists.join(', '),
+      artwork: _ItemMenuArtwork(
+        item: item,
+        preferredProvider: preferredProvider,
+      ),
+      actions: [
+        if (playable && !detail && !player && !queue)
+          ItemMenuAction(
+            direct ? l.play : l.findPlayableSource,
+            AppIcons.play,
+            onPlay ??
+                () => ref
+                    .read(playbackControllerProvider.notifier)
+                    .playTrack(item),
+          ),
+        if (onPlay != null && item.kind == MusicKind.album) ...[
+          ItemMenuAction(l.contextPlayAlbum, AppIcons.play, onPlay),
+          if (onShuffleAlbum != null)
+            ItemMenuAction(
+              l.contextShuffleAlbum,
+              AppIcons.shuffle,
+              onShuffleAlbum,
+            ),
+        ],
+        if (hasDestination)
+          ItemMenuAction(
+            l.collectionAdd,
+            AppIcons.collection,
+            () => openAddToCollection(
+              context,
+              ref,
+              item,
+              preferredProvider: preferredProvider,
+            ),
+          ),
+        if (playable && !queue && !possible) ...[
+          ItemMenuAction(
+            l.queuePlayNext,
+            AppIcons.playNext,
+            () => _addToQueue(context, ref, next: true),
+          ),
+          ItemMenuAction(
+            l.queueAdd,
+            AppIcons.queue,
+            () => _addToQueue(context, ref, next: false),
+          ),
+        ],
+        if (saved?.enabled == true && saved!.phase != SavedItemPhase.saved)
+          ItemMenuAction(
+            saved.label(l, item.kind),
+            saved.icon(item.kind),
+            () => performSavedItemAction(context, ref, item, saved),
+          ),
+        if (!detail && !possible)
+          ItemMenuAction(
+            switch (item.kind) {
+              MusicKind.track => l.contextTrackDetails,
+              MusicKind.album => l.contextAlbumDetails,
+              MusicKind.artist => l.contextArtistDetails,
+            },
+            AppIcons.forward(context),
+            () => showDetail(context, item),
+          ),
+        if (more.isNotEmpty)
+          ItemMenuAction.group(l.contextMore, AppIcons.dotsThree, more),
+        if (!possible && item.links.keys.any(selection.enabled.contains))
+          ItemMenuAction.group(l.settingsAdvanced, AppIcons.settings, advanced),
+        if (saved?.enabled == true && saved!.phase == SavedItemPhase.saved)
+          ItemMenuAction(
+            saved.label(l, item.kind),
+            saved.icon(item.kind),
+            () => performSavedItemAction(context, ref, item, saved),
+            destructive: true,
+          ),
+        ?remove,
+      ],
     );
+  }
+
+  List<ItemMenuAction> _artworkActions(BuildContext context, WidgetRef ref) {
+    if (item.kind == MusicKind.artist ||
+        ref.watch(libraryRepositoryProvider) is! LibraryEditingRepository ||
+        ref.watch(libraryEditorProvider)) {
+      return const [];
+    }
+    final reference = savedItemReference(
+      item,
+      ref.watch(providerPolicyControllerProvider),
+      preferredProvider: preferredProvider,
+    );
+    if (reference == null) return const [];
+    final snapshot = ref.watch(librarySnapshotProvider).asData?.value;
+    final saved = snapshot?.entryFor(reference);
+    if (saved == null || saved.referenceUnavailable) return const [];
+    final l = AppLocalizations.of(context)!;
+    Future<void> edit({required bool restore}) async {
+      try {
+        final bytes = restore ? null : await pickCustomCover();
+        if (!context.mounted || (!restore && bytes == null)) return;
+        await ref.read(libraryEditorProvider.notifier).setCover(saved, bytes);
+      } catch (_) {
+        if (context.mounted) _notice(context, l.libraryWriteFailed);
+      }
+    }
+
+    return [
+      ItemMenuAction(
+        l.contextChangeArtwork,
+        AppIcons.image,
+        () => edit(restore: false),
+      ),
+      if (snapshot?.coverFor(saved) != null)
+        ItemMenuAction(
+          l.contextRestoreArtwork,
+          AppIcons.arrowCounterClockwise,
+          () => edit(restore: true),
+        ),
+    ];
+  }
+
+  void _addToQueue(BuildContext context, WidgetRef ref, {required bool next}) {
+    final policy = ref.read(providerPolicyControllerProvider);
+    if (selectPlaybackSource(item, policy) == null &&
+        (!canDiscoverPlayback(item, policy) ||
+            ref.read(playbackDiscoveryEntryProvider) == null)) {
+      return;
+    }
+    ref.read(musicQueueProvider.notifier).add(item, next: next);
+    _notice(context, AppLocalizations.of(context)!.queueAdded);
+  }
+
+  Future<void> _openPage(
+    BuildContext context,
+    WidgetRef ref,
+    String provider,
+  ) async {
+    final policy = ref.read(providerPolicyControllerProvider);
+    final uri = policy.enabled.contains(provider)
+        ? publicProviderPage(provider, item.links[provider])
+        : null;
+    try {
+      if (uri != null &&
+          await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+        return;
+      }
+    } catch (_) {
+      // Platform errors can contain the original URL.
+    }
+    if (context.mounted) {
+      _notice(context, AppLocalizations.of(context)!.couldNotOpenThisLink);
+    }
+  }
+
+  Future<void> _technical(
+    BuildContext context,
+    WidgetRef ref,
+    String action,
+  ) async {
+    final enabled = ref.read(providerPolicyControllerProvider).enabled;
+    if (!item.links.keys.any(enabled.contains) ||
+        (providerNames.containsKey(action) && !enabled.contains(action))) {
+      return;
+    }
+    final controller = ref.read(itemActionsControllerProvider);
+    final target = entry ?? controller.entryFor(item);
+    final l = AppLocalizations.of(context)!;
+    if (action == 'clear') {
+      try {
+        await controller.clear(target);
+        if (context.mounted) _notice(context, l.itemCacheCleared);
+      } catch (_) {
+        if (context.mounted) _notice(context, l.itemCacheClearFailed);
+      }
+    } else if (action == 'inspect') {
+      final report = controller.report(target);
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: Text(l.viewDiagnostics)),
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: SelectableText(report),
+            ),
+          ),
+        ),
+      );
+    } else {
+      final work = controller.refresh(target, action);
+      if (entry == null) openDetailEntry(context, target);
+      await work;
+    }
+  }
+
+  void _notice(BuildContext context, String message) =>
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(SnackBar(content: Text(message)));
+}
+
+class _ItemMenuArtwork extends ConsumerWidget {
+  const _ItemMenuArtwork({required this.item, this.preferredProvider});
+  final MusicItem item;
+  final String? preferredProvider;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final artwork = PersonalArtwork(
+      access: ref.watch(artworkAccessProvider),
+      item: item,
+      size: 48,
+      preferredProvider: preferredProvider,
+    );
+    return item.kind == MusicKind.artist ? ClipOval(child: artwork) : artwork;
   }
 }

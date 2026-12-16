@@ -79,11 +79,20 @@ Future<void> performSavedItemAction(BuildContext context, WidgetRef ref,
     ref.invalidate(librarySnapshotProvider);
     return;
   }
+  if (ref.read(savedItemsControllerProvider)) return;
+  final l = AppLocalizations.of(context)!;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final saving = action.phase == SavedItemPhase.unsaved;
   try {
     await ref.read(savedItemsControllerProvider.notifier).setSaved(
-      item, action.reference!, saved: action.phase == SavedItemPhase.unsaved,
+      item, action.reference!, saved: saving,
       preferredProvider: preferredProvider,
     );
+    if (messenger?.mounted == true) {
+      messenger!.showSnackBar(SnackBar(content: Text(
+        saving ? l.collectionSaved : l.collectionRemovedFromLibrary,
+      )));
+    }
   } catch (_) {
     if (context.mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(

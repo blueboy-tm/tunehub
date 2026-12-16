@@ -13,6 +13,7 @@ class AdaptiveShell extends StatefulWidget {
     required this.recent,
     required this.settings,
     this.playlists,
+    this.library,
     required this.player,
   });
 
@@ -20,6 +21,7 @@ class AdaptiveShell extends StatefulWidget {
   final WidgetBuilder recent;
   final WidgetBuilder settings;
   final WidgetBuilder? playlists;
+  final WidgetBuilder? library;
   final Widget player;
 
   static const compactBreakpoint = 600.0;
@@ -37,7 +39,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
   @override
   void didUpdateWidget(AdaptiveShell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.playlists == null && _selected == 3) _selected = 0;
+    if (widget.library == null && widget.playlists == null && _selected == 3) {
+      _selected = 0;
+    }
   }
 
   void _select(int index) {
@@ -51,8 +55,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 
   Widget _destination(int index) {
     if (!_visited.contains(index)) return const SizedBox.shrink();
+    final personal = widget.library ?? widget.playlists;
     final builder = [widget.search, widget.recent, widget.settings,
-      if (widget.playlists != null) widget.playlists!][index];
+      ?personal][index];
     final active = index == _selected;
     return TickerMode(
       enabled: active,
@@ -80,12 +85,17 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final keyboardVisible = keyboardInset > 0;
     final destinations = [
-      (AppIcons.search, AppIcons.searchActive, l10n.search),
-      (AppIcons.history, AppIcons.historyActive, l10n.recentlyViewed),
-      (AppIcons.settings, AppIcons.settingsActive, l10n.settings),
-      if (widget.playlists != null)
-        (Icons.queue_music, Icons.queue_music, l10n.playlists),
+      (0, AppIcons.search, AppIcons.searchActive, l10n.search),
+      if (widget.library != null)
+        (3, AppIcons.library, AppIcons.libraryActive, l10n.libraryTitle)
+      else if (widget.playlists != null)
+        (3, AppIcons.queue, AppIcons.queue, l10n.playlists),
+      (1, AppIcons.history, AppIcons.historyActive, l10n.recentlyViewed),
+      (2, AppIcons.settings, AppIcons.settingsActive, l10n.settings),
     ];
+    final selectedDestination = destinations.indexWhere((entry) => entry.$1 == _selected);
+    void selectDestination(int index) => _select(destinations[index].$1);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxWidth < AdaptiveShell.compactBreakpoint;
@@ -128,14 +138,14 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                                   minExtendedWidth: 232,
                                   labelType: NavigationRailLabelType.none,
                                   scrollable: true,
-                                  selectedIndex: _selected,
-                                  onDestinationSelected: _select,
+                                  selectedIndex: selectedDestination,
+                                  onDestinationSelected: selectDestination,
                                   leading: Padding(
                                     padding: const EdgeInsets.symmetric(vertical: BrandSpace.xl),
                                     child: TuneHubLogo(compact: !extended, height: 40),
                                   ),
                                   destinations: [
-                                    for (final (icon, selected, label) in destinations)
+                                    for (final (_, icon, selected, label) in destinations)
                                       NavigationRailDestination(
                                         icon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(icon)),
                                         selectedIcon: Tooltip(message: label, excludeFromSemantics: true, child: Icon(selected)),
@@ -187,13 +197,13 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     removeTop: true,
                     child: NavigationBar(
                       key: const Key('shell-bottom-navigation'),
-                      selectedIndex: _selected,
-                      onDestinationSelected: _select,
+                      selectedIndex: selectedDestination,
+                      onDestinationSelected: selectDestination,
                       labelBehavior: MediaQuery.textScalerOf(context).scale(14) > 21
                           ? NavigationDestinationLabelBehavior.alwaysHide
                           : NavigationDestinationLabelBehavior.onlyShowSelected,
                       destinations: [
-                        for (final (icon, selected, label) in destinations)
+                        for (final (_, icon, selected, label) in destinations)
                           NavigationDestination(
                             icon: Icon(icon),
                             selectedIcon: Icon(selected),

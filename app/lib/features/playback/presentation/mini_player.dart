@@ -4,12 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
-import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/features/library/presentation/personal_artwork.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 
 import '../application/playback_controller.dart';
 import 'playback_controls.dart';
+import 'queue_sheet.dart';
 import '../application/playback_discovery.dart';
 import 'source_discovery_panel.dart';
 
@@ -85,7 +86,8 @@ class MiniPlayer extends ConsumerWidget {
                           contentPadding: EdgeInsets.zero,
                           leading: SizedBox.square(dimension: 48, child: AnimatedSwitcher(
                             duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 180),
-                            child: Artwork(key: ObjectKey(request), access: artwork, item: displayItem, size: 48,
+                            child: PersonalArtwork(key: ObjectKey(request), access: artwork, item: displayItem, size: 48,
+                                preferredProvider: request.source.provider,
                                 presentation: request.possible ? ArtworkContext.detail : ArtworkContext.thumbnail),
                           )),
                           trailing: narrow ? null : Icon(
@@ -112,6 +114,7 @@ class MiniPlayer extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: BrandSpace.md),
+                    if (MediaQuery.sizeOf(context).width >= 600) const QueueButton(),
                     PlaybackTransport(
                       view: view, controller: controller, showStop: !narrow,
                     ),

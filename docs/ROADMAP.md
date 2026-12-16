@@ -10,7 +10,7 @@ do not renumber completed work or reinterpret historical phase reports.
 | 1–4 | Core, discovery/provider integration, identity/catalog/artwork and architecture | Merged |
 | 5 | Extraction, managed runtimes, secure native audio/video, mobile background audio | Merged (development milestone) |
 | 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | Integrated 6.11 candidate. Dart 165 passed. Flutter 310 passed and 2 skipped. Native macOS fixture passed and unsigned iOS Debug built. Owner accepted Goal 6 on December 16, 2026; outstanding device/release evidence remains pending for Goal 9. |
-| 7 | [Music Library](goals/07/README.md) | In development — owner reports 29 scoped tests through 7.3; 7.4 candidate, validation pending |
+| 7 | [Music Library](goals/07/README.md) | 7.5C candidate — Flutter 391 passed and 2 skipped, root Dart 167 passed. Owner review and native smoke pending |
 | 8 | [Recommendation & Queue](goals/07-09.md#goal-8--recommendation--queue) | Planned |
 | 9 | [Production Release](goals/07-09.md#goal-9--production-release) | Planned |
 

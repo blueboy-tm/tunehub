@@ -1,5 +1,7 @@
 import 'package:tunehub_core/tunehub_core.dart';
 
+import 'custom_cover.dart';
+
 /// An explicit provider page, not a claim of cross-provider identity.
 class LibraryReference {
   final MusicKind kind;
@@ -173,6 +175,7 @@ class LibraryEntry {
   final LibraryIdentity? identity;
   final String? nativeId;
   final bool referenceUnavailable;
+  final CustomCover? cover;
 
   LibraryEntry({
     required this.id,
@@ -183,10 +186,12 @@ class LibraryEntry {
     this.identity,
     this.nativeId,
     this.referenceUnavailable = false,
+    this.cover,
   }) : artists = List.unmodifiable(artists), addedAt = addedAt.toUtc() {
     final proof = identity;
     final native = nativeId;
     if (id <= 0 || name.trim().isEmpty ||
+        (cover != null && reference.kind == MusicKind.artist) ||
         (proof != null && !proof.contains(reference)) ||
         (native != null && RegExp(r'^[A-Za-z0-9:_-]{1,160}$').matchAsPrefix(native)?.end != native.length) ||
         (referenceUnavailable && (native == null || proof != null))) {
@@ -197,14 +202,27 @@ class LibraryEntry {
   LibraryEntry withIdentity(LibraryIdentity? proof) => LibraryEntry(
     id: id, reference: reference, name: name, artists: artists,
     addedAt: addedAt, identity: proof, nativeId: nativeId,
-    referenceUnavailable: referenceUnavailable,
+    referenceUnavailable: referenceUnavailable, cover: cover,
   );
 
   LibraryEntry observeNativeId(String observed) => LibraryEntry(
     id: id, reference: reference, name: name, artists: artists, addedAt: addedAt,
     nativeId: nativeId ?? observed,
     referenceUnavailable: referenceUnavailable || (nativeId != null && nativeId != observed),
+    cover: cover,
   );
+
+  LibraryEntry withCover(CustomCover? next) => LibraryEntry(
+    id: id, reference: reference, name: name, artists: artists,
+    addedAt: addedAt, identity: identity, nativeId: nativeId,
+    referenceUnavailable: referenceUnavailable, cover: next,
+  );
+
+  Set<String> get referenceKeys => {
+    reference.key,
+    for (final member in identity?.members ?? const <LibraryIdentityMember>[])
+      member.reference.key,
+  };
 
   /// Keep unavailable entries in the snapshot. Project only enabled verified
   /// references in policy order, with no network or persisted policy mutation.
@@ -234,6 +252,7 @@ class LibraryEntry {
     'added_at': addedAt.toIso8601String(),
     if (nativeId != null) 'native_id': nativeId,
     if (referenceUnavailable) 'reference_unavailable': true,
+    if (cover != null) 'cover_png': cover!.encoded,
   };
 
   factory LibraryEntry.fromJson(Json json) => LibraryEntry(
@@ -244,6 +263,8 @@ class LibraryEntry {
     addedAt: DateTime.parse(json['added_at'] as String),
     nativeId: json['native_id'] as String?,
     referenceUnavailable: json['reference_unavailable'] as bool? ?? false,
+    cover: json['reference'] is Map && (json['reference'] as Map)['kind'] != 'artist'
+        ? CustomCover.read(json['cover_png']) : null,
   );
 }
 
@@ -277,7 +298,9 @@ class LibrarySnapshot {
 
   /// The oldest assigned local ID represents a group. Explicit saves remain
   /// separate on disk so a later contradiction can split without data loss.
-  List<LibraryEntry> get entries {
+  late final List<LibraryEntry> entries = _projectEntries();
+
+  List<LibraryEntry> _projectEntries() {
     final sorted = [...savedEntries]..sort((a, b) => a.id.compareTo(b.id));
     final seen = <LibraryIdentity>{};
     final result = <LibraryEntry>[];
@@ -299,6 +322,26 @@ class LibrarySnapshot {
   };
 
   LibraryEntry? entryFor(LibraryReference reference) => _entriesByReference[reference.key];
+
+  /// The oldest explicit covered save wins while identities are grouped.
+  /// Keep each original override on its own save so a later split restores
+  /// its original artwork. A cover is not proof of an identity.
+  late final Map<int, CustomCover> _covers = _projectCovers();
+
+  Map<int, CustomCover> _projectCovers() {
+    final result = <int, CustomCover>{};
+    final sorted = [...savedEntries]..sort((a, b) => a.id.compareTo(b.id));
+    for (final entry in sorted) {
+      final cover = entry.cover;
+      final visible = entryFor(entry.reference);
+      if (cover != null && visible != null) {
+        result.putIfAbsent(visible.id, () => cover);
+      }
+    }
+    return Map.unmodifiable(result);
+  }
+
+  CustomCover? coverFor(LibraryEntry entry) => _covers[entry.id];
 
   /// Merge overlapping compatible evidence. If an incoming proof conflicts,
   /// discard the old overlapping group(s), not the explicit personal saves.

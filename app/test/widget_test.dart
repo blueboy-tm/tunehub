@@ -398,7 +398,7 @@ void main() {
     await tester.ensureVisible(tile);
     await tester.longPress(find.descendant(of: tile, matching: find.byType(ListTile)));
     await tester.pumpAndSettle();
-    expect(find.text('View details'), findsOneWidget);
+    expect(find.text('View track details'), findsOneWidget);
     expect(find.text('Play'), findsNothing);
     expect(provider.queries, ['Song']);
     expect(provider.lookups, 0);
@@ -450,7 +450,7 @@ void main() {
     final calls = List.of(provider.queries);
     final artists = find.byKey(const ValueKey(('search-section', MusicKind.artist)));
     final releases = find.byKey(const ValueKey(('search-section', MusicKind.album)));
-    final tracks = find.byKey(const ValueKey(('search-section', MusicKind.track)));
+    final tracks = find.byKey(const ValueKey(('search-section', MusicKind.track)), skipOffstage: false);
     expect(artists, findsOneWidget);
     expect(releases, findsOneWidget);
     expect(tracks, findsOneWidget);
@@ -460,7 +460,7 @@ void main() {
     final artistRail = find.byKey(const PageStorageKey(('search-rail', MusicKind.artist)));
     final releaseRail = find.byKey(const PageStorageKey(('search-rail', MusicKind.album)));
     final vertical = find.descendant(
-      of: find.byKey(const PageStorageKey(('search-scroll', 'Mix', null, null))),
+      of: find.byKey(const PageStorageKey<(String, String, MusicKind?, ReleaseType?)>(('search-scroll', 'Mix', null, null))),
       matching: find.byWidgetPredicate((widget) =>
           widget is Scrollable && axisDirectionToAxis(widget.axisDirection) == Axis.vertical),
     );
@@ -490,7 +490,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(releasePosition.pixels, greaterThan(0));
     expect(provider.queries, calls);
-    final more = find.byKey(const ValueKey(('search-view-more', MusicKind.artist)));
+    final more = find.byKey(const ValueKey(('search-view-more', MusicKind.artist)), skipOffstage: false);
     await tester.ensureVisible(more);
     await tester.pumpAndSettle();
     await tester.tap(more);
@@ -498,7 +498,7 @@ void main() {
     expect(artists, findsNothing);
     expect(find.widgetWithText(ChoiceChip, 'Artists'), findsOneWidget);
     expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Artists')).selected, isTrue);
-    final scroll = find.byKey(const PageStorageKey(('search-scroll', 'Mix', MusicKind.artist, null)));
+    final scroll = find.byKey(const PageStorageKey<(String, String, MusicKind?, ReleaseType?)>(('search-scroll', 'Mix', MusicKind.artist, null)));
     await tester.scrollUntilVisible(find.widgetWithText(ItemTile, hiddenArtist), 160,
       scrollable: find.descendant(of: scroll, matching: find.byType(Scrollable)));
     expect(find.widgetWithText(ItemTile, hiddenArtist), findsOneWidget);

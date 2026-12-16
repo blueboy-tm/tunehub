@@ -51,6 +51,23 @@ abstract final class AppIcons {
   static const IconData searchActive = PhosphorIconsFill.magnifyingGlass;
   static const IconData historyActive = PhosphorIconsFill.clockCounterClockwise;
   static const IconData settingsActive = PhosphorIconsFill.gearSix;
+  static const IconData library = PhosphorIconsRegular.musicNotes;
+  static const IconData libraryActive = PhosphorIconsFill.musicNotes;
+  static const IconData previous = Icons.skip_previous;
+  static const IconData next = Icons.skip_next;
+  static const IconData repeat = PhosphorIconsRegular.repeat;
+  static const IconData repeatOnce = PhosphorIconsRegular.repeatOnce;
+  static const IconData filter = PhosphorIconsRegular.funnelSimple;
+  static const IconData collection = PhosphorIconsRegular.plusCircle;
+  static const IconData queue = PhosphorIconsRegular.queue;
+  static const IconData playNext = PhosphorIconsRegular.skipForward;
+  static const IconData shuffle = PhosphorIconsRegular.shuffle;
+  static const IconData image = PhosphorIconsRegular.image;
+  static const IconData edit = PhosphorIconsRegular.pencilSimple;
+  static const IconData trash = PhosphorIconsRegular.trash;
+  static const IconData playing = PhosphorIconsRegular.waveform;
+  static const IconData list = PhosphorIconsRegular.listBullets;
+  static const IconData grid = PhosphorIconsRegular.squaresFour;
   static IconData forward(BuildContext context) =>
       Directionality.of(context) == TextDirection.rtl ? caretLeft : caretRight;
 }

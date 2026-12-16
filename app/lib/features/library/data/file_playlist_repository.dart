@@ -90,6 +90,7 @@ class FilePlaylistRepository implements PlaylistRepository {
     final selected = before.find(id);
     if (selected == null) throw StateError('Playlist unavailable');
     final after = change(selected, before.nextId);
+    if (identical(after, selected)) return;
     await _write(PlaylistSnapshot(nextId: before.nextId + (allocate ? 1 : 0),
         playlists: [for (final p in before.playlists) p.id == id ? after : p]));
   });
@@ -107,21 +108,26 @@ class FilePlaylistRepository implements PlaylistRepository {
 
   @override
   Future<void> addTrack(int id, MusicItem item, LibraryReference reference,
-      {required Set<String> enabled}) {
+      {required Set<String> enabled, bool allowDuplicate = true}) {
     if (item.kind != MusicKind.track || reference.kind != MusicKind.track ||
         !enabled.contains(reference.provider) ||
         item.links[reference.provider] != reference.url) {
       throw ArgumentError('An explicit enabled track is required');
     }
-    final proof = identityFor?.call(reference);
     final name = item.name;
     final artists = List<String>.of(item.artists);
     return _edit(id, (p, slot) {
+      final proof = identityFor?.call(reference);
       var recording = LibrarySnapshot(nextId: slot + 1, entries: [
         LibraryEntry(id: slot, reference: reference, name: name,
             artists: artists, addedAt: _clock()),
       ]);
       if (proof != null && proof.contains(reference)) recording = recording.reconcile(proof);
+      final keys = recording.entries.single.referenceKeys;
+      if (!allowDuplicate && p.tracks.any((track) =>
+          track.entry.referenceKeys.intersection(keys).isNotEmpty)) {
+        return p;
+      }
       return p.copy(tracks: [...p.tracks, PlaylistTrack(recording)]);
     }, allocate: true);
   }

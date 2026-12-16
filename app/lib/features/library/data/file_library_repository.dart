@@ -1,15 +1,17 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:tunehub_core/tunehub_core.dart';
 
+import '../domain/custom_cover.dart';
 import '../domain/library_entry.dart';
 import '../domain/library_repository.dart';
 
 /// One instance per process/file. Unlike discovery caches, never evicts data.
 /// Serialize operations and replace the document only after a staged write.
-class FileLibraryRepository implements LibraryRepository {
+class FileLibraryRepository implements LibraryRepository, LibraryEditingRepository {
   final File file;
   final DateTime Function() _clock;
   Future<void> _pending = Future.value();
@@ -138,6 +140,47 @@ class FileLibraryRepository implements LibraryRepository {
     final anchors = Set<String>.of(valid);
     final rejected = Set<String>.of(contradicted);
     return _updateIdentity((snapshot) => snapshot.invalidate(kind, anchors, rejected));
+  }
+
+  LibraryEntry _visibleEntry(LibrarySnapshot snapshot, int id, Set<String> keys) {
+    final selected = snapshot.entries.where((e) => e.id == id).firstOrNull;
+    if (selected == null || selected.referenceKeys.length != keys.length ||
+        !selected.referenceKeys.containsAll(keys)) {
+      throw StateError('Saved item changed during editing');
+    }
+    return selected;
+  }
+
+  @override
+  Future<bool> removeVisibleEntry(int id, Set<String> expectedKeys) {
+    final keys = Set<String>.of(expectedKeys);
+    return _enqueue(() async {
+      final snapshot = await _load();
+      return _remove(snapshot, _visibleEntry(snapshot, id, keys));
+    });
+  }
+
+  @override
+  Future<void> setCover(int id, Set<String> expectedKeys, Uint8List? png) {
+    final keys = Set<String>.of(expectedKeys);
+    final cover = png == null ? null : CustomCover.fromBytes(png);
+    return _enqueue(() async {
+      final before = await _load();
+      final selected = _visibleEntry(before, id, keys);
+      if (selected.reference.kind == MusicKind.artist) {
+        throw StateError('Artist covers are not supported');
+      }
+      final group = before.identityFor(selected.reference);
+      final next = [for (final entry in before.savedEntries)
+        if (entry.id == selected.id)
+          entry.withCover(cover)
+        else if (cover == null && group?.contains(entry.reference) == true)
+          entry.withCover(null)
+        else entry,
+      ];
+      await _write(LibrarySnapshot(nextId: before.nextId, entries: next,
+          identities: before.identities));
+    });
   }
 
   Future<bool> _remove(LibrarySnapshot snapshot, LibraryEntry? selected) async {

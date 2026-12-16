@@ -3,14 +3,17 @@ import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
-import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
+import 'package:tunehub_app/features/library/application/library_editor.dart';
+import 'package:tunehub_app/features/library/presentation/personal_artwork.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/shared/widgets/context_actions.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
@@ -96,11 +99,17 @@ class ItemTile extends ConsumerStatefulWidget {
   final MusicItem item;
   final int? position;
   final bool compact;
+  final List<MusicItem>? playbackContext;
+  final int? playbackIndex;
+  final String? playbackLabel;
   const ItemTile({
     super.key,
     required this.item,
     this.position,
     this.compact = false,
+    this.playbackContext,
+    this.playbackIndex,
+    this.playbackLabel,
   });
 
   @override
@@ -108,7 +117,7 @@ class ItemTile extends ConsumerStatefulWidget {
 }
 
 class _ItemTileState extends ConsumerState<ItemTile> {
-  final _menuKey = GlobalKey<PopupMenuButtonState<String>>();
+  final _menuKey = GlobalKey<ContextActionsButtonState>();
 
   @override
   Widget build(BuildContext context) {
@@ -117,7 +126,8 @@ class _ItemTileState extends ConsumerState<ItemTile> {
     final l = AppLocalizations.of(context)!;
     final selection = ref.watch(providerPolicyControllerProvider);
     final access = ref.watch(artworkAccessProvider);
-    final playable = selectPlaybackSource(item, selection) != null;
+    final playable = selectPlaybackSource(item, selection) != null ||
+      (canDiscoverPlayback(item, selection) && ref.watch(playbackDiscoveryEntryProvider) != null);
     final (current, playing) = widget.compact && item.kind == MusicKind.track
         ? ref.watch(playbackControllerProvider.select((view) {
             final source = view.request?.source;
@@ -135,7 +145,14 @@ class _ItemTileState extends ConsumerState<ItemTile> {
           ArtworkContext.thumbnail),
       ArtworkContext.thumbnail,
     ).firstOrNull;
-    final actions = ItemActions(item: item, menuKey: _menuKey);
+    final hasCover = ref.watch(personalCoverProvider((item, null))) != null;
+    void play() {
+      final controller = ref.read(playbackControllerProvider.notifier);
+      final items = widget.playbackContext, index = widget.playbackIndex;
+      if (items != null && index != null) { controller.playCollection(items, index, context: widget.playbackLabel); }
+      else { controller.playTrack(item); }
+    }
+    final actions = ItemActions(item: item, menuKey: _menuKey, onPlay: play);
     final subtitle = [
       if (current) playing ? l.playingThisTrack : l.currentTrack,
       if (item.kind == MusicKind.track && !playable) l.noPlayableSource,
@@ -145,20 +162,20 @@ class _ItemTileState extends ConsumerState<ItemTile> {
     ].join('\n');
     final providers = selection.priority.where(item.links.containsKey).toList();
     return GestureDetector(
-      onSecondaryTap: () => _menuKey.currentState?.showButtonMenu(),
+      onSecondaryTap: () => _menuKey.currentState?.open(),
       child: ListTile(
       selected: current,
       shape: widget.compact ? RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(BrandRadius.card)) : null,
       selectedTileColor: Theme.of(context).colorScheme.primary.withValues(alpha: .08),
-      leading: position == null || image != null
-          ? Artwork(access: access, item: item, size: 44)
+      leading: position == null || image != null || hasCover
+          ? PersonalArtwork(access: access, item: item, size: 44)
           : SizedBox(
               width: 32,
               child: Text(MaterialLocalizations.of(context).formatDecimal(position), textAlign: TextAlign.center),
             ),
       title: Text(
-        position != null && image != null
+        position != null && (image != null || hasCover)
             ? AppLocalizations.of(context)!.numberedTrack(position, item.name)
             : item.name,
       ),
@@ -210,17 +227,15 @@ class _ItemTileState extends ConsumerState<ItemTile> {
                       controller.play();
                     }
                   } else {
-                    controller.playTrack(item);
+                    play();
                   }
                 },
               ),
               actions,
             ])
           : actions,
-      onTap: playable
-          ? () => ref.read(playbackControllerProvider.notifier).playTrack(item)
-          : () => showDetail(context, item),
-      onLongPress: () => _menuKey.currentState?.showButtonMenu(),
+      onTap: playable ? play : () => showDetail(context, item),
+      onLongPress: () => _menuKey.currentState?.open(),
       ),
     );
   }

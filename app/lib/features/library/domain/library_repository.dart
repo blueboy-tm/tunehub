@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:tunehub_core/tunehub_core.dart';
 
 import 'library_entry.dart';
@@ -23,4 +25,11 @@ abstract interface class LibraryRepository {
 
   /// Resolve the exact reference against the latest durable group atomically.
   Future<bool> removeReference(LibraryReference reference);
+}
+
+/// Optional capability for personal cover edits on the current visible save.
+/// Exact group keys are rechecked at the durable write boundary.
+abstract interface class LibraryEditingRepository {
+  Future<void> setCover(int id, Set<String> expectedKeys, Uint8List? png);
+  Future<bool> removeVisibleEntry(int id, Set<String> expectedKeys);
 }

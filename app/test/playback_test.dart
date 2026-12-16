@@ -18,6 +18,7 @@ import 'package:tunehub_app/features/settings/application/provider_policy_contro
 import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dart';
 import 'package:tunehub_app/features/media_extraction/application/media_extractor.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/application/music_queue.dart';
 import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
@@ -191,6 +192,51 @@ class SoundCloudFirstPolicy extends FakePolicy {
 }
 
 void main() {
+  test('completion advances once, preserving duplicate occurrences and manual priority', () async {
+    final players = <FakeBackend>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final backend = FakeBackend();
+        players.add(backend);
+        return backend;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final queue = container.read(musicQueueProvider.notifier);
+    final a = track('First', {'SC': sc});
+    final manual = track('Manual', {'YM': ym});
+    queue.add(manual, next: true);
+    final candidate = track('Tentative', {'SC': 'https://soundcloud.com/fixture/tentative'},
+      source: const {'candidate': true});
+    await controller.playCollection([a, candidate, a], 0, playlistId: 4, slotIds: [11, 13, 12]);
+    final first = container.read(musicQueueProvider).current!;
+    expect(first.playlistSlot?.slotId, 11);
+    final done = Completer<void>();
+    final sub = container.listen(playbackControllerProvider, (_, value) {
+      if (value.phase == PlaybackPhase.active && value.request?.item.name == 'Manual' &&
+          !done.isCompleted) {
+        done.complete();
+      }
+    });
+    addTearDown(sub.close);
+    const completed = PlaybackSnapshot(ready: true, completed: true, duration: Duration(minutes: 3));
+    players.single.emit(completed);
+    players.single.emit(completed);
+    await done.future.timeout(const Duration(seconds: 1));
+    expect(players, hasLength(2));
+    expect(container.read(musicQueueProvider).upcoming.map((entry) => entry.playlistSlot?.slotId), [13, 12]);
+    await controller.previousTrack();
+    expect(container.read(musicQueueProvider).current!.id, first.id);
+    await controller.nextTrack();
+    await controller.nextTrack();
+    expect(container.read(musicQueueProvider).current!.playlistSlot?.slotId, 12);
+    await controller.stop();
+  });
+
+
   test('preview formats are excluded even when higher quality; short tracks remain playable', () {
     final preview = format('hls_aac_160k_preview', audio: 'aac',
         protocol: 'm3u8_native', abr: 160);

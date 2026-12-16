@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:tunehub_core/tunehub_core.dart';
 
+import 'custom_cover.dart';
 import 'library_entry.dart';
 
 /// Each occurrence has its own stable slot ID and independent save intent.
@@ -35,7 +36,7 @@ class PlaylistTrack {
 /// A small normalized PNG is kept inside the independent atomic document.
 /// Never retain the original external path, filename or EXIF metadata.
 class PersonalPlaylist {
-  static const maxCoverBytes = 2 * 1024 * 1024;
+  static const maxCoverBytes = CustomCover.maxBytes;
   final int id;
   final String name;
   final DateTime createdAt;
@@ -66,19 +67,7 @@ class PersonalPlaylist {
   }
 
   /// The importer produces a bounded PNG. Validate again at the store boundary.
-  static void validatePng(Uint8List bytes) {
-    const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-    if (bytes.length < 33 || bytes.length > maxCoverBytes ||
-        !List.generate(8, (i) => bytes[i] == signature[i]).every((v) => v) ||
-        String.fromCharCodes(bytes.sublist(12, 16)) != 'IHDR') {
-      throw const FormatException('Invalid playlist cover');
-    }
-    final header = ByteData.sublistView(bytes);
-    final width = header.getUint32(16), height = header.getUint32(20);
-    if (width < 1 || height < 1 || width > 512 || height > 512) {
-      throw const FormatException('Invalid playlist cover dimensions');
-    }
-  }
+  static void validatePng(Uint8List bytes) => CustomCover.validatePng(bytes);
 
   Uint8List? get coverBytes => cover == null ? null : base64Decode(cover!);
 

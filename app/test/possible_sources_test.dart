@@ -429,6 +429,9 @@ void main() {
       fixture.music.cards = [];
       await tester.tap(find.byTooltip('Item actions'));
       await tester.pumpAndSettle();
+      expect(find.text('Resolve missing sources'), findsNothing);
+      await tester.tap(find.text('Advanced'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Resolve missing sources'));
       await tester.pumpAndSettle();
       expect(find.text('Possible Sources'), findsNothing);

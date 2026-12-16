@@ -14,6 +14,7 @@ import '../features/library/domain/playlist_repository.dart';
 import '../features/history/domain/listening_history_repository.dart';
 import '../features/history/application/listening_history_controller.dart';
 import '../features/library/application/playlists_controller.dart';
+import '../features/library/presentation/library_page.dart';
 import '../features/library/presentation/playlists_page.dart';
 import '../features/playback/application/background_playback.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
@@ -198,6 +199,8 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
         search: (_) => HomeScreen(searchFocus: _searchFocus),
         recent: (_) => const RecentlyViewed(),
         settings: (_) => const SettingsScreen(),
+        library: ref.watch(libraryRepositoryProvider) == null
+            ? null : (_) => const LibraryPage(),
         playlists: ref.watch(playlistRepositoryProvider) == null
             ? null : (_) => const PlaylistsPage(),
         player: MiniPlayer(onOpen: _openNowPlaying),

@@ -20,6 +20,7 @@ import '../domain/quality_policy.dart';
 import '../../discovery/application/detail_entry.dart';
 import '../../history/application/listening_history_controller.dart';
 import '../../history/application/listening_recorder.dart';
+import 'music_queue.dart';
 
 typedef ResolvePlayback =
     Future<ExtractedMedia> Function(PlaybackSource source);
@@ -518,7 +519,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       _detachDiscovery();
       final request = state.request;
       if (request != null && !next.enabled.contains(request.source.provider)) {
-        unawaited(stop());
+        unawaited(stop(clearQueue: false));
       } else {
         if (request != null && !request.possible) {
           unawaited(_discover(request.item, finding: false, retry: false));
@@ -596,6 +597,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       await switchSource(provider, url);
       return;
     }
+    ref.read(musicQueueProvider.notifier).start([selectedItem], 0);
     _detachDiscovery();
     final start = _start(PlaybackRequest(selectedItem, source),
         sourceMode: SourceSelectionMode.manual);
@@ -603,7 +605,61 @@ class PlaybackController extends Notifier<PlaybackView> {
     await start;
   }
 
-  Future<void> playTrack(MusicItem item) => _playTrack(item);
+  bool _queueEligible(MusicItem item) {
+    final policy = ref.read(providerPolicyControllerProvider);
+    return selectPlaybackSource(item, policy) != null ||
+        (canDiscoverPlayback(item, policy) && ref.read(playbackDiscoveryEntryProvider) != null);
+  }
+
+  bool _automaticQueueEligible(MusicItem item) =>
+      item.source['candidate'] != true &&
+      !(item.matchStatus?.startsWith('possible') ?? false) &&
+      _queueEligible(item);
+
+  Future<void> playTrack(MusicItem item) => playCollection([item], 0);
+
+  Future<void> playAll(List<MusicItem> items, {
+    String? context, bool shuffle = false, int? playlistId, List<int>? slotIds,
+  }) async {
+    final order = List<int>.generate(items.length, (index) => index);
+    if (shuffle) order.shuffle();
+    final first = order.where((i) => _automaticQueueEligible(items[i])).firstOrNull;
+    if (first == null) return;
+    await playCollection(items, first, context: context, shuffle: shuffle,
+      playlistId: playlistId, slotIds: slotIds);
+  }
+
+  Future<void> playCollection(List<MusicItem> items, int index, {
+    String? context, bool shuffle = false, int? playlistId, List<int>? slotIds,
+  }) async {
+    if (index < 0 || index >= items.length || !_queueEligible(items[index])) return;
+    ref.read(musicQueueProvider.notifier).start(items, index, context: context, shuffle: shuffle,
+      playlistId: playlistId, slotIds: slotIds);
+    await _playTrack(items[index]);
+  }
+
+  Future<void> nextTrack({bool automatic = false}) async {
+    if (_disposed) return;
+    final queue = ref.read(musicQueueProvider);
+    if (automatic && queue.repeat == QueueRepeat.one && state.request != null && _enabled(state.request!)) {
+      await _start(state.request!, sourceMode: state.sourceMode);
+      return;
+    }
+    final next = ref.read(musicQueueProvider.notifier).advance(_automaticQueueEligible);
+    if (next != null) await _playTrack(next.item);
+  }
+
+  Future<void> previousTrack() async {
+    if (_disposed) return;
+    final next = ref.read(musicQueueProvider.notifier).back(_automaticQueueEligible);
+    if (next != null) await _playTrack(next.item);
+  }
+
+  bool _queueMatches(PlaybackRequest? request) {
+    final item = ref.read(musicQueueProvider).current?.item;
+    return item != null && request != null &&
+        item.links.entries.any((link) => request.item.links[link.key] == link.value);
+  }
 
   Future<void> _playTrack(MusicItem item, {bool retryDiscovery = false}) async {
     if (item.kind != MusicKind.track) return;
@@ -624,7 +680,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     // Cancel previous pending preparation, but leave an already working
     // session audible while a different track has no known playable source.
     if (source == null && (state.loading || state.switchingQuality)) {
-      unawaited(stop());
+      unawaited(stop(clearQueue: false));
     }
     _detachDiscovery();
     cancelSourceSwitch();
@@ -678,6 +734,11 @@ class PlaybackController extends Notifier<PlaybackView> {
       _detachDiscovery();
     }
     final source = PlaybackSource(provider, url, nativeId: id);
+    // An explicit possible source is a new single-track context, not an alias.
+    ref.read(musicQueueProvider.notifier).start([
+      MusicItem(kind: MusicKind.track, name: title, artists: artists, links: {provider: url},
+        source: const {'candidate': true}),
+    ], 0);
     await _start(
       PlaybackRequest(
         MusicItem(
@@ -1280,6 +1341,11 @@ class PlaybackController extends Notifier<PlaybackView> {
         if (_current(generation) && state.phase == PlaybackPhase.completed) {
           await _background?.deactivate();
         }
+      }).then((_) {
+        // Never await a new _start inside the serialized engine operation.
+        if (_current(generation) && state.phase == PlaybackPhase.completed && _queueMatches(state.request)) {
+          unawaited(nextTrack(automatic: true));
+        }
       }));
     }
   }
@@ -1316,7 +1382,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
 
-  Future<void> stop() {
+  Future<void> stop({bool clearQueue = true}) {
+    if (clearQueue) ref.read(musicQueueProvider.notifier).clear();
     _listening?.end();
     _detachDiscovery();
     _cancelQualitySwitch();

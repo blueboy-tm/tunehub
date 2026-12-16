@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
+import 'package:tunehub_app/shared/widgets/context_actions.dart';
+import 'package:tunehub_app/shared/widgets/item_actions.dart';
 
 import '../../settings/application/provider_policy_controller.dart';
 import '../application/listening_history_controller.dart';
@@ -63,7 +65,12 @@ class ListeningHistoryPage extends ConsumerWidget {
                 final local = event.lastPlayedAt.toLocal();
                 final date = localizations.formatMediumDate(local);
                 final time = localizations.formatTimeOfDay(TimeOfDay.fromDateTime(local));
-                return ListTile(key: ValueKey(event.id),
+                final menu = GlobalKey<ContextActionsButtonState>();
+                return GestureDetector(key: ValueKey(event.id),
+                  onSecondaryTap: item == null ? null : () => menu.currentState?.open(),
+                  child: ListTile(
+                  onLongPress: item == null ? null : () => menu.currentState?.open(),
+                  trailing: item == null ? null : ItemActions(item: item, menuKey: menu),
                   leading: const Icon(AppIcons.history),
                   title: Text(event.title),
                   subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -73,7 +80,7 @@ class ListeningHistoryPage extends ConsumerWidget {
                     if (item == null) Text(l.playlistTrackUnavailable),
                   ]),
                   onTap: item == null ? null : () => showDetail(context, item),
-                );
+                ));
               },
             );
           },

@@ -130,6 +130,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   );
                   final showPartial = items.isNotEmpty &&
                       (view.error != null || (!view.searching && view.hasProviderFailure));
+                  final trackContext = _kind == MusicKind.track ? items.map((row) => row.item).toList(growable: false) : null;
                   final indexes = {
                     for (final (index, row) in items.indexed)
                       ValueKey(row.id): index,
@@ -374,7 +375,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                               section: ('search', result.kind),
                                               identity: sorted.id,
                                               aliases: result.links.values.toSet(),
-                                              child: ItemTile(item: result, compact: true),
+                                              child: ItemTile(item: result, compact: true,
+                                                playbackContext: trackContext,
+                                                playbackIndex: index, playbackLabel: l.search),
                                             );
                                           },
                                         ),

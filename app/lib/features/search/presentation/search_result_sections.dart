@@ -15,6 +15,7 @@ import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/shared/widgets/context_actions.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 
 const searchSectionOrder = [MusicKind.artist, MusicKind.album, MusicKind.track];
@@ -70,6 +71,7 @@ class SearchResultSection extends StatelessWidget {
     final showMore = rows.length > limit ||
         (rail && rows.length * (tileWidth + BrandSpace.md) - BrandSpace.md > width);
 
+    final tracks = kind == MusicKind.track ? rows.map((row) => row.item).toList(growable: false) : null;
     Widget rowAt(int index) {
       final row = preview[index];
       return CatalogAnchorRow(
@@ -78,7 +80,9 @@ class SearchResultSection extends StatelessWidget {
         section: ('search', kind),
         identity: row.id,
         aliases: row.item.links.values.toSet(),
-        child: ItemTile(item: row.item, compact: true),
+        child: ItemTile(item: row.item, compact: true,
+          playbackContext: tracks,
+          playbackIndex: kind == MusicKind.track ? index : null, playbackLabel: title),
       );
     }
 
@@ -173,7 +177,7 @@ class _SearchArtworkCard extends ConsumerStatefulWidget {
 }
 
 class _SearchArtworkCardState extends ConsumerState<_SearchArtworkCard> {
-  final _menu = GlobalKey<PopupMenuButtonState<String>>();
+  final _menu = GlobalKey<ContextActionsButtonState>();
 
   @override
   Widget build(BuildContext context) {
@@ -191,8 +195,8 @@ class _SearchArtworkCardState extends ConsumerState<_SearchArtworkCard> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => showDetail(context, item),
-        onLongPress: () => _menu.currentState?.showButtonMenu(),
-        onSecondaryTap: () => _menu.currentState?.showButtonMenu(),
+        onLongPress: () => _menu.currentState?.open(),
+        onSecondaryTap: () => _menu.currentState?.open(),
         child: Padding(
           padding: const EdgeInsets.all(BrandSpace.sm),
           child: LayoutBuilder(builder: (context, constraints) {

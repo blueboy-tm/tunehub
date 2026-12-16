@@ -33,7 +33,7 @@ class PlaylistsController {
   Future<void> setCover(int id, Uint8List? png) => _repository.setCover(id, png);
 
   Future<void> addTrack(int id, MusicItem item, LibraryReference expected,
-      {String? preferredProvider}) async {
+      {String? preferredProvider, bool allowDuplicate = true}) async {
     final policy = _ref.read(providerPolicyControllerProvider);
     final selected = savedItemReference(item, policy, preferredProvider: preferredProvider);
     if (selected?.key != expected.key || item.kind != MusicKind.track) {
@@ -41,6 +41,6 @@ class PlaylistsController {
     }
     await _repository.addTrack(id, MusicItem(kind: item.kind, name: item.name,
         artists: item.artists, links: {expected.provider: expected.url}),
-        expected, enabled: policy.enabled);
+        expected, enabled: policy.enabled, allowDuplicate: allowDuplicate);
   }
 }

@@ -199,6 +199,7 @@ void main() {
           return const Scaffold(body: Text('Recent fixture'));
         },
         settings: (_) => const Scaffold(body: Text('Settings fixture')),
+        library: (_) => const Scaffold(body: Text('Library fixture')),
         player: const SizedBox(height: 40, child: Text('Player fixture')),
       ),
     ));
@@ -210,13 +211,20 @@ void main() {
     await tester.tap(find.byKey(const Key('open-detail-fixture')));
     await tester.pumpAndSettle();
     expect(find.text('Detail fixture'), findsOneWidget);
-    tester.widget<NavigationBar>(find.byType(NavigationBar)).onDestinationSelected!(1);
+    final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(bar.destinations.cast<NavigationDestination>().map((entry) => entry.label),
+        ['Search', 'Your library', 'Recently viewed', 'Settings']);
+    bar.onDestinationSelected!(1);
+    await tester.pumpAndSettle();
+    expect(find.text('Library fixture'), findsOneWidget);
+    bar.onDestinationSelected!(2);
     await tester.pumpAndSettle();
     expect(find.text('Recent fixture'), findsOneWidget);
     expect(find.text('Player fixture'), findsOneWidget);
     tester.view.physicalSize = const Size(1280, 840);
     await tester.pump();
     final rail = find.byKey(const Key('shell-rail'));
+    expect(tester.widget<NavigationRail>(rail).selectedIndex, 2);
     expect(tester.widget<NavigationRail>(rail).extended, isTrue);
     expect(tester.getSize(rail).width, 232);
     final expandedIconX = tester.getCenter(find.byIcon(AppIcons.historyActive)).dx;
