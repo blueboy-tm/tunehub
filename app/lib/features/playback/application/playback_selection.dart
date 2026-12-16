@@ -208,6 +208,7 @@ bool _playable(MediaFormat format, DateTime now) =>
     format.url.scheme == 'https' &&
     format.url.port == 443 &&
     !_drm(format.raw['has_drm']) &&
+    !format.isPreview &&
     !format.needsRefresh(now) &&
     const {
       null,

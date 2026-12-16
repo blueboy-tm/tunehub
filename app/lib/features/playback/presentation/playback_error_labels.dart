@@ -14,6 +14,7 @@ String extractionErrorLabel(AppLocalizations l10n, String code) => switch (code)
   'network_timeout' => l10n.extractionNetworkTimeout,
   'network_error' => l10n.extractionNetworkError,
   'no_formats' => l10n.extractionNoFormats,
+  'preview_only' => l10n.extractionPreviewOnly,
   'extractor_parse_error' => l10n.extractionExtractorParseError,
   'access_denied' => l10n.extractionAccessDenied,
   'service_unavailable' => l10n.extractionServiceUnavailable,

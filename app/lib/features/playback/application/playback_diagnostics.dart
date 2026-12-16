@@ -49,6 +49,7 @@ void logPlaybackFormat(String stage, MediaFormat format, DateTime now) {
         'vcodec=${field(format.raw['vcodec'], _codec)} '
         'abr_kbps=${bitrate(format.raw['abr'])} tbr_kbps=${bitrate(format.raw['tbr'])} '
         'kind=${resolution == null || resolution is String ? format.kind.name : 'unknown'} '
+        'preview=${format.isPreview} '
         'expiry=$expiryStatus drm=${format.raw['has_drm'] != null && format.raw['has_drm'] != false} '
         'headers=[${format.httpHeaders.keys.join(', ')}] cookies=${format.cookies.length}',
   );

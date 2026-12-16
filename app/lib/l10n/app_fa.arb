@@ -230,6 +230,7 @@
   "extractionNetworkTimeout": "مهلت اتصال به منبع پایان یافت.",
   "extractionNetworkError": "اتصال به منبع ممکن نبود.",
   "extractionNoFormats": "هیچ قالب رسانه‌ای قابل استفاده‌ای پیدا نشد.",
+  "extractionPreviewOnly": "این منبع فقط پیش‌نمایش ارائه می‌دهد. برای پخش آهنگ کامل، منبع در دسترس دیگری را انتخاب کنید.",
   "extractionExtractorParseError": "موتور استخراج نتوانست پاسخ منبع را تفسیر کند.",
   "extractionAccessDenied": "منبع دسترسی را رد کرد (HTTP 403).",
   "extractionServiceUnavailable": "منبع خطای سرور برگرداند (HTTP 5xx).",

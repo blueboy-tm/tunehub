@@ -1002,6 +1002,10 @@
   "@extractionNoFormats": {
     "description": "Extraction failure code: no_formats"
   },
+  "extractionPreviewOnly": "This source offers only a preview. Choose another available source for the full track.",
+  "@extractionPreviewOnly": {
+    "description": "Extraction failure code: preview_only; the source has no full recording"
+  },
   "extractionExtractorParseError": "The extraction engine could not interpret the source response.",
   "@extractionExtractorParseError": {
     "description": "Extraction failure code: extractor_parse_error"

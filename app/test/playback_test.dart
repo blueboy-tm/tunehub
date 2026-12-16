@@ -185,7 +185,89 @@ class DelayedPlaybackEntry extends DetailEntry {
   }
 }
 
+class SoundCloudFirstPolicy extends FakePolicy {
+  @override
+  ProviderSelection build() => ProviderSelection(order: ['SC', 'YM', 'Y', 'Spotify']);
+}
+
 void main() {
+  test('preview formats are excluded even when higher quality; short tracks remain playable', () {
+    final preview = format('hls_aac_160k_preview', audio: 'aac',
+        protocol: 'm3u8_native', abr: 160);
+    final full = format('hls_mp3_128k', audio: 'mp3',
+        protocol: 'm3u8_native', abr: 128);
+    final mixed = media([preview, full]);
+    expect(mixed.previewOnly, isFalse);
+    expect(playbackVariants(mixed, now, video: false).map((v) => v.format.id),
+        ['hls_mp3_128k']);
+    expect(media([preview]).previewOnly, isTrue);
+    expect(selectPlaybackFormat(media([preview]), now), isNull);
+    final short = ExtractedMedia.fromJson({
+      'duration': 30,
+      'formats': [full],
+    }, extractedAt: now);
+    expect(selectPlaybackFormat(short, now)?.id, 'hls_mp3_128k');
+  });
+
+  test('preview-only SoundCloud fails clearly without opening a player', () async {
+    final players = <FakeBackend>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async =>
+          media([format('hls_aac_160k_preview', audio: 'aac')])),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = FakeBackend();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    await container.read(playbackControllerProvider.notifier)
+        .playTrack(track('Preview only', {'SC': sc}));
+    final view = container.read(playbackControllerProvider);
+    expect(view.phase, PlaybackPhase.failed);
+    expect(view.error, 'preview_only');
+    expect(players.single.opens, 0);
+    expect(players.single.disposed, isTrue);
+  });
+
+  test('Auto may choose one verified full source but Manual keeps SoundCloud', () async {
+    for (final manual in [false, true]) {
+      final calls = <String>[];
+      final players = <FakeBackend>[];
+      final container = ProviderContainer(overrides: [
+        providerPolicyControllerProvider.overrideWith(SoundCloudFirstPolicy.new),
+        playbackResolverProvider.overrideWithValue((source) async {
+          calls.add(source.provider);
+          return media([source.provider == 'SC'
+              ? format('hls_aac_160k_preview', audio: 'aac')
+              : format('251')]);
+        }),
+        playbackBackendFactoryProvider.overrideWithValue(() {
+          final player = FakeBackend();
+          players.add(player);
+          return player;
+        }),
+      ]);
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      final item = track('Same recording', {'SC': sc, 'YM': ym});
+      if (manual) {
+        await controller.playVerifiedSource(item, 'SC', sc);
+      } else {
+        await controller.playTrack(item);
+      }
+      final view = container.read(playbackControllerProvider);
+      expect(calls, manual ? ['SC'] : ['SC', 'YM']);
+      expect(players.first.opens, 0);
+      expect(players.first.disposed, isTrue);
+      expect(view.phase, manual ? PlaybackPhase.failed : PlaybackPhase.active);
+      expect(view.request?.source.provider, manual ? 'SC' : 'YM');
+      expect(view.error, manual ? 'preview_only' : isNull);
+      await controller.stop();
+    }
+  });
+
   test('explicit source picker starts only a verified enabled link and sets manual mode', () async {
     final players = <FakeBackend>[];
     final calls = <String>[];

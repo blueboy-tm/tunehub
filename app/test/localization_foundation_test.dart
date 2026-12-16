@@ -84,6 +84,7 @@ void main() {
       'network_timeout',
       'network_error',
       'no_formats',
+      'preview_only',
       'extractor_parse_error',
       'access_denied',
       'service_unavailable',

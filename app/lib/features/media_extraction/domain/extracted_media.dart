@@ -24,6 +24,7 @@ class ExtractedMedia {
 
   String? get title => raw['title'] as String?;
   String? get id => raw['id'] as String?;
+  bool get previewOnly => formats.isNotEmpty && formats.every((f) => f.isPreview);
 
   static Iterable<MediaFormat> _formats(Map<String, dynamic> json) sync* {
     final rows = json['formats'];
@@ -96,6 +97,11 @@ class MediaFormat {
   num? get fileSize => (raw['filesize'] ?? raw['filesize_approx']) as num?;
   bool get isHls => protocol?.startsWith('m3u8') == true || url.path.endsWith('.m3u8');
   bool get hasDrm => raw['has_drm'] == true;
+
+  /// yt-dlp marks SoundCloud snippets with a preview format ID suffix.
+  /// Never infer a preview solely from a short track duration.
+  bool get isPreview => RegExp(r'(^|[_-])preview($|[_-])', caseSensitive: false)
+      .hasMatch(id) || raw['snipped'] == true;
 
   MediaFormatKind get kind {
     final v = raw['vcodec'];

@@ -700,6 +700,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       );
     }
 
+    PlaybackSource? previewFallback;
     if (alternate == null) _variants = const [];
     state = PlaybackView(
       phase: alternate == null
@@ -765,6 +766,21 @@ class PlaybackController extends Notifier<PlaybackView> {
           now = DateTime.now().toUtc();
           _variants = _eligibleVariants(media, request, now);
           variant = _variants.firstOrNull;
+          if (variant == null && media.previewOnly) {
+            // A snippet is not a full recording. In Auto, try at most one
+            // already verified alternate; never search by name or cross
+            // providers after an explicit source choice.
+            if (request.source.provider == 'SC' && !request.possible &&
+                state.sourceMode == SourceSelectionMode.automatic &&
+                !_pauseRequested) {
+              final policy = ref.read(providerPolicyControllerProvider);
+              previewFallback = verifiedPlaybackSources(_switchItem(request), policy)
+                  .where((source) => source.provider != request.source.provider)
+                  .firstOrNull;
+              if (previewFallback != null) return;
+            }
+            throw const ExtractionException('preview_only');
+          }
           if (!reuse && variant != null && media.cookieFile == null) {
             _forgetResolution();
             _recentSource = source;
@@ -909,6 +925,21 @@ class PlaybackController extends Notifier<PlaybackView> {
           );
         }
       }
+    }).then((_) async {
+      final next = previewFallback;
+      if (next == null || !_current(generation)) return;
+      final policy = ref.read(providerPolicyControllerProvider);
+      final item = _switchItem(request);
+      if (!_enabled(request) || _pauseRequested ||
+          state.sourceMode != SourceSelectionMode.automatic ||
+          !verifiedPlaybackSources(item, policy).any((source) => _sameSource(source, next))) {
+        _fail(generation, request, 'preview_only');
+        return;
+      }
+      // Start outside the serialized extraction queue, after the unopened
+      // candidate has been disposed. The next source cannot be SoundCloud.
+      await _start(PlaybackRequest(item, next), requestClock: startup,
+          sourceMode: SourceSelectionMode.automatic);
     });
   }
 

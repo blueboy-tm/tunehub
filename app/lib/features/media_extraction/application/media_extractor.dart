@@ -41,6 +41,7 @@ class ExtractionException implements Exception {
     'network_timeout' => 'The connection to the source timed out.',
     'network_error' => 'Could not connect to the source.',
     'no_formats' => 'No usable media formats were found.',
+    'preview_only' => 'This source offers only a preview. Choose another available source for the full track.',
     'extractor_parse_error' => 'The extraction engine could not interpret the source response.',
     'access_denied' => 'The source denied access (HTTP 403).',
     'service_unavailable' => 'The source returned a server error (HTTP 5xx).',
