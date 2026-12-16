@@ -508,7 +508,6 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   @override
   PlaybackView build() {
-    ref.read(possibleQueueFallbackProvider);
     _listening = ref.read(listeningRecorderProvider);
     final background = _background = ref.read(backgroundPlaybackProvider);
     if (background != null) {
@@ -639,12 +638,19 @@ class PlaybackController extends Notifier<PlaybackView> {
     _resetQueueRecovery();
     ref.read(musicQueueProvider.notifier).start(items, index, context: context, shuffle: shuffle,
       playlistId: playlistId, slotIds: slotIds);
+    final queue = ref.read(musicQueueProvider);
+    if (queue.previous.isNotEmpty || queue.upcoming.isNotEmpty) {
+      _recoveringQueueEntry = queue.current?.id;
+    }
     await _playTrack(items[index]);
+    final entry = queue.current;
+    if (entry != null && _recoveringQueueEntry == entry.id) {
+      await _continueExhaustedDiscovery(entry);
+    }
   }
 
   int? _recoveringQueueEntry;
   PlaybackRequest? _queuedPossible;
-  int _possibleAttempts = 0;
   final _failedQueueEntries = <int>{};
   final _attemptedQueueSources = <(String, String)>{};
 
@@ -657,12 +663,10 @@ class PlaybackController extends Notifier<PlaybackView> {
   void _clearQueueAttempts() {
     _attemptedQueueSources.clear();
     _queuedPossible = null;
-    _possibleAttempts = 0;
   }
 
   Future<bool> _tryQueuedPossible(QueueEntry entry) async {
-    if (ref.read(possibleQueueFallbackProvider).value != true ||
-        _recoveringQueueEntry != entry.id || _possibleAttempts >= 3) {
+    if (_recoveringQueueEntry != entry.id || _pauseRequested) {
       return false;
     }
     final policy = ref.read(providerPolicyControllerProvider);
@@ -675,7 +679,6 @@ class PlaybackController extends Notifier<PlaybackView> {
         source.id.isNotEmpty && canPlaySource(source.provider, source.url, policy.enabled) &&
         !_attemptedQueueSources.contains((source.provider, source.url))).firstOrNull;
     if (candidate == null) return false;
-    _possibleAttempts++;
     final request = _queuedPossible = PlaybackRequest(
       MusicItem(kind: MusicKind.track, name: candidate.title, artists: candidate.artists,
         links: {candidate.provider: candidate.url},
@@ -683,7 +686,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       PlaybackSource(candidate.provider, candidate.url, nativeId: candidate.id),
       possible: true,
     );
-    await _start(request);
+    await _start(request, sourceMode: SourceSelectionMode.automatic);
     return true;
   }
 
@@ -694,13 +697,16 @@ class PlaybackController extends Notifier<PlaybackView> {
     _clearQueueAttempts();
     if (next == null) return;
     await _playTrack(next.item);
-    if (!_disposed && _recoveringQueueEntry == next.id &&
-        ref.read(playbackDiscoveryProvider).exhausted) {
-      if (await _tryQueuedPossible(next)) return;
-      if (_disposed || _recoveringQueueEntry != next.id) return;
-      _failedQueueEntries.add(next.id);
-      await _advanceQueue();
-    }
+    await _continueExhaustedDiscovery(next);
+  }
+
+  Future<void> _continueExhaustedDiscovery(QueueEntry entry) async {
+    if (_disposed || _recoveringQueueEntry != entry.id ||
+        !ref.read(playbackDiscoveryProvider).exhausted) return;
+    if (await _tryQueuedPossible(entry)) return;
+    if (_disposed || _recoveringQueueEntry != entry.id) return;
+    _failedQueueEntries.add(entry.id);
+    await _advanceQueue();
   }
 
   Future<void> _continueFailedQueueEntry(int generation, PlaybackRequest request) async {
@@ -755,7 +761,11 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (_disposed) return;
     _resetQueueRecovery();
     final next = ref.read(musicQueueProvider.notifier).back(_automaticQueueEligible);
-    if (next != null) await _playTrack(next.item);
+    _recoveringQueueEntry = next?.id;
+    if (next != null) {
+      await _playTrack(next.item);
+      await _continueExhaustedDiscovery(next);
+    }
   }
 
   bool _queueMatches(PlaybackRequest? request) {
