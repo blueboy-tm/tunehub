@@ -24,7 +24,11 @@
 - Identity first: corroborate exact provider pages and native IDs, fetch direct
   catalogs, preserve ISRC conflicts, editions, artist credits and provenance.
   Never merge by name/artwork alone. Possible Sources remain explicit choices;
-  never silently substitute a different or unverified recording.
+  never silently substitute a different or unverified recording outside automatic
+  queue recovery. Owner-approved queue exception: after eligible verified links
+  fail, try eligible Possible Sources as distinct unverified playback requests,
+  retaining original queue identity and never promoting candidates to verified
+  links. Skip exhausted occurrences; explicit manual selection remains unchanged.
 - Spotify is metadata only. YM/Y/SC playback only through eligible sources.
   Zero new operations for disabled providers, recheck policy/generation on
   publication, preserve bounded request budgets, progressive loading and stable
