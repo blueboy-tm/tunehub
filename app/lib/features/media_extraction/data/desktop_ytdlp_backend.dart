@@ -35,7 +35,7 @@ class DesktopYtDlpBackend implements ExtractionBackend {
 
   List<String> arguments(Uri url, {required String denoPath, String? cookieFile}) => [
     '--ignore-config', '--no-plugin-dirs', '--no-remote-components',
-    '--no-update', '--no-geo-bypass', '--no-playlist', '--playlist-end', '1',
+    '--no-update', '--geo-bypass', '--no-playlist', '--playlist-end', '1',
     '--skip-download', '--dump-single-json', '--no-progress',
     // The player ranks the complete formats list. Avoid probing for a local
     // FFmpeg merger just to choose yt-dlp's top-level summary format.

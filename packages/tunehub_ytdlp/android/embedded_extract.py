@@ -362,7 +362,7 @@ def extract_json(url, diagnostics=False):
                 'logger': logger, 'quiet': True, 'skip_download': True, 'simulate': True,
                 'noplaylist': True, 'playlistend': 1, 'cachedir': False,
                 'socket_timeout': 15, 'retries': 1, 'extractor_retries': 1,
-                'geo_bypass': False, 'nocheckcertificate': False, 'js_runtimes': {'v8': {}} if provider == 'YT' else {},
+                'geo_bypass': True, 'nocheckcertificate': False, 'js_runtimes': {'v8': {}} if provider == 'YT' else {},
                 'remote_components': [], 'plugin_dirs': [],
                 'format': 'best/bestvideo+bestaudio/best*',
                 'ffmpeg_location': os.path.join(sys.prefix, 'tunehub-no-ffmpeg'),
