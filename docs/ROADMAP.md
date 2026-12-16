@@ -9,8 +9,8 @@ do not renumber completed work or reinterpret historical phase reports.
 | --- | --- | --- |
 | 1–4 | Core, discovery/provider integration, identity/catalog/artwork and architecture | Merged |
 | 5 | Extraction, managed runtimes, secure native audio/video, mobile background audio | Merged (development milestone) |
-| 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | Integrated 6.11 candidate. Dart 165 passed. Flutter 310 passed and 2 skipped. Native macOS fixture passed and unsigned iOS Debug built. Physical-device matrix and owner visual acceptance pending. |
-| 7 | [Music Library](goals/07-09.md#goal-7--music-library) | Planned |
+| 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | Integrated 6.11 candidate. Dart 165 passed. Flutter 310 passed and 2 skipped. Native macOS fixture passed and unsigned iOS Debug built. Owner accepted Goal 6 on December 16, 2026; outstanding device/release evidence remains pending for Goal 9. |
+| 7 | [Music Library](goals/07/README.md) | In development — 7.1A candidate; validation pending |
 | 8 | [Recommendation & Queue](goals/07-09.md#goal-8--recommendation--queue) | Planned |
 | 9 | [Production Release](goals/07-09.md#goal-9--production-release) | Planned |
 
@@ -26,7 +26,9 @@ do not renumber completed work or reinterpret historical phase reports.
    exact commit, tests/pass/skip/failure counts and native observations.
    Merge approved small PRs into the feature branch; master integration
    requires owner approval after the milestone gate.
-5. Goals 7–9 are outlines, not authority to implement their features in Goal 6.
+5. Goal 6 is owner accepted. Follow the numbered [Goal 7 specifications](goals/07/README.md)
+   for library development, one bounded task at a time. Goals 8–9 remain outlines;
+   do not implement their features in Goal 7.
 
 Required throughout: root Dart/Flutter regressions for affected layers,
 sanitized fixtures, no disabled-provider traffic, exact recording identity,

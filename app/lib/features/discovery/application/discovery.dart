@@ -48,6 +48,10 @@ class Discovery extends ChangeNotifier implements DetailSession {
   Future<void>? enrichment;
   final _evidenceAttempts = <String, DateTime>{};
   final Future<String> Function(String json)? saveReport;
+  // Narrow notifications of canonical facts, not library responsibilities.
+  final void Function(Json row)? onVerifiedIdentity;
+  final void Function(MusicKind kind, Set<String> valid, Set<String> rejected)?
+      onIdentityContradiction;
   late final _entries = DetailRegistry<DetailEntry>(
     canEvict: (entry) => entry.canEvict,
     onEvict: (key, entry) {
@@ -57,6 +61,14 @@ class Discovery extends ChangeNotifier implements DetailSession {
   );
   final _proofSamples = <String, (DateTime, SourceDetail)>{};
   final _canonical = CanonicalRepository();
+
+  /// Only return registry-proven membership, not an indexed search alias.
+  Json? verifiedIdentityRow(MusicKind kind, String provider, String url) {
+    final row = _canonical.verifiedRow(_canonical.verifiedKey(kind, url));
+    if (row == null || row['links']?[provider] != url) return null;
+    return Json.from(row);
+  }
+
   bool searchOrderLocked = false;
   final _diagnostics = DiagnosticsLog();
   late UnifiedMusicSearch _engine;
@@ -108,6 +120,8 @@ class Discovery extends ChangeNotifier implements DetailSession {
     List<DetailProvider> adapters, {
     this.debounce = const Duration(milliseconds: 300),
     this.saveReport,
+    this.onVerifiedIdentity,
+    this.onIdentityContradiction,
     this.searchEvidencePages = 4,
     this.searchEvidenceRequests = 40,
     ArtworkCache? artworkCache,

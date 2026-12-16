@@ -4,7 +4,8 @@
 
 - Read [docs/README.md](docs/README.md), [docs/ROADMAP.md](docs/ROADMAP.md)
   and the selected goal's specification before editing. Goals 1–5 are merged;
-  Goal 6 is the next milestone; start 6.1A localization before 6.2 UI. Do not start unrelated goals.
+  Goal 6 is owner accepted. Goal 7 is active; follow its numbered specifications.
+  Do not start unrelated goals or claim production readiness.
 - Follow [architecture](docs/architecture/OVERVIEW.md) and the active technical
   contracts. Historical reports are evidence, not current implementation instructions.
 - One bounded task/PR at a time. Inspect existing code/tests before designing;

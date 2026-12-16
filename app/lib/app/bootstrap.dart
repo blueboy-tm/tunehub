@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,6 +9,8 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'tunehub_app.dart';
+import '../features/library/data/file_library_repository.dart';
+import '../features/library/application/library_identity_bridge.dart';
 import '../features/playback/application/background_playback.dart';
 import '../features/artwork/application/artwork_access.dart';
 import '../core/diagnostics/debug_diagnostics.dart';
@@ -15,7 +18,20 @@ import '../core/diagnostics/debug_diagnostics.dart';
 Future<void> bootstrap() async {
   WidgetsFlutterBinding.ensureInitialized();
   final directory = await getApplicationSupportDirectory();
-  final discovery = Discovery(
+  late final Discovery discovery;
+  final library = FileLibraryRepository(
+    File('${directory.path}/personal-library.json'),
+    identityFor: (reference) => libraryIdentityFromVerifiedRow(
+      discovery.verifiedIdentityRow(reference.kind, reference.provider, reference.url),
+    ),
+  );
+  void observeLibraryWrite(Future<void> operation) {
+    unawaited(operation.catchError((Object error, StackTrace stack) {
+      debugDiagnosticError('library.identity', error, stack,
+          category: 'library_storage_error');
+    }));
+  }
+  discovery = Discovery(
     LocalRepository.file('${directory.path}/library.json'),
     FileIdentityCacheStore('${directory.path}/identity.json'),
     [
@@ -24,6 +40,13 @@ Future<void> bootstrap() async {
       SpotifyProvider(),
       SoundCloudProvider(),
     ],
+    onVerifiedIdentity: (row) {
+      final identity = libraryIdentityFromVerifiedRow(row);
+      if (identity != null) observeLibraryWrite(library.reconcileIdentity(identity));
+    },
+    onIdentityContradiction: (kind, valid, rejected) {
+      observeLibraryWrite(library.invalidateIdentity(kind, valid, rejected));
+    },
     saveReport: (json) async {
       final reports = Directory('${directory.path}/diagnostics');
       await reports.create(recursive: true);
@@ -52,5 +75,9 @@ Future<void> bootstrap() async {
       );
     }
   }
-  runApp(MusicApp(discovery: discovery, backgroundPlayback: background));
+  runApp(MusicApp(
+    discovery: discovery,
+    backgroundPlayback: background,
+    libraryRepository: library,
+  ));
 }

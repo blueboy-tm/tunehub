@@ -1,0 +1,20 @@
+import 'package:tunehub_core/tunehub_core.dart';
+
+import 'library_entry.dart';
+
+abstract interface class LibraryRepository {
+  Future<LibrarySnapshot> read();
+
+  /// Save an explicit enabled provider page. Duplicate saves retain ID/time.
+  Future<LibraryEntry> save(MusicItem item, String provider,
+      {required Set<String> enabled});
+
+  /// Reconcile only trusted identity-registry evidence, never a search row.
+  Future<void> reconcileIdentity(LibraryIdentity identity);
+
+  Future<void> invalidateIdentity(MusicKind kind, Set<String> valid,
+      Set<String> contradicted);
+
+  /// Remove all explicit saves represented by the selected visible entry.
+  Future<bool> remove(int id);
+}

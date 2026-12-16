@@ -8,6 +8,8 @@ import '../features/playback/presentation/player_sheets.dart';
 import '../features/playback/presentation/playback_controls.dart';
 import '../features/playback/application/quality_preferences.dart';
 import '../features/settings/data/settings_storage.dart';
+import '../features/library/application/library_dependencies.dart';
+import '../features/library/domain/library_repository.dart';
 import '../features/playback/application/background_playback.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -29,7 +31,13 @@ import 'package:tunehub_app/features/media_extraction/application/engine_update_
 class MusicApp extends StatefulWidget {
   final Discovery discovery;
   final BackgroundPlayback? backgroundPlayback;
-  const MusicApp({super.key, required this.discovery, this.backgroundPlayback});
+  final LibraryRepository? libraryRepository;
+  const MusicApp({
+    super.key,
+    required this.discovery,
+    this.backgroundPlayback,
+    this.libraryRepository,
+  });
 
   @override
   State<MusicApp> createState() => _MusicAppState();
@@ -55,6 +63,8 @@ class _MusicAppState extends State<MusicApp> {
     key: ObjectKey(widget.discovery),
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
+      if (widget.libraryRepository != null)
+        libraryRepositoryProvider.overrideWithValue(widget.libraryRepository!),
       playbackQualityStorageProvider.overrideWithValue(SettingsStorage(widget.discovery.repository)),
       playbackDiscoveryEntryProvider.overrideWithValue(widget.discovery.entryFor),
       if (widget.backgroundPlayback != null)

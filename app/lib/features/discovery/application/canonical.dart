@@ -18,6 +18,7 @@ extension CatalogIdentities on Discovery {
       hasOpenEntry: _entries.containsKey,
     );
     if (change == null) return;
+    onVerifiedIdentity?.call(change.row);
     _persist(repository.editCache((records) {
       for (final old in change.replacedKeys) {
         records.remove('v1:verified:$old');
@@ -31,6 +32,9 @@ extension CatalogIdentities on Discovery {
     if (bad.isEmpty || identity.pages.isEmpty) return;
     final kind = identity.selected.kind;
     final valid = identity.links.values.toSet();
+    // Personal proof may outlive the cache; publish even if no cached row
+    // remains. Only actual identity contradictions reach this callback.
+    onIdentityContradiction?.call(kind, valid, bad);
     for (final url in bad) {
       final id = _canonical.verifiedKey(kind, url);
       final old = _canonical.verifiedRow(id);
