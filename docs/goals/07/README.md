@@ -10,8 +10,8 @@ Goal 6 design system, generated en/fa resources and strict identity contracts.
 | --- | --- | --- |
 | 7.1A | [Durable store and explicit references](7.1A-library-storage.md) | Owner reports 4 scoped tests passed; analyzer/native evidence pending |
 | 7.1B | Durable verified identity reconciliation and provider policy | Owner reports 12 total scoped library tests passed; analyzer/native evidence pending |
-| 7.2 | [Favorites, saved albums and followed artists](7.2-saved-items.md) | Candidate; verification pending |
-| 7.3 | Personal playlists, including custom covers | Planned |
+| 7.2 | [Favorites, saved albums and followed artists](7.2-saved-items.md) | Owner reports 18 total scoped library tests passed; analyzer/native evidence pending |
+| 7.3 | [Personal playlists, including custom covers](7.3-playlists.md) | Candidate; verification pending |
 | 7.4 | Actual listening history | Planned |
 | 7.5 | Library UI, search/filter/sort and custom track/album covers | Planned |
 | 7.6 | Verification and owner acceptance | Planned |

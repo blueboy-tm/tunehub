@@ -18,6 +18,8 @@ import 'playback_discovery.dart';
 import 'quality_preferences.dart';
 import '../domain/quality_policy.dart';
 import '../../discovery/application/detail_entry.dart';
+import '../../history/application/listening_history_controller.dart';
+import '../../history/application/listening_recorder.dart';
 
 typedef ResolvePlayback =
     Future<ExtractedMedia> Function(PlaybackSource source);
@@ -73,6 +75,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
   PlaybackBackend? _backend;
   BackgroundPlayback? _background;
+  ListeningRecorder? _listening;
   List<PlaybackVariant> _variants = const [];
   ExtractedMedia? _recentMedia;
   (String, String)? _recentSource;
@@ -503,6 +506,7 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   @override
   PlaybackView build() {
+    _listening = ref.read(listeningRecorderProvider);
     final background = _background = ref.read(backgroundPlaybackProvider);
     if (background != null) {
       background.bind(play: play, pause: pause, stop: stop, seek: seek);
@@ -523,6 +527,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       }
     });
     ref.onDispose(() {
+      _listening?.end();
       _forgetResolution();
       _disposed = true;
       _cancelSourceSwitch();
@@ -703,6 +708,11 @@ class PlaybackController extends Notifier<PlaybackView> {
     Stopwatch? requestClock,
     SourceSelectionMode? sourceMode,
   }) {
+    if (alternate == null && requestClock == null) {
+      _listening?.begin();
+    } else {
+      _listening?.discontinuity();
+    }
     _cancelQualitySwitch();
     _cancelSourceSwitch();
     _pauseRequested = false;
@@ -1014,6 +1024,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     });
     _errors = backend.errors.listen((failure) {
       if (!active()) return;
+      _listening?.discontinuity();
       if (failure == PlaybackFailure.initialFormatForbidden &&
           fallback != null &&
           _enabled(request) &&
@@ -1257,6 +1268,12 @@ class PlaybackController extends Notifier<PlaybackView> {
     final completed = phase == PlaybackPhase.completed &&
         state.phase != PlaybackPhase.completed;
     state = state.copyWith(phase: phase, snapshot: snapshot);
+    final recorder = _listening;
+    final request = state.request;
+    final backend = _backend;
+    if (recorder != null && request != null && backend != null) {
+      recorder.sample(request, snapshot, backend, enabled: _enabled(request));
+    }
     if (completed) {
       final generation = _generation;
       unawaited(_enqueue(() async {
@@ -1269,6 +1286,7 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   void _fail(int generation, PlaybackRequest request, String code) {
     if (!_current(generation)) return;
+    _listening?.end();
     _cancelQualitySwitch();
     _cancelSourceSwitch();
     _variants = const [];
@@ -1299,6 +1317,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<void> stop() {
+    _listening?.end();
     _detachDiscovery();
     _cancelQualitySwitch();
     _cancelSourceSwitch();
@@ -1382,8 +1401,13 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (duration > Duration.zero &&
         position >= Duration.zero &&
         position <= duration) {
-      if (backend.snapshot.completed) await backend.pause();
-      await backend.seek(position);
+      _listening?.suspend();
+      try {
+        if (backend.snapshot.completed) await backend.pause();
+        await backend.seek(position);
+      } finally {
+        _listening?.resume();
+      }
     }
   });
 

@@ -6,6 +6,7 @@ import 'package:tunehub_app/features/settings/presentation/settings_page.dart';
 import 'package:tunehub_app/features/media_extraction/presentation/engine_updates_page.dart';
 import 'package:tunehub_app/features/cache/presentation/cache_screens.dart';
 import 'package:tunehub_app/features/history/presentation/recently_viewed_page.dart';
+import 'package:tunehub_app/features/history/presentation/listening_history_page.dart';
 import 'package:tunehub_app/features/diagnostics/presentation/diagnostics_page.dart';
 import 'package:tunehub_app/features/playback/presentation/now_playing_screen.dart';
 
@@ -21,6 +22,7 @@ class TuneHubRouter implements AppNavigation {
             AppPage.storage => const StorageScreen(),
             AppPage.engineUpdates => const EngineUpdatesScreen(),
             AppPage.recentlyViewed => const RecentlyViewed(),
+            AppPage.listeningHistory => const ListeningHistoryPage(),
             AppPage.diagnostics => const DiagnosticsScreen(),
             AppPage.nowPlaying => const NowPlayingScreen(),
           },

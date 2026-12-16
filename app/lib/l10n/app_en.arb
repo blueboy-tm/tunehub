@@ -1485,5 +1485,21 @@
   "playlistRemoveTrack": "Remove track from playlist",
   "@playlistRemoveTrack": {"description":"Personal playlist action or state."},
   "playlistRemoveTrackConfirm": "Remove this track occurrence?",
-  "@playlistRemoveTrackConfirm": {"description":"Personal playlist action or state."}
+  "@playlistRemoveTrackConfirm": {"description":"Personal playlist action or state."},
+  "listeningHistory": "Listening history",
+  "@listeningHistory": {"description":"Local listening history action or state."},
+  "listeningHistoryClear": "Clear history",
+  "@listeningHistoryClear": {"description":"Local listening history action or state."},
+  "listeningHistoryClearConfirm": "Clear listening history?",
+  "@listeningHistoryClearConfirm": {"description":"Local listening history action or state."},
+  "listeningHistoryClearNotice": "This removes recorded listens, not recently viewed items, favorites or playlists.",
+  "@listeningHistoryClearNotice": {"description":"Local listening history action or state."},
+  "listeningHistoryPrivacy": "Stored only on this device. Up to 1,000 listens from the last 90 days.",
+  "@listeningHistoryPrivacy": {"description":"Local listening history action or state."},
+  "listeningHistoryEmpty": "No qualifying listens yet.",
+  "@listeningHistoryEmpty": {"description":"Local listening history action or state."},
+  "listeningHistoryWhen": "{date} · {time}",
+  "@listeningHistoryWhen": {"description":"Local listening history action or state.","placeholders":{"date":{"type":"String"},"time":{"type":"String"}}},
+  "listeningHistorySeconds": "{count, plural, one{1 second listened} other{{count} seconds listened}}",
+  "@listeningHistorySeconds": {"description":"Local listening history action or state.","placeholders":{"count":{"type":"int"}}}
 }

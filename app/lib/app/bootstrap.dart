@@ -11,6 +11,7 @@ import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'tunehub_app.dart';
 import '../features/library/data/file_library_repository.dart';
 import '../features/library/data/file_playlist_repository.dart';
+import '../features/history/data/file_listening_history_repository.dart';
 import '../features/library/application/library_identity_bridge.dart';
 import '../features/playback/application/background_playback.dart';
 import '../features/artwork/application/artwork_access.dart';
@@ -31,6 +32,9 @@ Future<void> bootstrap() async {
     identityFor: (reference) => libraryIdentityFromVerifiedRow(
       discovery.verifiedIdentityRow(reference.kind, reference.provider, reference.url),
     ),
+  );
+  final listeningHistory = FileListeningHistoryRepository(
+    File('${directory.path}/listening-history.json'),
   );
   void observeLibraryWrite(Future<void> operation) {
     unawaited(operation.catchError((Object error, StackTrace stack) {
@@ -91,5 +95,6 @@ Future<void> bootstrap() async {
     backgroundPlayback: background,
     libraryRepository: library,
     playlistRepository: playlists,
+    listeningHistoryRepository: listeningHistory,
   ));
 }

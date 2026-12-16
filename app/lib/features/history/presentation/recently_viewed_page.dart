@@ -6,6 +6,8 @@ import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/history/application/recently_viewed_controller.dart';
+import 'package:tunehub_app/features/history/application/listening_history_controller.dart';
+import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
@@ -38,6 +40,13 @@ class _RecentlyViewedState extends ConsumerState<RecentlyViewed> {
     return Scaffold(
       appBar: AppBar(
         title: Text(AppLocalizations.of(context)!.recentlyViewed),
+        actions: [
+          if (ref.watch(listeningHistoryRepositoryProvider) != null)
+            TextButton(
+              onPressed: () => openAppPage(context, AppPage.listeningHistory),
+              child: Text(AppLocalizations.of(context)!.listeningHistory),
+            ),
+        ],
       ),
       body: result.when(
         loading: () => Center(child: ContentState.loading(context)),

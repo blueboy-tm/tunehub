@@ -11,6 +11,8 @@ import '../features/settings/data/settings_storage.dart';
 import '../features/library/application/library_dependencies.dart';
 import '../features/library/domain/library_repository.dart';
 import '../features/library/domain/playlist_repository.dart';
+import '../features/history/domain/listening_history_repository.dart';
+import '../features/history/application/listening_history_controller.dart';
 import '../features/library/application/playlists_controller.dart';
 import '../features/library/presentation/playlists_page.dart';
 import '../features/playback/application/background_playback.dart';
@@ -36,12 +38,14 @@ class MusicApp extends StatefulWidget {
   final BackgroundPlayback? backgroundPlayback;
   final LibraryRepository? libraryRepository;
   final PlaylistRepository? playlistRepository;
+  final ListeningHistoryRepository? listeningHistoryRepository;
   const MusicApp({
     super.key,
     required this.discovery,
     this.backgroundPlayback,
     this.libraryRepository,
     this.playlistRepository,
+    this.listeningHistoryRepository,
   });
 
   @override
@@ -72,6 +76,8 @@ class _MusicAppState extends State<MusicApp> {
         libraryRepositoryProvider.overrideWithValue(widget.libraryRepository!),
       if (widget.playlistRepository != null)
         playlistRepositoryProvider.overrideWithValue(widget.playlistRepository!),
+      if (widget.listeningHistoryRepository != null)
+        listeningHistoryRepositoryProvider.overrideWithValue(widget.listeningHistoryRepository!),
       playbackQualityStorageProvider.overrideWithValue(SettingsStorage(widget.discovery.repository)),
       playbackDiscoveryEntryProvider.overrideWithValue(widget.discovery.entryFor),
       if (widget.backgroundPlayback != null)
