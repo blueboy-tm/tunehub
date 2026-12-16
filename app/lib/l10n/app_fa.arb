@@ -484,5 +484,15 @@
   "collectionAddSavedHint": "قطعه‌های ذخیره‌شده اینجا نمایش داده می‌شوند. از صفحهٔ جستجو هم می‌توانید قطعه‌ای به این فهرست پخش بیفزایید.",
   "collectionSavedTracks": "قطعه‌های ذخیره‌شده",
   "collectionWriteFailed": "افزودن به مقصدهای انتخاب‌شده انجام نشد. دوباره تلاش کنید.",
-  "collectionRemovedFromLibrary": "از کتابخانه حذف شد."
+  "collectionRemovedFromLibrary": "از کتابخانه حذف شد.",
+  "queuePossibleFallback": "امتحان منابع احتمالی در صف",
+  "queuePossibleFallbackDescription": "پس از ناموفق بودن منابع تأییدشده، نسخه‌ای تأییدنشده امتحان شود. ممکن است ضبط متفاوتی باشد.",
+  "queueUnverifiedPlayback": "در حال پخش نسخهٔ تأییدنشده",
+  "offlineMedia": "رسانهٔ آفلاین",
+  "offlineAvailable": "در دسترس آفلاین",
+  "offlineNoMedia": "هنوز رسانه‌ای در اینجا دانلود نشده است.",
+  "offlineUnavailable": "این فایل آفلاین در دسترس نیست.",
+  "offlineRemove": "حذف نسخهٔ دانلودشده",
+  "offlineDownload": "دانلود یک نسخه",
+  "offlineNoGrant": "دانلود مجازی برای این قطعه موجود نیست."
 }

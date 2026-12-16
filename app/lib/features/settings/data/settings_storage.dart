@@ -23,6 +23,12 @@ class SettingsStorage {
   Future<void> writeQualityPreference(QualityPreference preference) =>
       repository.write(Collection.settings, 'playback_quality', {'preference': preference.name});
 
+  Future<bool> readPossibleQueueFallback() async =>
+      (await repository.read(Collection.settings, 'queue_recovery'))?['possible'] == true;
+
+  Future<void> writePossibleQueueFallback(bool enabled) =>
+      repository.write(Collection.settings, 'queue_recovery', {'possible': enabled});
+
   static int boundSearch(int entries) => entries.clamp(16, 256);
   static int boundArtwork(int mib) => mib.clamp(8, 128);
 

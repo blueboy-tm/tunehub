@@ -121,13 +121,14 @@ class MusicQueueController extends Notifier<MusicQueue> {
 
   /// Keep unavailable occurrences visible until advance is requested. Each
   /// advancement is bounded, including repeat-all when every item is disabled.
-  QueueEntry? advance(bool Function(MusicItem) eligible) {
+  QueueEntry? advance(bool Function(MusicItem) eligible, {Set<int> excluded = const {}}) {
+    bool allowed(QueueEntry entry) => !excluded.contains(entry.id) && eligible(entry.item);
     var pending = state.upcoming;
     final current = state.current;
     var previous = [...state.previous, ?current];
-    var index = pending.indexWhere((entry) => eligible(entry.item));
+    var index = pending.indexWhere(allowed);
     if (index < 0 && state.repeat == QueueRepeat.all) {
-      index = previous.indexWhere((entry) => eligible(entry.item));
+      index = previous.indexWhere(allowed);
       pending = [...previous, ...pending];
       previous = [];
     }

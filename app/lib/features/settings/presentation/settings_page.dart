@@ -19,6 +19,8 @@ import 'package:tunehub_app/shared/localization/app_locale.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 
+import '../../offline_media/presentation/offline_media_page.dart';
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -33,7 +35,7 @@ class SettingsScreen extends ConsumerWidget {
         view.phase == PlaybackPhase.idle || view.phase == PlaybackPhase.failed ||
         view.phase == PlaybackPhase.completed ? null : view.request?.source.provider));
     return Scaffold(
-      appBar: AppBar(title: Text(l.settings)),
+      appBar: AppBar(actions: const [OfflineMediaButton()], title: Text(l.settings)),
       body: SafeArea(child: Center(child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 760),
         child: ListView(

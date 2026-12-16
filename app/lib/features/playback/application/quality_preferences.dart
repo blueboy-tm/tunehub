@@ -40,3 +40,25 @@ class QualityPreferences extends AsyncNotifier<QualityPreference> {
     }
   }
 }
+
+final possibleQueueFallbackProvider =
+    AsyncNotifierProvider<PossibleQueueFallback, bool>(PossibleQueueFallback.new);
+
+class PossibleQueueFallback extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() async =>
+      await ref.watch(playbackQualityStorageProvider)?.readPossibleQueueFallback() ?? false;
+
+  Future<void> setEnabled(bool enabled) async {
+    if (state.isLoading) return;
+    final previous = state;
+    state = const AsyncLoading();
+    try {
+      await ref.read(playbackQualityStorageProvider)?.writePossibleQueueFallback(enabled);
+      if (ref.mounted) state = AsyncData(enabled);
+    } catch (_) {
+      if (ref.mounted) state = previous;
+      rethrow;
+    }
+  }
+}

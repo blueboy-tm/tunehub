@@ -6,6 +6,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../../../core/diagnostics/debug_diagnostics.dart';
 import '../../media_extraction/domain/extracted_media.dart';
 import '../domain/playback_backend.dart';
+import '../../offline_media/domain/offline_media.dart';
 import 'mpv_diagnostics.dart';
 import 'playback_http_session.dart';
 
@@ -20,13 +21,13 @@ class MediaKitPlayback implements VideoRenderingBackend {
   bool _videoSuppressed = false;
   final _subscriptions = <StreamSubscription<dynamic>>[];
 
-  factory MediaKitPlayback() {
+  factory MediaKitPlayback({bool offline = false}) {
     MediaKit.ensureInitialized();
     return MediaKitPlayback._(
       Player(
-        configuration: const PlayerConfiguration(
+        configuration: PlayerConfiguration(
           vo: 'null',
-          protocolWhitelist: ['http', 'tcp', 'crypto'],
+          protocolWhitelist: offline ? const ['file'] : const ['http', 'tcp', 'crypto'],
           logLevel: kDebugMode ? MPVLogLevel.debug : MPVLogLevel.error,
         ),
       ),
@@ -133,6 +134,28 @@ class MediaKitPlayback implements VideoRenderingBackend {
     MediaFormat? audio,
     required double volume,
   }) => _open(video, volume: volume, video: true, audio: audio);
+
+  Future<void> openOffline(Uri file, {required bool video, required double volume,
+    required OfflineContainer container}) async {
+    final native = _player.platform;
+    if (file.scheme != 'file' || native is! NativePlayer) {
+      throw ArgumentError('A local native media file is required');
+    }
+    await native.future;
+    await native.setProperty('ytdl', 'no');
+    await native.setProperty('cache-on-disk', 'no');
+    await native.setProperty('demuxer', 'lavf');
+    await native.setProperty('demuxer-lavf-format', container == OfflineContainer.mp4 ? 'mov' : container.name);
+    if (video) {
+      final controller = videoController ??= VideoController(_player);
+      WidgetsBinding.instance.ensureVisualUpdate();
+      await controller.platform.future;
+    } else {
+      await native.setProperty('vid', 'no');
+    }
+    await _player.setVolume(volume);
+    await _player.open(Media(file.toString()));
+  }
 
   Future<void> _open(
     MediaFormat format, {

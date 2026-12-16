@@ -20,6 +20,7 @@ import '../domain/quality_policy.dart';
 import '../../discovery/application/detail_entry.dart';
 import '../../history/application/listening_history_controller.dart';
 import '../../history/application/listening_recorder.dart';
+import '../../offline_media/application/offline_media_providers.dart';
 import 'music_queue.dart';
 
 typedef ResolvePlayback =
@@ -120,7 +121,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   Future<void> switchSource(String provider, String url, {bool restart = false}) async {
     final view = state;
     final request = view.request;
-    if (request == null || request.possible || view.switchingQuality ||
+    if (request == null || request.possible || request.offlineAssetId != null || view.switchingQuality ||
         (view.phase != PlaybackPhase.active && view.phase != PlaybackPhase.failed)) {
       return;
     }
@@ -507,6 +508,7 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   @override
   PlaybackView build() {
+    ref.read(possibleQueueFallbackProvider);
     _listening = ref.read(listeningRecorderProvider);
     final background = _background = ref.read(backgroundPlaybackProvider);
     if (background != null) {
@@ -518,6 +520,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       cancelSourceSwitch();
       _detachDiscovery();
       final request = state.request;
+      if (request?.offlineAssetId != null) return;
       if (request != null && !next.enabled.contains(request.source.provider)) {
         unawaited(stop(clearQueue: false));
       } else {
@@ -633,9 +636,108 @@ class PlaybackController extends Notifier<PlaybackView> {
     String? context, bool shuffle = false, int? playlistId, List<int>? slotIds,
   }) async {
     if (index < 0 || index >= items.length || !_queueEligible(items[index])) return;
+    _resetQueueRecovery();
     ref.read(musicQueueProvider.notifier).start(items, index, context: context, shuffle: shuffle,
       playlistId: playlistId, slotIds: slotIds);
     await _playTrack(items[index]);
+  }
+
+  int? _recoveringQueueEntry;
+  PlaybackRequest? _queuedPossible;
+  int _possibleAttempts = 0;
+  final _failedQueueEntries = <int>{};
+  final _attemptedQueueSources = <(String, String)>{};
+
+  void _resetQueueRecovery() {
+    _recoveringQueueEntry = null;
+    _failedQueueEntries.clear();
+    _clearQueueAttempts();
+  }
+
+  void _clearQueueAttempts() {
+    _attemptedQueueSources.clear();
+    _queuedPossible = null;
+    _possibleAttempts = 0;
+  }
+
+  Future<bool> _tryQueuedPossible(QueueEntry entry) async {
+    if (ref.read(possibleQueueFallbackProvider).value != true ||
+        _recoveringQueueEntry != entry.id || _possibleAttempts >= 3) {
+      return false;
+    }
+    final policy = ref.read(providerPolicyControllerProvider);
+    final discovery = ref.read(playbackDiscoveryProvider);
+    if (discovery.item?.links.entries.any((link) =>
+        policy.enabled.contains(link.key) && entry.item.links[link.key] == link.value) != true) {
+      return false;
+    }
+    final candidate = discovery.possibleSources.where((source) =>
+        source.id.isNotEmpty && canPlaySource(source.provider, source.url, policy.enabled) &&
+        !_attemptedQueueSources.contains((source.provider, source.url))).firstOrNull;
+    if (candidate == null) return false;
+    _possibleAttempts++;
+    final request = _queuedPossible = PlaybackRequest(
+      MusicItem(kind: MusicKind.track, name: candidate.title, artists: candidate.artists,
+        links: {candidate.provider: candidate.url},
+        source: {'artwork': {candidate.provider: candidate.artwork}}),
+      PlaybackSource(candidate.provider, candidate.url, nativeId: candidate.id),
+      possible: true,
+    );
+    await _start(request);
+    return true;
+  }
+
+  Future<void> _advanceQueue() async {
+    final next = ref.read(musicQueueProvider.notifier)
+        .advance(_automaticQueueEligible, excluded: _failedQueueEntries);
+    _recoveringQueueEntry = next?.id;
+    _clearQueueAttempts();
+    if (next == null) return;
+    await _playTrack(next.item);
+    if (!_disposed && _recoveringQueueEntry == next.id &&
+        ref.read(playbackDiscoveryProvider).exhausted) {
+      if (await _tryQueuedPossible(next)) return;
+      if (_disposed || _recoveringQueueEntry != next.id) return;
+      _failedQueueEntries.add(next.id);
+      await _advanceQueue();
+    }
+  }
+
+  Future<void> _continueFailedQueueEntry(int generation, PlaybackRequest request) async {
+    final queueEntry = ref.read(musicQueueProvider).current;
+    if (queueEntry == null || queueEntry.id != _recoveringQueueEntry ||
+        !_queueMatches(request) || (request.possible && !identical(request, _queuedPossible)) ||
+        state.sourceMode != SourceSelectionMode.automatic) {
+      return;
+    }
+    final policy = ref.read(providerPolicyControllerProvider);
+    final discovery = _discoveryWork;
+    if (discovery != null) {
+      try {
+        await discovery.timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Existing discovery is optional and bounded.
+      }
+    }
+    if (!_current(generation) || _pauseRequested ||
+        !identical(policy, ref.read(providerPolicyControllerProvider)) ||
+        ref.read(musicQueueProvider).current?.id != queueEntry.id ||
+        _recoveringQueueEntry != queueEntry.id ||
+        state.sourceMode != SourceSelectionMode.automatic) {
+      return;
+    }
+    final item = _switchItem(request);
+    final alternate = (request.possible ? const <PlaybackSource>[] : verifiedPlaybackSources(item, policy))
+        .where((source) => !_attemptedQueueSources.contains((source.provider, source.url)))
+        .firstOrNull;
+    if (alternate != null) {
+      await _start(PlaybackRequest(item, alternate));
+      return;
+    }
+    if (await _tryQueuedPossible(queueEntry)) return;
+    if (!_current(generation) || _recoveringQueueEntry != queueEntry.id) return;
+    _failedQueueEntries.add(queueEntry.id);
+    await _advanceQueue();
   }
 
   Future<void> nextTrack({bool automatic = false}) async {
@@ -645,18 +747,23 @@ class PlaybackController extends Notifier<PlaybackView> {
       await _start(state.request!, sourceMode: state.sourceMode);
       return;
     }
-    final next = ref.read(musicQueueProvider.notifier).advance(_automaticQueueEligible);
-    if (next != null) await _playTrack(next.item);
+    _resetQueueRecovery();
+    await _advanceQueue();
   }
 
   Future<void> previousTrack() async {
     if (_disposed) return;
+    _resetQueueRecovery();
     final next = ref.read(musicQueueProvider.notifier).back(_automaticQueueEligible);
     if (next != null) await _playTrack(next.item);
   }
 
   bool _queueMatches(PlaybackRequest? request) {
     final item = ref.read(musicQueueProvider).current?.item;
+    if (request != null && identical(request, _queuedPossible) &&
+        ref.read(musicQueueProvider).current?.id == _recoveringQueueEntry) {
+      return true;
+    }
     return item != null && request != null &&
         item.links.entries.any((link) => request.item.links[link.key] == link.value);
   }
@@ -769,6 +876,11 @@ class PlaybackController extends Notifier<PlaybackView> {
     Stopwatch? requestClock,
     SourceSelectionMode? sourceMode,
   }) {
+    if (_recoveringQueueEntry != null &&
+        ref.read(musicQueueProvider).current?.id == _recoveringQueueEntry &&
+        _queueMatches(request)) {
+      _attemptedQueueSources.add((request.source.provider, request.source.url));
+    }
     if (alternate == null && requestClock == null) {
       _listening?.begin();
     } else {
@@ -1032,7 +1144,8 @@ class PlaybackController extends Notifier<PlaybackView> {
       PlaybackSource? verifiedAlternate() =>
           verifiedPlaybackSources(_switchItem(request),
               ref.read(providerPolicyControllerProvider))
-              .where((source) => source.provider != request.source.provider)
+              .where((source) => source.provider != request.source.provider &&
+                  !_attemptedQueueSources.contains((source.provider, source.url)))
               .firstOrNull;
       var next = verifiedAlternate();
       final discoveryWork = _discoveryWork;
@@ -1368,12 +1481,99 @@ class PlaybackController extends Notifier<PlaybackView> {
     unawaited(
       _enqueue(() async {
         if (_current(failed)) await _release();
+      }).then((_) async {
+        if (_current(failed)) await _continueFailedQueueEntry(failed, request);
       }),
     );
   }
 
+  Future<void> playOffline(String id, {bool restart = false}) async {
+    final store = ref.read(offlineMediaStoreProvider);
+    if (store == null) return;
+    final originalGeneration = _generation;
+    final asset = (await store.list()).where((asset) => asset.id == id).firstOrNull;
+    if (asset == null || !_current(originalGeneration)) return;
+    final file = await store.mediaFor(id);
+    if (!_current(originalGeneration)) return;
+    final selection = asset.selection;
+    final reference = selection.reference;
+    final request = PlaybackRequest(
+      MusicItem(kind: MusicKind.track, name: selection.title,
+        links: {reference.provider: reference.url}),
+      PlaybackSource(reference.provider, reference.url),
+      offlineAssetId: id,
+    );
+    final current = state.request;
+    final same = current?.offlineAssetId != null &&
+        current?.source.url == reference.url && current?.source.provider == reference.provider;
+    final position = same && !restart ? state.snapshot.position : Duration.zero;
+    final playing = restart || !same || state.snapshot.playing;
+    _cancelSourceSwitch();
+    _cancelQualitySwitch();
+    final cancellation = _sourceCancel = Completer<void>();
+    final original = state;
+    final quality = PlaybackQuality(mode: selection.mode);
+    bool currentIntent() => _current(originalGeneration) && !cancellation.isCompleted;
+    state = state.copyWith(recovering: true);
+    await _enqueue(() async {
+      if (!currentIntent()) return;
+      MediaKitPlayback? candidate;
+      int? committedGeneration;
+      try {
+        candidate = MediaKitPlayback(offline: true);
+        await candidate.openOffline(file.uri, video: selection.mode == PlaybackMode.video,
+          volume: 0, container: asset.container).timeout(const Duration(seconds: 15));
+        if (!currentIntent() ||
+            !await _awaitSnapshot(candidate, (snapshot) => snapshot.ready, cancellation.future) ||
+            !currentIntent()) {
+          return;
+        }
+        if (!playing) await candidate.pause();
+        if (position > Duration.zero) await candidate.seek(position);
+        if (!currentIntent()) return;
+        _resetQueueRecovery();
+        _detachDiscovery();
+        _forgetResolution();
+        _variants = const [];
+        _listening?.end();
+        final generation = committedGeneration = ++_generation;
+        await _release();
+        if (!_current(generation)) return;
+        _backend = candidate;
+        candidate = null;
+        _pauseRequested = !playing;
+        if (await _background?.activate() == false) {
+          _fail(generation, request, 'playback_failed');
+          return;
+        }
+        if (!_current(generation)) return;
+        final backend = _backend!;
+        await backend.setVolume(original.volume);
+        if (!_current(generation)) return;
+        if (!same) ref.read(musicQueueProvider.notifier).clear();
+        state = PlaybackView(phase: PlaybackPhase.opening, request: request, quality: quality,
+          volume: original.volume, sourceMode: SourceSelectionMode.manual);
+        _observeBackend(backend, generation, request);
+        _publishSnapshot(backend.snapshot);
+      } catch (_) {
+        if (committedGeneration case final int failed) {
+          _fail(failed, request, 'playback_failed');
+        } else if (currentIntent()) {
+          state = state.copyWith(recovering: false, qualitySwitchFailed: true);
+        }
+      } finally {
+        await candidate?.dispose();
+        if (currentIntent()) state = state.copyWith(recovering: false);
+      }
+    });
+  }
+
   Future<void> retry() async {
     final request = state.request;
+    if (request?.offlineAssetId case final String id) {
+      await playOffline(id);
+      return;
+    }
     if (request != null &&
         state.phase == PlaybackPhase.failed &&
         _enabled(request)) {
@@ -1383,6 +1583,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<void> stop({bool clearQueue = true}) {
+    _resetQueueRecovery();
     if (clearQueue) ref.read(musicQueueProvider.notifier).clear();
     _listening?.end();
     _detachDiscovery();
@@ -1402,6 +1603,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (view.switchingSource || view.recovering) return pause();
     if (view.switchingQuality) return pause();
     if (view.phase == PlaybackPhase.completed) {
+      if (view.request?.offlineAssetId case final String id) {
+        return playOffline(id, restart: true);
+      }
       return _start(view.request!, sourceMode: view.sourceMode);
     }
     if (view.phase != PlaybackPhase.active) return Future.value();

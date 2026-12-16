@@ -21,6 +21,8 @@ import 'package:tunehub_app/features/playback/application/playback_controller.da
 import 'package:tunehub_app/features/playback/application/music_queue.dart';
 import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/features/discovery/application/possible_source_view.dart';
+import 'package:tunehub_app/features/playback/application/quality_preferences.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:tunehub_app/features/playback/presentation/now_playing_screen.dart';
@@ -162,7 +164,9 @@ class FakeBackend implements PlaybackBackend {
 /// A deterministic delayed metadata stream. The real core proof and shared
 /// DetailEntry path are exercised separately in possible_sources_test.
 class DelayedPlaybackEntry extends DetailEntry {
-  DelayedPlaybackEntry(Discovery session, MusicItem seed) : super(session, 'fixture', seed);
+  DelayedPlaybackEntry(Discovery session, MusicItem seed, {this.possibleSources = const []}) : super(session, 'fixture', seed);
+  @override
+  final List<PossibleSourceView> possibleSources;
   final gate = Completer<void>();
   int loads = 0;
   int cancels = 0;
@@ -191,7 +195,122 @@ class SoundCloudFirstPolicy extends FakePolicy {
   ProviderSelection build() => ProviderSelection(order: ['SC', 'YM', 'Y', 'Spotify']);
 }
 
+class _PossibleFixture implements PossibleSourceView {
+  @override
+  String get provider => 'Y';
+  @override
+  String get id => 'zyxwvutsrqp';
+  @override
+  String get url => 'https://www.youtube.com/watch?v=zyxwvutsrqp';
+  @override
+  String get title => 'Unverified edition';
+  @override
+  List<String> get artists => const [];
+  @override
+  List<Json> get artwork => const [];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  for (final optIn in [false, true]) {
+    test('possible queue fallback respects the opt-in choice: $optIn', () async {
+      final discovery = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+      final candidate = _PossibleFixture();
+      final entries = <DelayedPlaybackEntry>[];
+      final attempts = <String>[];
+      const first = 'https://soundcloud.com/fixture/first';
+      const last = 'https://soundcloud.com/fixture/last';
+      final container = ProviderContainer(overrides: [
+        discoveryProvider.overrideWithValue(discovery),
+        providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+        playbackDiscoveryEntryProvider.overrideWithValue((seed) {
+          final entry = DelayedPlaybackEntry(discovery, seed, possibleSources: [candidate]);
+          entries.add(entry);
+          entry.finish();
+          return entry;
+        }),
+        playbackResolverProvider.overrideWithValue((source) async {
+          attempts.add(source.url);
+          if (source.url == sc) throw const ExtractionException('network_error');
+          return media([format('251')]);
+        }),
+        playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+      ]);
+      addTearDown(() {
+        container.dispose();
+        for (final entry in entries) {
+          entry.dispose();
+        }
+        discovery.dispose();
+      });
+      expect(await container.read(possibleQueueFallbackProvider.future), isFalse);
+      if (optIn) await container.read(possibleQueueFallbackProvider.notifier).setEnabled(true);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playCollection([
+        track('First', {'SC': first}),
+        track('Original', {'SC': sc}),
+        track('Last', {'SC': last}),
+      ], 0);
+      final ready = Completer<PlaybackRequest>();
+      final listener = container.listen(playbackControllerProvider, (_, view) {
+        if (view.phase == PlaybackPhase.active && view.request?.source.url != first &&
+            !ready.isCompleted) {
+          ready.complete(view.request!);
+        }
+      });
+      addTearDown(listener.close);
+      await controller.nextTrack();
+      final request = await ready.future.timeout(const Duration(seconds: 3));
+      expect(request.possible, optIn);
+      expect(attempts, [first, sc, optIn ? candidate.url : last]);
+      if (optIn) {
+        expect(request.item.name, candidate.title);
+        expect(container.read(musicQueueProvider).current!.item.links, {'SC': sc});
+      }
+      await controller.stop();
+    });
+  }
+
+
+  test('queue advance tries verified alternatives and skips an exhausted occurrence', () async {
+    final attempts = <String>[];
+    const firstUrl = 'https://soundcloud.com/fixture/first';
+    const lastUrl = 'https://soundcloud.com/fixture/last';
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((source) async {
+        attempts.add(source.url);
+        if (source.url == ym || source.url == sc) {
+          throw const ExtractionException('network_error');
+        }
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playCollection([
+      track('First', {'SC': firstUrl}),
+      track('Unavailable', {'YM': ym, 'SC': sc}),
+      track('Last', {'SC': lastUrl}),
+    ], 0);
+    final ready = Completer<void>();
+    final listener = container.listen(playbackControllerProvider, (_, view) {
+      if (view.phase == PlaybackPhase.active && view.request?.item.name == 'Last' &&
+          !ready.isCompleted) {
+        ready.complete();
+      }
+    });
+    addTearDown(listener.close);
+    await controller.nextTrack();
+    await ready.future.timeout(const Duration(seconds: 3));
+    expect(attempts, [firstUrl, ym, sc, lastUrl]);
+    expect(container.read(musicQueueProvider).current!.item.name, 'Last');
+    await controller.stop();
+  });
+
+
   test('completion advances once, preserving duplicate occurrences and manual priority', () async {
     final players = <FakeBackend>[];
     final container = ProviderContainer(overrides: [

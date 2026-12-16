@@ -13,6 +13,9 @@ import 'package:tunehub_app/shared/widgets/item_actions.dart';
 import 'package:tunehub_app/features/library/presentation/add_to_collection.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'queue_sheet.dart';
+import '../../offline_media/presentation/offline_media_page.dart';
+import '../../offline_media/application/network_availability.dart';
+import '../../offline_media/application/offline_media_providers.dart';
 import '../application/playback_controller.dart';
 import '../application/playback_discovery.dart';
 import '../domain/playback_backend.dart';
@@ -47,6 +50,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   Widget build(BuildContext context) {
     final view = ref.watch(playbackControllerProvider);
     final controller = ref.read(playbackControllerProvider.notifier);
+    final offline = ref.watch(offlineMediaStoreProvider) != null &&
+        ref.watch(offlineNavigationProvider).value == true;
     final request = view.request;
     final discovery = ref.watch(playbackDiscoveryProvider);
     final video = ref.watch(playbackVideoControllerProvider);
@@ -74,10 +79,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         !view.switchingSource && !view.recovering;
     return Scaffold(
       appBar: AppBar(title: Text(l.nowPlaying), actions: [
-        AddToCollectionButton(item: request.possible ? request.item : item,
+        if (!offline) AddToCollectionButton(item: request.possible ? request.item : item,
             preferredProvider: request.source.provider),
-        const QueueButton(),
-        ItemActions(item: request.possible ? request.item : item,
+        if (!offline) const QueueButton(),
+        const OfflineMediaButton(trackOnly: true),
+        if (!offline && request.offlineAssetId == null) ItemActions(item: request.possible ? request.item : item,
           origin: ItemActionOrigin.nowPlaying, preferredProvider: request.source.provider,
           explicitCandidate: request.possible),
       ]),
@@ -116,7 +122,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   if (item.artists.isNotEmpty)
                     Text(item.artists.join(', '), style: theme.textTheme.bodyLarge),
                 ])),
-                if (!request.possible) IconButton(tooltip: l.viewDetails, icon: const Icon(AppIcons.info),
+                if (!offline && request.offlineAssetId == null && !request.possible) IconButton(tooltip: l.viewDetails, icon: const Icon(AppIcons.info),
                     onPressed: () => showDetail(context, item)),
               ]),
               const SizedBox(height: BrandSpace.md),
@@ -132,6 +138,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         : playbackQualityLabel(context, view.quality!), style: theme.textTheme.bodySmall),
                 ],
               ),
+              if (request.offlineAssetId != null)
+                Text(l.offlineAvailable, style: theme.textTheme.labelLarge),
+              if (request.possible)
+                Padding(padding: const EdgeInsets.only(top: BrandSpace.sm),
+                  child: Semantics(liveRegion: true, child: Text(l.queueUnverifiedPlayback))),
               if (status != null || view.switchingQuality || view.qualitySwitchFailed)
                 Padding(padding: const EdgeInsets.only(top: BrandSpace.sm),
                   child: Semantics(liveRegion: true, child: Text([
@@ -144,9 +155,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               PlaybackProgress(key: ObjectKey(request), snapshot: view.snapshot,
                   enabled: view.canSeek, onSeek: controller.seek),
               Center(child: PlaybackTransport(view: view, controller: controller, large: true)),
-              const QueueTransport(),
+              if (!offline && request.offlineAssetId == null) const QueueTransport(),
               const SizedBox(height: BrandSpace.lg),
-              if (view.quality != null)
+              if (!offline && request.offlineAssetId == null && view.quality != null)
                 Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
                   for (final mode in PlaybackMode.values)
                     Builder(builder: (context) {
@@ -164,7 +175,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     }),
                 ]),
               const SizedBox(height: BrandSpace.sm),
-              Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
+              if (!offline && request.offlineAssetId == null) Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
                 OutlinedButton.icon(
                   key: const Key('open-source-picker'), icon: const Icon(AppIcons.arrowsClockwise),
                   label: Text(l.sourceSelection),
@@ -178,13 +189,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     onPressed: () => openQualityPicker(context),
                   ),
               ]),
-              if (view.quality != null && !view.qualities.any((q) => q.mode == PlaybackMode.video))
+              if (!offline && request.offlineAssetId == null && view.quality != null && !view.qualities.any((q) => q.mode == PlaybackMode.video))
                 Padding(padding: const EdgeInsets.only(top: BrandSpace.sm),
                   child: Text(l.noCompatibleVideo, style: theme.textTheme.bodySmall)),
-              if (discovery.finding || discovery.exhausted)
+              if (!offline && (discovery.finding || discovery.exhausted))
                 SourceDiscoveryPanel(discovery: discovery, playback: view,
                     controller: controller, compact: true),
-              if (view.rejectedSource != null)
+              if (!offline && view.rejectedSource != null)
                 TextButton(onPressed: () => openSourcePicker(context, item: item),
                     child: Text(view.sourceIssue == SourceSwitchIssue.timelineMismatch
                         ? l.sourceTimelineMismatch : l.sourceSwitchFailed)),

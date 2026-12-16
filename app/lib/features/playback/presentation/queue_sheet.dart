@@ -13,6 +13,7 @@ import '../application/music_queue.dart';
 import '../application/playback_controller.dart';
 import '../application/playback_selection.dart';
 import '../application/playback_discovery.dart';
+import '../application/quality_preferences.dart';
 
 Future<void> showMusicQueue(BuildContext context) => showModalBottomSheet<void>(
   context: context,
@@ -75,6 +76,7 @@ class _QueueSheet extends ConsumerWidget {
     final policy = ref.watch(providerPolicyControllerProvider);
     final access = ref.watch(artworkAccessProvider);
     final current = request?.item;
+    final fallback = ref.watch(possibleQueueFallbackProvider);
     final repeatLabel = switch (q.repeat) {
       QueueRepeat.off => l.queueRepeatOff,
       QueueRepeat.all => l.queueRepeatAll,
@@ -118,6 +120,22 @@ class _QueueSheet extends ConsumerWidget {
                       ),
                     ),
                   ],
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.queuePossibleFallback),
+                  subtitle: Text(l.queuePossibleFallbackDescription),
+                  value: fallback.value ?? false,
+                  onChanged: fallback.isLoading ? null : (enabled) async {
+                    try {
+                      await ref.read(possibleQueueFallbackProvider.notifier).setEnabled(enabled);
+                    } catch (_) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                          SnackBar(content: Text(l.libraryWriteFailed)));
+                      }
+                    }
+                  },
                 ),
                 if (q.context != null)
                   Text(

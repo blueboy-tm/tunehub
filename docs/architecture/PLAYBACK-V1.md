@@ -1,5 +1,7 @@
 # Playback — current Goal 5 contract
 
+Later queue recovery and local media capabilities are specified in [Offline media and queue recovery](OFFLINE-MEDIA.md).
+
 Integrated in master via PR #11 (c3985a1). This describes the baseline, not the planned Goal 6 features.
 
 - A separate session-scoped Riverpod controller uses existing primary track links and current provider priority. Spotify is metadata only. Disabled sources, unverified candidates and alternate editions are not selected automatically. Explicit Possible Sources use their own provider/native ID/title, not a promoted canonical identity. No name-search or cross-provider automatic fallback.
