@@ -508,6 +508,7 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   @override
   PlaybackView build() {
+    ref.read(possibleQueueFallbackProvider);
     _listening = ref.read(listeningRecorderProvider);
     final background = _background = ref.read(backgroundPlaybackProvider);
     if (background != null) {
@@ -666,7 +667,15 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<bool> _tryQueuedPossible(QueueEntry entry) async {
-    if (_recoveringQueueEntry != entry.id || _pauseRequested) {
+    final generation = _generation;
+    bool enabled;
+    try {
+      enabled = await ref.read(possibleQueueFallbackProvider.future);
+    } catch (_) {
+      enabled = true;
+    }
+    if (!enabled || !_current(generation) ||
+        _recoveringQueueEntry != entry.id || _pauseRequested) {
       return false;
     }
     final policy = ref.read(providerPolicyControllerProvider);
