@@ -1,6 +1,6 @@
 # Playback — current Goal 5 contract
 
-Later queue recovery and local media capabilities are specified in [Offline media and queue recovery](OFFLINE-MEDIA.md).
+Later queue recovery is specified in [collection queue recovery](../goals/07/7.5B-collection-queue.md).
 
 Integrated in master via PR #11 (c3985a1). This describes the baseline, not the planned Goal 6 features.
 

@@ -33,17 +33,9 @@ import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/features/settings/application/preferences_controller.dart';
 import 'package:tunehub_app/features/media_extraction/application/engine_update_providers.dart';
 
-import '../features/offline_media/application/offline_media_providers.dart';
-import '../features/offline_media/data/offline_media_store.dart';
-import '../features/offline_media/domain/offline_media.dart';
-import '../features/offline_media/application/network_availability.dart';
-import '../features/offline_media/presentation/offline_media_page.dart';
-
 /// Owns one restored discovery session for the application's lifetime.
 class MusicApp extends StatefulWidget {
   final Discovery discovery;
-  final OfflineMediaStore? offlineMediaStore;
-  final Map<String, OfflineCatalog> offlineCatalogs;
   final BackgroundPlayback? backgroundPlayback;
   final LibraryRepository? libraryRepository;
   final PlaylistRepository? playlistRepository;
@@ -51,8 +43,6 @@ class MusicApp extends StatefulWidget {
   const MusicApp({
     super.key,
     required this.discovery,
-    this.offlineMediaStore,
-    this.offlineCatalogs = const {},
     this.backgroundPlayback,
     this.libraryRepository,
     this.playlistRepository,
@@ -83,9 +73,6 @@ class _MusicAppState extends State<MusicApp> {
     key: ObjectKey(widget.discovery),
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
-      offlineMediaStoreProvider.overrideWithValue(widget.offlineMediaStore),
-      if (widget.offlineCatalogs.isNotEmpty)
-        offlineCatalogProvider.overrideWithValue(Map.unmodifiable(widget.offlineCatalogs)),
       if (widget.libraryRepository != null)
         libraryRepositoryProvider.overrideWithValue(widget.libraryRepository!),
       if (widget.playlistRepository != null)
@@ -191,8 +178,6 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
     final preferences = ref.watch(preferencesControllerProvider);
     ref.listen(desktopRuntimeWarmupProvider, (_, _) {});
     ref.listen(engineUpdatesProvider, (_, _) {});
-    final offline = ref.watch(offlineMediaStoreProvider) != null &&
-        ref.watch(offlineNavigationProvider).value == true;
     return MaterialApp(
       navigatorKey: _navigator,
       title: Brand.name,
@@ -210,8 +195,7 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
         onKeyEvent: _handleShortcut,
         child: child!,
       ),
-      home: IndexedStack(index: offline ? 1 : 0, children: [
-        ExcludeFocus(excluding: offline, child: TickerMode(enabled: !offline, child: AdaptiveShell(
+      home: AdaptiveShell(
         search: (_) => HomeScreen(searchFocus: _searchFocus),
         recent: (_) => const RecentlyViewed(),
         settings: (_) => const SettingsScreen(),
@@ -220,11 +204,7 @@ class _AppViewState extends ConsumerState<_AppView> with WidgetsBindingObserver 
         playlists: ref.watch(playlistRepositoryProvider) == null
             ? null : (_) => const PlaylistsPage(),
         player: MiniPlayer(onOpen: _openNowPlaying),
-      ))),
-      if (offline) OfflineMediaPage(player: MiniPlayer(onOpen: _openNowPlaying))
-      else const SizedBox.shrink(),
-      ]),
-
+      ),
     );
   }
 }

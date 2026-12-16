@@ -12,8 +12,7 @@ class PlaybackRequest {
   final MusicItem item;
   final PlaybackSource source;
   final bool possible;
-  final String? offlineAssetId;
-  const PlaybackRequest(this.item, this.source, {this.possible = false, this.offlineAssetId});
+  const PlaybackRequest(this.item, this.source, {this.possible = false});
 }
 
 class PlaybackSnapshot {

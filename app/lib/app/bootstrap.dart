@@ -9,7 +9,6 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'tunehub_app.dart';
-import '../features/offline_media/data/offline_media_store.dart';
 import '../features/library/data/file_library_repository.dart';
 import '../features/library/data/file_playlist_repository.dart';
 import '../features/history/data/file_listening_history_repository.dart';
@@ -93,7 +92,6 @@ Future<void> bootstrap() async {
   }
   runApp(MusicApp(
     discovery: discovery,
-    offlineMediaStore: OfflineMediaStore(Directory('${directory.path}/offline-media')),
     backgroundPlayback: background,
     libraryRepository: library,
     playlistRepository: playlists,

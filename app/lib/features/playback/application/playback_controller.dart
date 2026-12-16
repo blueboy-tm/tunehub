@@ -20,7 +20,6 @@ import '../domain/quality_policy.dart';
 import '../../discovery/application/detail_entry.dart';
 import '../../history/application/listening_history_controller.dart';
 import '../../history/application/listening_recorder.dart';
-import '../../offline_media/application/offline_media_providers.dart';
 import 'music_queue.dart';
 
 typedef ResolvePlayback =
@@ -121,7 +120,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   Future<void> switchSource(String provider, String url, {bool restart = false}) async {
     final view = state;
     final request = view.request;
-    if (request == null || request.possible || request.offlineAssetId != null || view.switchingQuality ||
+    if (request == null || request.possible || view.switchingQuality ||
         (view.phase != PlaybackPhase.active && view.phase != PlaybackPhase.failed)) {
       return;
     }
@@ -520,7 +519,6 @@ class PlaybackController extends Notifier<PlaybackView> {
       cancelSourceSwitch();
       _detachDiscovery();
       final request = state.request;
-      if (request?.offlineAssetId != null) return;
       if (request != null && !next.enabled.contains(request.source.provider)) {
         unawaited(stop(clearQueue: false));
       } else {
@@ -1506,93 +1504,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     );
   }
 
-  Future<void> playOffline(String id, {bool restart = false}) async {
-    final store = ref.read(offlineMediaStoreProvider);
-    if (store == null) return;
-    final originalGeneration = _generation;
-    final asset = (await store.list()).where((asset) => asset.id == id).firstOrNull;
-    if (asset == null || !_current(originalGeneration)) return;
-    final file = await store.mediaFor(id);
-    if (!_current(originalGeneration)) return;
-    final selection = asset.selection;
-    final reference = selection.reference;
-    final request = PlaybackRequest(
-      MusicItem(kind: MusicKind.track, name: selection.title,
-        links: {reference.provider: reference.url}),
-      PlaybackSource(reference.provider, reference.url),
-      offlineAssetId: id,
-    );
-    final current = state.request;
-    final same = current?.offlineAssetId != null &&
-        current?.source.url == reference.url && current?.source.provider == reference.provider;
-    final position = same && !restart ? state.snapshot.position : Duration.zero;
-    final playing = restart || !same || state.snapshot.playing;
-    _cancelSourceSwitch();
-    _cancelQualitySwitch();
-    final cancellation = _sourceCancel = Completer<void>();
-    final original = state;
-    final quality = PlaybackQuality(mode: selection.mode);
-    bool currentIntent() => _current(originalGeneration) && !cancellation.isCompleted;
-    state = state.copyWith(recovering: true);
-    await _enqueue(() async {
-      if (!currentIntent()) return;
-      MediaKitPlayback? candidate;
-      int? committedGeneration;
-      try {
-        candidate = MediaKitPlayback(offline: true);
-        await candidate.openOffline(file.uri, video: selection.mode == PlaybackMode.video,
-          volume: 0, container: asset.container).timeout(const Duration(seconds: 15));
-        if (!currentIntent() ||
-            !await _awaitSnapshot(candidate, (snapshot) => snapshot.ready, cancellation.future) ||
-            !currentIntent()) {
-          return;
-        }
-        if (!playing) await candidate.pause();
-        if (position > Duration.zero) await candidate.seek(position);
-        if (!currentIntent()) return;
-        _resetQueueRecovery();
-        _detachDiscovery();
-        _forgetResolution();
-        _variants = const [];
-        _listening?.end();
-        final generation = committedGeneration = ++_generation;
-        await _release();
-        if (!_current(generation)) return;
-        _backend = candidate;
-        candidate = null;
-        _pauseRequested = !playing;
-        if (await _background?.activate() == false) {
-          _fail(generation, request, 'playback_failed');
-          return;
-        }
-        if (!_current(generation)) return;
-        final backend = _backend!;
-        await backend.setVolume(original.volume);
-        if (!_current(generation)) return;
-        if (!same) ref.read(musicQueueProvider.notifier).clear();
-        state = PlaybackView(phase: PlaybackPhase.opening, request: request, quality: quality,
-          volume: original.volume, sourceMode: SourceSelectionMode.manual);
-        _observeBackend(backend, generation, request);
-        _publishSnapshot(backend.snapshot);
-      } catch (_) {
-        if (committedGeneration case final int failed) {
-          _fail(failed, request, 'playback_failed');
-        } else if (currentIntent()) {
-          state = state.copyWith(recovering: false, qualitySwitchFailed: true);
-        }
-      } finally {
-        await candidate?.dispose();
-        if (currentIntent()) state = state.copyWith(recovering: false);
-      }
-    });
-  }
-
   Future<void> retry() async {
     final request = state.request;
-    if (request?.offlineAssetId case final String id) {
-      await playOffline(id);
-      return;
-    }
     if (request != null &&
         state.phase == PlaybackPhase.failed &&
         _enabled(request)) {
@@ -1622,9 +1535,6 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (view.switchingSource || view.recovering) return pause();
     if (view.switchingQuality) return pause();
     if (view.phase == PlaybackPhase.completed) {
-      if (view.request?.offlineAssetId case final String id) {
-        return playOffline(id, restart: true);
-      }
       return _start(view.request!, sourceMode: view.sourceMode);
     }
     if (view.phase != PlaybackPhase.active) return Future.value();
