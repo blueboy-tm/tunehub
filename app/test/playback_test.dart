@@ -213,8 +213,8 @@ class _PossibleFixture implements PossibleSourceView {
 }
 
 void main() {
-  for (final optIn in [false, true]) {
-    test('possible queue fallback respects the opt-in choice: $optIn', () async {
+  for (final startAtFirst in [false, true]) {
+    test('automatic queue fallback tries possible sources (initial failure: $startAtFirst)', () async {
       final discovery = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
       final candidate = _PossibleFixture();
       final entries = <DelayedPlaybackEntry>[];
@@ -232,7 +232,7 @@ void main() {
         }),
         playbackResolverProvider.overrideWithValue((source) async {
           attempts.add(source.url);
-          if (source.url == sc) throw const ExtractionException('network_error');
+          if (source.url == sc || source.url == ym) throw const ExtractionException('network_error');
           return media([format('251')]);
         }),
         playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
@@ -245,13 +245,7 @@ void main() {
         discovery.dispose();
       });
       expect(await container.read(possibleQueueFallbackProvider.future), isFalse);
-      if (optIn) await container.read(possibleQueueFallbackProvider.notifier).setEnabled(true);
       final controller = container.read(playbackControllerProvider.notifier);
-      await controller.playCollection([
-        track('First', {'SC': first}),
-        track('Original', {'SC': sc}),
-        track('Last', {'SC': last}),
-      ], 0);
       final ready = Completer<PlaybackRequest>();
       final listener = container.listen(playbackControllerProvider, (_, view) {
         if (view.phase == PlaybackPhase.active && view.request?.source.url != first &&
@@ -260,14 +254,17 @@ void main() {
         }
       });
       addTearDown(listener.close);
-      await controller.nextTrack();
+      await controller.playCollection([
+        if (!startAtFirst) track('First', {'SC': first}),
+        track('Original', {'YM': ym, 'SC': sc}),
+        track('Last', {'SC': last}),
+      ], 0);
+      if (!startAtFirst) await controller.nextTrack();
       final request = await ready.future.timeout(const Duration(seconds: 3));
-      expect(request.possible, optIn);
-      expect(attempts, [first, sc, optIn ? candidate.url : last]);
-      if (optIn) {
-        expect(request.item.name, candidate.title);
-        expect(container.read(musicQueueProvider).current!.item.links, {'SC': sc});
-      }
+      expect(request.possible, isTrue);
+      expect(attempts, [if (!startAtFirst) first, ym, sc, candidate.url]);
+      expect(request.item.name, candidate.title);
+      expect(container.read(musicQueueProvider).current!.item.links, {'YM': ym, 'SC': sc});
       await controller.stop();
     });
   }
