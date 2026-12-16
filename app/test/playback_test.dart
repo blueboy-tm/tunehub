@@ -213,8 +213,8 @@ class _PossibleFixture implements PossibleSourceView {
 }
 
 void main() {
-  for (final startAtFirst in [false, true]) {
-    test('automatic queue fallback tries possible sources (initial failure: $startAtFirst)', () async {
+  for (final (startAtFirst, enabled) in [(false, true), (true, true), (false, false)]) {
+    test('automatic queue fallback tries possible sources (initial failure: $startAtFirst, enabled: $enabled)', () async {
       final discovery = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
       final candidate = _PossibleFixture();
       final entries = <DelayedPlaybackEntry>[];
@@ -244,7 +244,8 @@ void main() {
         }
         discovery.dispose();
       });
-      expect(await container.read(possibleQueueFallbackProvider.future), isFalse);
+      expect(await container.read(possibleQueueFallbackProvider.future), isTrue);
+      if (!enabled) await container.read(possibleQueueFallbackProvider.notifier).setEnabled(false);
       final controller = container.read(playbackControllerProvider.notifier);
       final ready = Completer<PlaybackRequest>();
       final listener = container.listen(playbackControllerProvider, (_, view) {
@@ -261,10 +262,11 @@ void main() {
       ], 0);
       if (!startAtFirst) await controller.nextTrack();
       final request = await ready.future.timeout(const Duration(seconds: 3));
-      expect(request.possible, isTrue);
-      expect(attempts, [if (!startAtFirst) first, ym, sc, candidate.url]);
-      expect(request.item.name, candidate.title);
-      expect(container.read(musicQueueProvider).current!.item.links, {'YM': ym, 'SC': sc});
+      expect(request.possible, enabled);
+      expect(attempts, [if (!startAtFirst) first, ym, sc, enabled ? candidate.url : last]);
+      expect(request.item.name, enabled ? candidate.title : 'Last');
+      expect(container.read(musicQueueProvider).current!.item.links,
+          enabled ? {'YM': ym, 'SC': sc} : {'SC': last});
       await controller.stop();
     });
   }
