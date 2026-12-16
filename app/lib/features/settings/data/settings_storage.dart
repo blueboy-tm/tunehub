@@ -24,7 +24,7 @@ class SettingsStorage {
       repository.write(Collection.settings, 'playback_quality', {'preference': preference.name});
 
   Future<bool> readPossibleQueueFallback() async =>
-      (await repository.read(Collection.settings, 'queue_recovery'))?['possible'] == true;
+      (await repository.read(Collection.settings, 'queue_recovery'))?['possible'] != false;
 
   Future<void> writePossibleQueueFallback(bool enabled) =>
       repository.write(Collection.settings, 'queue_recovery', {'possible': enabled});
