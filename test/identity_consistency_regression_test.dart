@@ -1087,6 +1087,38 @@ void main() {
     expect(spotify.queries, isEmpty);
   });
 
+  test('direct source options arrive before the remaining verification work', () async {
+    final anchor = recording('SC', 'studio');
+    final audio = recording('YM', 'abcdefghijk');
+    final video = ControlledPageMock(recording('Y', 'lmnopqrstuv'));
+    final provisional = Completer<ResolvedIdentity>();
+    final pending = IdentityResolver([
+      provider(anchor),
+      provider(audio),
+      video,
+    ]).resolve(
+      selected(anchor),
+      onProgress: (result) {
+        if (result.possibleSources.any((source) => source.track.id == audio.id) &&
+            !provisional.isCompleted) {
+          provisional.complete(result);
+        }
+      },
+    );
+    try {
+      await video.started.future;
+      final progress = await provisional.future.timeout(const Duration(seconds: 2));
+      expect(progress.links, {'SC': anchor.url});
+      expect(progress.possibleSources.single.reason, 'verification_pending');
+      expect(video.release.isCompleted, isFalse);
+    } finally {
+      video.release.complete();
+    }
+    final result = await pending;
+    expect(result.links['YM'], audio.url);
+    expect(result.possibleSources.where((source) => source.track.id == audio.id), isEmpty);
+  });
+
   test('cancellation during discovery prevents a final track result', () async {
     final youtube = recording('Y', 'abcdefghijk', artists: ['Publisher']);
     final y = provider(youtube);

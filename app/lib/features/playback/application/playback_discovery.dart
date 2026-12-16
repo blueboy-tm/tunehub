@@ -9,7 +9,7 @@ import '../domain/playback_backend.dart';
 typedef PlaybackDiscoveryEntry = DetailEntry? Function(MusicItem item);
 final playbackDiscoveryEntryProvider = Provider<PlaybackDiscoveryEntry?>((ref) => null);
 
-enum SourceAvailability { metadataOnly, unknown, checking, active, unavailable }
+enum SourceAvailability { metadataOnly, unknown, checking, active, completed, unavailable }
 
 /// Recording proof and media availability are deliberately separate.
 /// No media URLs, format credentials or native players live in this model.
@@ -23,11 +23,14 @@ class PlaybackDiscoveryView {
   bool matches(PlaybackRequest? request) => request != null && !request.possible &&
       item?.links[request.source.provider] == request.source.url;
 
-  SourceAvailability availability(String provider, PlaybackView playback) {
+  SourceAvailability availability(String provider, PlaybackView playback, {String? url}) {
     if (provider == 'Spotify') return SourceAvailability.metadataOnly;
-    if (matches(playback.request) && playback.request?.source.provider == provider) {
+    final current = playback.request?.source;
+    if (current != null && current.provider == provider &&
+        (url ?? item?.links[provider]) == current.url) {
       if (playback.phase == PlaybackPhase.failed) return SourceAvailability.unavailable;
       if (playback.loading) return SourceAvailability.checking;
+      if (playback.phase == PlaybackPhase.completed) return SourceAvailability.completed;
       if (playback.phase == PlaybackPhase.active && playback.snapshot.ready) return SourceAvailability.active;
     }
     return SourceAvailability.unknown;

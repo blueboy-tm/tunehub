@@ -156,7 +156,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 ]),
               const SizedBox(height: BrandSpace.sm),
               Wrap(spacing: BrandSpace.sm, runSpacing: BrandSpace.sm, children: [
-                if (!request.possible) OutlinedButton.icon(
+                OutlinedButton.icon(
                   key: const Key('open-source-picker'), icon: const Icon(AppIcons.arrowsClockwise),
                   label: Text(l.sourceSelection),
                   onPressed: () => openSourcePicker(context, item: item),

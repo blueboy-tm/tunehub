@@ -129,8 +129,12 @@ class PlaybackController extends Notifier<PlaybackView> {
       return;
     }
     if (view.phase == PlaybackPhase.failed) {
-      _detachDiscovery();
-      await _start(PlaybackRequest(item, source), sourceMode: SourceSelectionMode.manual);
+      if (ref.read(playbackDiscoveryProvider).finding) _detachDiscovery();
+      final start = _start(PlaybackRequest(item, source), sourceMode: SourceSelectionMode.manual);
+      if (_discoveryEntry == null) {
+        unawaited(_discover(item, finding: false, retry: false));
+      }
+      await start;
       return;
     }
     if (_backend == null) return;
@@ -396,6 +400,10 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (factory == null) return;
     final epoch = _discoveryEpoch;
     final policy = ref.read(providerPolicyControllerProvider);
+    if (seed.source['candidate'] == true ||
+        !seed.links.keys.any(policy.enabled.contains)) {
+      return;
+    }
     bool current() => !_disposed && epoch == _discoveryEpoch &&
         identical(policy, ref.read(providerPolicyControllerProvider));
     _discoverySeed = seed;
@@ -416,7 +424,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     _discoveryEntry = entry;
     final generation = entry.discovery.policyGeneration;
     bool valid() => current() && generation == entry.discovery.policyGeneration;
-    var running = true;
+    var running = finding || canResolvePlaybackMetadata(seed, policy);
     var started = !finding;
     Future<void>? firstStart;
     // Require the original exact enabled anchor to survive projection. Never
@@ -441,21 +449,17 @@ class PlaybackController extends Notifier<PlaybackView> {
           firstStart = _start(PlaybackRequest(item, source));
         }
       }
-      final request = state.request;
-      // Late metadata must never relabel a different or explicitly chosen
-      // alternate recording. Keep the active request object stable.
-      final visible = started && request != null &&
-              item.links[request.source.provider] != request.source.url
-          ? seed : item;
       ref.read(playbackDiscoveryProvider.notifier).publish(PlaybackDiscoveryView(
-        item: visible, running: running, finding: running && !started,
+        item: item, running: running || entry.loading, finding: running && !started,
         exhausted: !running && !started,
-        possibleSources: identical(item, seed) ? const [] : List.unmodifiable(entry.possibleSources),
+        possibleSources: List.unmodifiable(entry.possibleSources.where((source) =>
+            canPlaySource(source.provider, source.url, policy.enabled))),
       ));
     }
     _discoveryListener = publish;
     entry.addPlaybackListener(publish);
     publish();
+    if (!running) return;
     try {
       // Do not dispatch work queued behind maintenance after this intent was
       // cancelled or its provider policy changed.
@@ -512,6 +516,9 @@ class PlaybackController extends Notifier<PlaybackView> {
       if (request != null && !next.enabled.contains(request.source.provider)) {
         unawaited(stop());
       } else {
+        if (request != null && !request.possible) {
+          unawaited(_discover(request.item, finding: false, retry: false));
+        }
         background?.refreshArtwork();
       }
     });
@@ -587,10 +594,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     _detachDiscovery();
     final start = _start(PlaybackRequest(selectedItem, source),
         sourceMode: SourceSelectionMode.manual);
-    if (canResolvePlaybackMetadata(selectedItem, policy) &&
-        ref.read(playbackDiscoveryEntryProvider) != null) {
-      unawaited(_discover(selectedItem, finding: false, retry: false));
-    }
+    unawaited(_discover(selectedItem, finding: false, retry: false));
     await start;
   }
 
@@ -600,8 +604,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (item.kind != MusicKind.track) return;
     final policy = ref.read(providerPolicyControllerProvider);
     final source = selectPlaybackSource(item, policy);
-    final mayFind = (source == null ? canDiscoverPlayback(item, policy) :
-        canResolvePlaybackMetadata(item, policy)) &&
+    final mayFind = canDiscoverPlayback(item, policy) &&
         ref.read(playbackDiscoveryEntryProvider) != null;
     if (source == null && !mayFind) return;
     final pending = ref.read(playbackDiscoveryProvider);
@@ -621,15 +624,35 @@ class PlaybackController extends Notifier<PlaybackView> {
     _detachDiscovery();
     cancelSourceSwitch();
     if (source != null) {
-      final start = _start(PlaybackRequest(item, source,
-          possible: item.source['candidate'] == true));
-      if (mayFind) {
-        unawaited(_discover(item, finding: false, retry: false));
-      }
+      final possible = item.source['candidate'] == true;
+      final start = _start(PlaybackRequest(item, source, possible: possible),
+          sourceMode: possible ? SourceSelectionMode.manual : SourceSelectionMode.automatic);
+      unawaited(_discover(item, finding: false, retry: false));
       await start;
     } else {
       await _discover(item, finding: true, retry: retryDiscovery);
     }
+  }
+
+  /// An individual link may be played explicitly without asserting that
+  /// its recording matches any other link in the row.
+  Future<void> playDirectSource(MusicItem item, String provider, String url) async {
+    final policy = ref.read(providerPolicyControllerProvider);
+    if (item.kind != MusicKind.track || item.links[provider] != url ||
+        !canPlaySource(provider, url, policy.enabled)) {
+      return;
+    }
+    final uri = Uri.parse(url);
+    final id = uri.queryParameters['v'] ?? uri.pathSegments.lastOrNull;
+    if (id == null || id.isEmpty) return;
+    await playPossible(
+      provider: provider,
+      id: id,
+      url: url,
+      title: item.name,
+      artists: item.artists,
+      artwork: artworkList((item.source['artwork'] as Map?)?[provider]),
+    );
   }
 
   /// A possible source is explicitly selected, retaining its own native ID,
@@ -644,7 +667,11 @@ class PlaybackController extends Notifier<PlaybackView> {
   }) async {
     final policy = ref.read(providerPolicyControllerProvider);
     if (id.isEmpty || !canPlaySource(provider, url, policy.enabled)) return;
-    _detachDiscovery();
+    final discovery = ref.read(playbackDiscoveryProvider);
+    if (discovery.finding || !discovery.possibleSources.any((source) =>
+        source.provider == provider && source.id == id && source.url == url)) {
+      _detachDiscovery();
+    }
     final source = PlaybackSource(provider, url, nativeId: id);
     await _start(
       PlaybackRequest(
@@ -660,6 +687,7 @@ class PlaybackController extends Notifier<PlaybackView> {
         source,
         possible: true,
       ),
+      sourceMode: SourceSelectionMode.manual,
     );
   }
 

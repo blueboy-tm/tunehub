@@ -311,6 +311,79 @@ void main() {
     await controller.stop();
   });
 
+  testWidgets('failed current source stays visible while verified alternatives arrive', (tester) async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final seed = track('Fixture recording', {'SC': sc, 'Spotify': spotify});
+    final entry = DelayedPlaybackEntry(session, seed);
+    addTearDown(entry.dispose);
+    final attempts = <String>[];
+    final players = <FakeBackend>[];
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(SoundCloudFirstPolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((_) => entry),
+      playbackResolverProvider.overrideWithValue((source) async {
+        attempts.add(source.provider);
+        if (source.provider == 'SC') throw const ExtractionException('access_denied');
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final player = FakeBackend();
+        players.add(player);
+        return player;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const NowPlayingScreen(),
+      ),
+    ));
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(seed);
+    expect(attempts, ['SC']);
+    expect(container.read(playbackDiscoveryProvider).running, isTrue);
+    expect(container.read(playbackControllerProvider).phase, PlaybackPhase.failed);
+    await tester.pump();
+    final picker = find.byKey(const Key('open-source-picker'));
+    await tester.ensureVisible(picker);
+    await tester.tap(picker);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    final failed = find.byKey(const ValueKey(('playable-source', 'SC', sc)));
+    expect(tester.widget<ListTile>(failed).selected, isTrue);
+    expect(find.descendant(of: failed, matching: find.text('Playback failed')), findsOneWidget);
+    expect(find.text('No verified playable options yet.'), findsNothing);
+
+    entry.update(track(seed.name, {...seed.links, 'YM': ym}));
+    await tester.pump();
+    expect(find.byKey(const ValueKey(('playable-source', 'YM', ym))), findsOneWidget);
+    entry.finish();
+    await tester.pumpAndSettle();
+    // A later Detail resolve updates the open picker after its own work ends.
+    entry.update(track(seed.name, {...seed.links, 'YM': ym, 'Y': yt}));
+    await tester.pump();
+    final alternate = find.byKey(const ValueKey(('playable-source', 'Y', yt)));
+    expect(alternate, findsOneWidget);
+    expect(attempts, ['SC']);
+    await tester.ensureVisible(alternate);
+    await tester.tap(alternate);
+    await tester.pumpAndSettle();
+    expect(attempts, ['SC', 'Y']);
+    expect(tester.widget<ListTile>(alternate).selected, isTrue);
+    players.last.emit(const PlaybackSnapshot(ready: true, completed: true,
+        position: Duration(minutes: 3), duration: Duration(minutes: 3)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ListTile>(alternate).selected, isTrue);
+    expect(find.descendant(of: alternate, matching: find.text('Finished')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+  });
+
   testWidgets('source sheet starts the selected provider without detail navigation or speculative resolution', (tester) async {
     final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
     addTearDown(session.dispose);
@@ -498,6 +571,7 @@ void main() {
     expect(backend.opens, 1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   testWidgets('fullscreen video controls occupy only the bottom strip', (tester) async {
@@ -593,6 +667,7 @@ void main() {
     expect(backend.opens, 1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   test('known playback is ready before delayed discovery and enrichment never reopens it', () async {

@@ -634,6 +634,25 @@ class IdentityResolver {
 
     if (ym != null) await addSharedYouTubePage(ym.root);
     cancellation?.check();
+    bool isManualTrackCandidate(SourceDetail sample, List<ResolvedPage> evidence) {
+      final root = sample.root;
+      return const {'YM', 'Y', 'SC'}.contains(root.platform) &&
+          _validRoot(item, root) &&
+          evidence.any((page) {
+            final peer = page.root;
+            final a = peer.durationMs, b = root.durationMs;
+            return peer.platform != root.platform &&
+                (a == null || b == null || (a - b).abs() <= 2500);
+          }) &&
+          !evidence.any((page) => conflictingRecordingCodes(page.root, root));
+    }
+    PossibleTrackSource manualTrackCandidate(SourceDetail sample, String reason) {
+      final root = sample.root;
+      return PossibleTrackSource._(
+        sample, searchVideoTypes[(root.platform, root.id, root.url)], reason,
+      );
+    }
+
     Future<List<ResolvedPage>> discover(DetailProvider p, {String? verifiedAlternate})async{
       if (skipIdentitySearchFor.contains(p.platform)) return [];
       final selectedUrl=item.links[p.platform];
@@ -783,6 +802,18 @@ class IdentityResolver {
         final fetchedTracks = samples.whereType<SourceDetail>().where((sample) =>
             !existing.any((page) => page.root.id == sample.root.id));
         trackSamples.addAll(fetchedTracks);
+        if (onProgress != null && existing.isEmpty) {
+          final manual = [
+            for (final sample in fetchedTracks)
+              if (isManualTrackCandidate(sample, proofAnchors))
+                manualTrackCandidate(sample, 'verification_pending'),
+          ];
+          if (manual.isNotEmpty) {
+            await onProgress(ResolvedIdentity(item, anchors, const {}, const {},
+                watch.elapsedMilliseconds, possibleSources: manual));
+            cancellation?.check();
+          }
+        }
         // The preliminary result schedules the existing exact Y lookup.
         // A newly eligible sample has no effect on the request budget.
         final proof = _proveTrackCandidates(item,
@@ -963,16 +994,18 @@ class IdentityResolver {
             conflictingRecordingCodes(page.root, root)) ? 'conflicting_isrc' : null);
         reject(root.platform, root.url, reason ??
             (fixed.isEmpty && preferredUnavailable ? 'missing_seed' : 'insufficient_page_evidence'), name: root.title);
-        if ((reason == 'multiple_proven_candidates' ||
-                reason == _incompleteCandidateVerification) &&
-            !reused.contains(sample) &&
+        final ambiguous = reason == 'multiple_proven_candidates' ||
+            reason == _incompleteCandidateVerification;
+        final plausible = ambiguous && finalEvidence.any((page) =>
+            page.root.platform != root.platform &&
+            (sameResource(page.root, root) || _trackMetadata(page.root, root)));
+        if (!reused.contains(sample) &&
             !pages.any((page) => page.root.platform == root.platform) &&
             !finalEvidence.any((page) => conflictingRecordingCodes(page.root, root)) &&
-            finalEvidence.any((page) => page.root.platform != root.platform &&
-                (sameResource(page.root, root) || _trackMetadata(page.root, root)))) {
-          possibleSources.add(PossibleTrackSource._(
-            sample, searchVideoTypes[(root.platform, root.id, root.url)], reason!,
-          ));
+            (plausible || ((reason == null || reason == 'insufficient_page_evidence') &&
+                isManualTrackCandidate(sample, finalEvidence)))) {
+          possibleSources.add(manualTrackCandidate(sample,
+              reason ?? 'insufficient_page_evidence'));
         }
       }
       possibleSources.sort((a, b) {
@@ -981,7 +1014,9 @@ class IdentityResolver {
       });
       final editionCounts = <String, int>{};
       final incompleteEditions = <String>{};
-      for (final source in possibleSources) {
+      for (final source in possibleSources.where((source) =>
+          source.reason == 'multiple_proven_candidates' ||
+          source.reason == _incompleteCandidateVerification)) {
         editionCounts.update(source.track.platform, (count) => count + 1, ifAbsent: () => 1);
         if (source.reason == _incompleteCandidateVerification) {
           incompleteEditions.add(source.track.platform);

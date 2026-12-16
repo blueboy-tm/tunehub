@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
+import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
@@ -64,6 +65,27 @@ class _SourcePicker extends ConsumerStatefulWidget {
 
 class _SourcePickerState extends ConsumerState<_SourcePicker> {
   final _order = <String>[];
+  DetailEntry? _entry;
+
+  @override
+  void initState() {
+    super.initState();
+    final playback = ref.read(playbackControllerProvider).request;
+    if (playback?.possible == true && identical(widget.seed, playback?.item)) return;
+    _entry = ref.read(playbackDiscoveryEntryProvider)?.call(widget.seed);
+    _entry?.addPlaybackListener(_update);
+  }
+
+  void _update() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _entry?.removePlaybackListener(_update);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final seed = widget.seed;
@@ -74,13 +96,27 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
     final controller = ref.read(playbackControllerProvider.notifier);
     final request = view.request;
     final resolved = discovery.item;
-    final same = resolved != null && samePlaybackRecording(seed, resolved, policy);
+    final same = resolved != null && (identical(seed, resolved) ||
+        samePlaybackRecording(seed, resolved, policy));
     final seedIsPlaying = request != null &&
         (identical(seed, request.item) ||
             samePlaybackRecording(seed, request.item, policy));
-    final current = same && (!seedIsPlaying || discovery.matches(request))
-        ? discovery
-        : PlaybackDiscoveryView(item: seedIsPlaying ? request.item : seed);
+    final selectedCandidate = seedIsPlaying && request.possible &&
+        discovery.possibleSources.any((source) =>
+            source.provider == request.source.provider && source.url == request.source.url);
+    final detail = _entry?.visibleItem;
+    final detailMatches = detail != null && samePlaybackRecording(seed, detail, policy) &&
+        (!seedIsPlaying || detail.links[request.source.provider] == request.source.url);
+    final PlaybackDiscoveryView current;
+    if (selectedCandidate || same && (!seedIsPlaying || discovery.matches(request))) {
+      current = discovery;
+    } else {
+      current = PlaybackDiscoveryView(
+        item: detailMatches ? detail : seedIsPlaying ? request.item : seed,
+        running: _entry?.loading ?? false,
+        possibleSources: _entry?.possibleSources ?? const [],
+      );
+    }
     final item = current.item!;
     for (final provider in policy.priority.where(item.links.containsKey)) {
       if (!_order.contains(provider)) _order.add(provider);

@@ -56,13 +56,7 @@ class _MusicAppState extends State<MusicApp> {
     overrides: [
       discoveryProvider.overrideWithValue(widget.discovery),
       playbackQualityStorageProvider.overrideWithValue(SettingsStorage(widget.discovery.repository)),
-      playbackDiscoveryEntryProvider.overrideWithValue((item) {
-        final session = widget.discovery;
-        if (!session.enabled.any((p) => session.hasAdapter(p) && !item.links.containsKey(p))) {
-          return null;
-        }
-        return session.entryFor(item);
-      }),
+      playbackDiscoveryEntryProvider.overrideWithValue(widget.discovery.entryFor),
       if (widget.backgroundPlayback != null)
         backgroundPlaybackProvider.overrideWithValue(widget.backgroundPlayback),
       navigationProvider.overrideWithValue(const TuneHubRouter()),

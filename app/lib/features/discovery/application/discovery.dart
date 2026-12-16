@@ -242,7 +242,11 @@ class Discovery extends ChangeNotifier implements DetailSession {
   }
 
   void _cacheChanged() {
-    if (!_disposed) notifyListeners();
+    if (_disposed) return;
+    for (final entry in _entries.values.toList()) {
+      entry.notifyPlaybackProjection();
+    }
+    notifyListeners();
   }
 
   List<Json> get diagnostics => _diagnostics.events;

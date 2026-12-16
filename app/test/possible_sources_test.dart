@@ -12,6 +12,7 @@ import 'package:tunehub_app/features/discovery/application/detail_controller.dar
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
+import 'package:tunehub_app/features/playback/presentation/player_sheets.dart';
 import 'playback_test.dart' show FakeBackend, media, format;
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
@@ -84,7 +85,7 @@ class _TrackProvider extends MatrixProvider {
 
 class _Fixture {
   final spotify = _TrackProvider('Spotify', [_track('Spotify', 'studio')]);
-  final soundCloud = _TrackProvider('SC', [_track('SC', 'studio')]);
+  late final _TrackProvider soundCloud;
   final music = _TrackProvider('YM', [
     _track('YM', 'abcdefghijk', videoType: 'MUSIC_VIDEO_TYPE_ATV'),
     _track('YM', 'lmnopqrstuv', videoType: 'MUSIC_VIDEO_TYPE_OMV'),
@@ -97,7 +98,13 @@ class _Fixture {
   late final Discovery session;
   late final DetailEntry entry;
 
-  _Fixture({bool includeYouTube = false}) {
+  _Fixture({bool includeYouTube = false, bool playableSoundCloud = false}) {
+    final soundCloudTrack = _track('SC', 'studio');
+    soundCloud = _TrackProvider('SC', [
+      playableSoundCloud
+          ? soundCloudTrack.copyWith(url: 'https://soundcloud.com/fixture/studio')
+          : soundCloudTrack,
+    ]);
     session = setup([spotify, soundCloud, music, youtube], store);
     session.updateSettings(active: {..._known, 'YM', if (includeYouTube) 'Y'});
     entry = session.entryFor(seed);
@@ -170,6 +177,96 @@ void main() {
       if (!gate.isCompleted) gate.complete(const ProviderResult([]));
       container.dispose();
     }
+  });
+
+  test('manual Detail resolution refreshes the failed player after background work ends', () async {
+    final fixture = _Fixture(includeYouTube: true, playableSoundCloud: true);
+    fixture.music.cards = [];
+    fixture.youtube.cards = [];
+    final attempts = <String>[];
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(fixture.session),
+      playbackDiscoveryEntryProvider.overrideWithValue(fixture.session.entryFor),
+      playbackResolverProvider.overrideWithValue((source) async {
+        attempts.add(source.provider);
+        if (source.provider == 'SC') throw StateError('fixture failure');
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(fixture.seed);
+      await fixture.entry.discoverForPlayback();
+      expect(container.read(playbackDiscoveryProvider).running, isFalse);
+      expect(container.read(playbackDiscoveryProvider).item!.links, fixture.verified);
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.failed);
+      final alternate = fixture.youtube.tracks.first;
+      fixture.youtube.cards = [alternate];
+      await fixture.resolve();
+      final discovered = container.read(playbackDiscoveryProvider).item!;
+      expect(discovered.links['Y'], alternate.url);
+      expect(container.read(playbackControllerProvider).request!.source.provider, 'SC');
+      expect(attempts, ['SC']);
+      await controller.playVerifiedSource(fixture.seed, 'Y', alternate.url);
+      expect(attempts, ['SC', 'Y']);
+      expect(container.read(playbackControllerProvider).phase, PlaybackPhase.active);
+      await controller.stop();
+    } finally {
+      container.dispose();
+    }
+  });
+
+  testWidgets('picker plays an unverified direct page only after an explicit choice', (tester) async {
+    final fixture = _Fixture();
+    // Same title and credits, but no duration to prove the exact recording.
+    final weak = Hit(kind: 'tracks', platform: 'Y', id: fixture.youtube.tracks.first.id,
+        title: fixture.audio.title, artists: fixture.audio.artists,
+        url: fixture.youtube.tracks.first.url);
+    fixture.youtube.tracks[0] = weak;
+    fixture.youtube.cards = [weak];
+    fixture.session.updateSettings(active: {..._known, 'Y'});
+    await tester.runAsync(fixture.resolve);
+    expect(fixture.entry.item.links, fixture.verified);
+    expect(fixture.entry.possibleSources.single.id, weak.id);
+    final attempts = <String>[];
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(fixture.session),
+      playbackDiscoveryEntryProvider.overrideWithValue(fixture.session.entryFor),
+      playbackResolverProvider.overrideWithValue((source) async {
+        attempts.add(source.url);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container,
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Builder(builder: (context) => TextButton(
+          onPressed: () => openSourcePicker(context, item: fixture.seed),
+          child: const Text('Open picker'),
+        ))),
+      ),
+    ));
+    await tester.tap(find.text('Open picker'));
+    await tester.pumpAndSettle();
+    expect(attempts, isEmpty);
+    expect(find.text('No verified playable options yet.'), findsNothing);
+    final row = find.byKey(ValueKey(('picker-candidate', 'Y', weak.id)));
+    expect(find.descendant(of: row, matching: find.textContaining('Unverified candidate')), findsOneWidget);
+    await tester.ensureVisible(row);
+    await tester.tap(find.descendant(of: row, matching: find.byType(IconButton)));
+    await tester.pumpAndSettle();
+    final view = container.read(playbackControllerProvider);
+    expect(view.request?.possible, isTrue);
+    expect(view.sourceMode, SourceSelectionMode.manual);
+    expect(attempts, [weak.url]);
+    expect(fixture.entry.item.links, fixture.verified);
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
   });
 
   test(

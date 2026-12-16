@@ -21,6 +21,10 @@ class DetailEntry extends ChangeNotifier {
   final _playbackObservers = _PlaybackObservers();
 
   void addPlaybackListener(VoidCallback listener) => _playbackObservers.addListener(listener);
+  void notifyPlaybackProjection() {
+    if (!_disposed) _playbackObservers.publish();
+  }
+
   void removePlaybackListener(VoidCallback listener) => _playbackObservers.removeListener(listener);
 
   @override
@@ -57,7 +61,7 @@ class DetailEntry extends ChangeNotifier {
     ];
   }
 
-  void _updatePossibleSources(ResolvedIdentity identity, {String? target}) {
+  void _updatePossibleSources(ResolvedIdentity identity, {String? target, bool progressive = false}) {
     if (seed.kind != MusicKind.track) return;
     final candidates = identity.possibleSources
         .map(PossibleSourceView.fromCandidate)
@@ -65,7 +69,7 @@ class DetailEntry extends ChangeNotifier {
         .toList();
     final replaced = {
       ...identity.links.keys,
-      ...candidates.map((source) => source.provider),
+      if (!progressive) ...candidates.map((source) => source.provider),
       for (final report in identity.providers.entries)
         if ((target == null || report.key == target) &&
             (report.value['identity_queries'] as List? ?? [])
@@ -77,6 +81,7 @@ class DetailEntry extends ChangeNotifier {
     _possibleSources = [
       for (final source in _possibleSources)
         if (!replaced.contains(source.provider) &&
+            !candidates.any((candidate) => candidate.provider == source.provider && candidate.id == source.id) &&
             !(identity.unresolved[source.provider] ?? []).any(
               (entry) => entry['url'] == source.url && entry['reason'] != 'page_unavailable',
             ))
@@ -627,6 +632,15 @@ class DetailEntry extends ChangeNotifier {
                       provider,
                 },
           onProgress: (partial) async {
+            if (token.isCancelled || _disposed ||
+                generation != discovery.policyGeneration) {
+              return;
+            }
+            if (partial.possibleSources.isNotEmpty) {
+              _updatePossibleSources(partial, target: target, progressive: true);
+              notifyListeners();
+              return;
+            }
             final preview = await engine.previewCatalog(
               partial,
               options: options,

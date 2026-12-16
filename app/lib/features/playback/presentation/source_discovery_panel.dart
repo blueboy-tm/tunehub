@@ -33,26 +33,83 @@ class SourceDiscoveryPanel extends ConsumerWidget {
     if (item == null) return const SizedBox.shrink();
     final l = AppLocalizations.of(context)!;
     final request = playback.request;
-    final matches = discovery.matches(request);
-    final possiblePlayback = request != null && request.possible &&
-        item.links[request.source.provider] == request.source.url;
-    final verified = (matches || allowStart) && !possiblePlayback
+    final current = request?.source;
+    final matches = current != null && item.links[current.provider] == current.url;
+    final candidateCurrent = request?.possible == true &&
+        discovery.possibleSources.any((source) =>
+            source.provider == current?.provider && source.url == current?.url);
+    final verified = (matches || allowStart || request == null) &&
+            !(matches && request?.possible == true)
         ? verifiedPlaybackSources(item, policy) : const <PlaybackSource>[];
-    // A committed direct source remains visible even if the item's metadata
-    // carries a possible-match status. This proves only that exact source.
-    final eligible = playback.phase == PlaybackPhase.active &&
-            matches && request != null &&
-            canPlaySource(request.source.provider, request.source.url, policy.enabled) &&
-            !verified.any((source) => source.provider == request.source.provider)
-        ? [...verified, request.source]
-        : verified;
-    final ordered = sourceOrder.isEmpty ? eligible : [
+    bool isCurrent(PlaybackSource source) => (matches || candidateCurrent) &&
+        current?.provider == source.provider && current?.url == source.url;
+    final standalone = (matches || candidateCurrent) && !verified.any(isCurrent)
+        ? current : null;
+    final ordered = sourceOrder.isEmpty ? verified : [
       for (final provider in sourceOrder)
-        ...eligible.where((s) => s.provider == provider),
+        ...verified.where((source) => source.provider == provider),
+      ...verified.where((source) => !sourceOrder.contains(source.provider)),
     ];
-    final candidates = discovery.possibleSources.where((s) => policy.enabled.contains(s.provider)).toList();
+    final candidates = discovery.possibleSources.where((source) =>
+        canPlaySource(source.provider, source.url, policy.enabled) &&
+        !isCurrent(PlaybackSource(source.provider, source.url))).toList();
+    final direct = verified.isEmpty && (allowStart || request == null) ? [
+      for (final provider in policy.priority)
+        if (item.links[provider] case final String url)
+          if (canPlaySource(provider, url, policy.enabled))
+            if (!isCurrent(PlaybackSource(provider, url)))
+              PlaybackSource(provider, url),
+    ] : const <PlaybackSource>[];
     final canSelect = matches && !playback.switchingQuality &&
-        (playback.phase == PlaybackPhase.active || playback.phase == PlaybackPhase.failed);
+        (playback.phase == PlaybackPhase.active || playback.phase == PlaybackPhase.failed ||
+            playback.phase == PlaybackPhase.completed);
+    Widget sourceRow(PlaybackSource source, {bool unverified = false}) {
+      final provider = source.provider;
+      final active = isCurrent(source);
+      final pending = matches && playback.pendingSource?.provider == provider &&
+          playback.pendingSource?.url == source.url;
+      final rejected = matches && playback.rejectedSource?.provider == provider &&
+          playback.rejectedSource?.url == source.url;
+      final availability = pending ? SourceAvailability.checking :
+          rejected && !active ? SourceAvailability.unavailable :
+          discovery.availability(provider, playback, url: active ? source.url : '');
+      final label = switch (availability) {
+        SourceAvailability.metadataOnly => l.sourceMetadataOnly,
+        SourceAvailability.unknown => l.sourceAvailabilityUnknown,
+        SourceAvailability.checking => l.sourceAvailabilityChecking,
+        SourceAvailability.active => l.sourceAvailabilityActive,
+        SourceAvailability.completed => l.finished,
+        SourceAvailability.unavailable => l.sourceAvailabilityUnavailable,
+      };
+      final enabled = canPlaySource(provider, source.url, policy.enabled);
+      return ListTile(
+        key: ValueKey(('playable-source', provider, source.url)),
+        leading: ProviderMark(provider: provider),
+        title: Text(providerNames[provider] ?? provider),
+        subtitle: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label),
+          if (unverified || active && request?.possible == true) Text(l.unverifiedCandidate),
+          if (active && playback.quality != null)
+            Text(playbackQualityLabel(context, playback.quality!)),
+          if (rejected && !active) Text(l.sourceSwitchFailed),
+        ]),
+        selected: active,
+        onTap: !enabled || pending ? null : active
+            ? switch (playback.phase) {
+                PlaybackPhase.failed => controller.retry,
+                PlaybackPhase.completed => controller.toggle,
+                _ => null,
+              }
+            : unverified ? () => controller.playDirectSource(item, provider, source.url)
+            : canSelect || (allowStart || request == null) && !matches
+                ? () => controller.playVerifiedSource(item, provider, source.url) : null,
+        trailing: active && availability == SourceAvailability.active
+            ? const Icon(AppIcons.checkCircle)
+            : pending ? const Icon(AppIcons.hourglassHigh) :
+                availability == SourceAvailability.unavailable && active
+                    ? const Icon(AppIcons.arrowClockwise) : const Icon(AppIcons.play),
+      );
+    }
     final status = discovery.finding ? l.findingPlaybackSource :
         discovery.exhausted ? l.sourceDiscoveryExhausted :
         discovery.running ? l.discoveringAdditionalSources : null;
@@ -75,7 +132,7 @@ class SourceDiscoveryPanel extends ConsumerWidget {
         ]),
       if (discovery.running) CatalogProgress(active: true),
       if (!compact) ...[
-        if (matches && eligible.isNotEmpty) ...[
+        if (matches && request?.possible != true) ...[
           SectionHeading(title: l.sourceSelection),
           Wrap(spacing: 8, children: [
             for (final mode in SourceSelectionMode.values)
@@ -91,55 +148,20 @@ class SourceDiscoveryPanel extends ConsumerWidget {
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(playback.sourceIssue == SourceSwitchIssue.timelineMismatch
                   ? l.sourceTimelineMismatch : l.sourceSwitchFailed),
-              if (canSelect && request?.source.provider != rejected.provider && eligible.any((s) => s.provider == rejected.provider && s.url == rejected.url))
+              if (canSelect && request?.source.provider != rejected.provider && verified.any((s) => s.provider == rejected.provider && s.url == rejected.url))
                 TextButton(onPressed: () => controller.switchSource(rejected.provider, rejected.url,
                     restart: playback.sourceIssue == SourceSwitchIssue.timelineMismatch),
                     child: Text(playback.sourceIssue == SourceSwitchIssue.timelineMismatch ? l.sourceRestart : l.retry)),
             ]),
         ],
-        if (eligible.isNotEmpty) SectionHeading(title: l.verifiedRecordingSources),
-        for (final source in ordered)
-          Builder(key: ValueKey(('source-option', source.provider, source.url)), builder: (context) {
-            final provider = source.provider;
-            final active = matches && request?.source.provider == provider &&
-                request?.source.url == source.url;
-            final pending = matches && playback.pendingSource?.provider == provider;
-            final rejected = matches && playback.rejectedSource?.provider == provider;
-            final availability = pending ? SourceAvailability.checking :
-                rejected && !active ? SourceAvailability.unavailable :
-                discovery.availability(provider, playback);
-            final label = switch (availability) {
-              SourceAvailability.metadataOnly => l.sourceMetadataOnly,
-              SourceAvailability.unknown => l.sourceAvailabilityUnknown,
-              SourceAvailability.checking => l.sourceAvailabilityChecking,
-              SourceAvailability.active => l.sourceAvailabilityActive,
-              SourceAvailability.unavailable => l.sourceAvailabilityUnavailable,
-            };
-            return ListTile(
-              key: ValueKey(('playable-source', provider, source.url)),
-              leading: ProviderMark(provider: provider),
-              title: Text(providerNames[provider] ?? provider),
-              subtitle: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(label),
-                if (active && playback.quality != null)
-                  Text(playbackQualityLabel(context, playback.quality!)),
-                if (rejected && !active) Text(l.sourceSwitchFailed),
-              ]),
-              selected: active && playback.phase == PlaybackPhase.active && playback.snapshot.ready,
-              onTap: (!active || playback.phase == PlaybackPhase.failed) && !pending &&
-                  (canSelect || allowStart && !matches)
-                  ? () => controller.playVerifiedSource(item, provider, source.url) : null,
-              trailing: active && playback.phase == PlaybackPhase.active && playback.snapshot.ready
-                  ? const Icon(AppIcons.checkCircle)
-                  : pending ? const Icon(AppIcons.hourglassHigh)
-                  : const Icon(AppIcons.play),
-            );
-          }),
-        if (request != null && request.possible && possiblePlayback)
-          Text(playbackProvider(context, request)),
-        if (eligible.isEmpty && !discovery.running && !possiblePlayback)
+        if (standalone != null) sourceRow(standalone),
+        if (verified.isNotEmpty) SectionHeading(title: l.verifiedRecordingSources),
+        for (final source in ordered) sourceRow(source),
+        if (verified.isEmpty && standalone == null && candidates.isEmpty && direct.isEmpty &&
+            !discovery.running && !discovery.exhausted)
           Text(l.noVerifiedPlayableOptions, style: Theme.of(context).textTheme.bodySmall),
-        if (candidates.isNotEmpty) SectionHeading(title: l.possibleSources),
+        if (candidates.isNotEmpty || direct.isNotEmpty) SectionHeading(title: l.possibleSources),
+        for (final source in direct) sourceRow(source, unverified: true),
         for (final candidate in candidates)
           ListTile(
             key: ValueKey(('picker-candidate', candidate.provider, candidate.id)),
