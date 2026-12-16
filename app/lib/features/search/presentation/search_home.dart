@@ -27,6 +27,7 @@ class SearchHome extends ConsumerWidget {
     final recent = ref.watch(recentlyViewedProvider);
     return ListView(
       key: const PageStorageKey('search-home'),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       padding: const EdgeInsets.only(top: BrandSpace.xl, bottom: BrandSpace.xxl),
       children: [
         Container(

@@ -317,6 +317,51 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('iOS search dismisses keyboard on outside touch and drag', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    discovery.updateSettings(active: {'Spotify'}, languageTag: 'en');
+    await tester.pumpWidget(MusicApp(discovery: discovery));
+    await tester.pumpAndSettle();
+
+    final field = find.byKey(const Key('search-field'));
+    final focus = tester.widget<TextField>(field).focusNode!;
+    final home = find.byKey(const PageStorageKey('search-home'));
+    expect(tester.widget<ListView>(home).keyboardDismissBehavior,
+        ScrollViewKeyboardDismissBehavior.onDrag);
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+    await tester.drag(home, const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isFalse);
+
+    await tester.enterText(field, 'Song');
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.pumpAndSettle();
+    final calls = List.of(provider.queries);
+    expect(focus.hasFocus, isTrue);
+    final status = find.byKey(const Key('search-source-status'));
+    await tester.tap(status);
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isFalse);
+    expect(find.byType(ProviderStatus), findsOneWidget);
+    expect(tester.widget<TextField>(field).controller!.text, 'Song');
+
+    await tester.tap(field);
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+    final results = find.byType(CustomScrollView);
+    expect(tester.widget<CustomScrollView>(results).keyboardDismissBehavior,
+        ScrollViewKeyboardDismissBehavior.onDrag);
+    await tester.drag(results, const Offset(0, -100));
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isFalse);
+    expect(tester.widget<TextField>(field).controller!.text, 'Song');
+    expect(provider.queries, calls);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant({TargetPlatform.iOS}));
+
   testWidgets('Enter does not restart search; source status expands locally', (tester) async {
     final provider = CountingProvider('Spotify');
     final discovery = model([provider]);

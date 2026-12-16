@@ -148,6 +148,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               key: const Key('search-field'),
                               controller: _input,
                               focusNode: _focus,
+                              // Flutter's default outside-tap behavior keeps touch focus.
+                              onTapOutside: (_) => _focus.unfocus(),
                               textInputAction: TextInputAction.search,
                               onChanged: controller.submit,
                               onSubmitted: (value) {
@@ -240,6 +242,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                   },
                                   child: CustomScrollView(
                                     controller: _scroll,
+                                    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                                     key: PageStorageKey(('search-scroll', view.query, _kind, _release)),
                                     slivers: [
                                       SliverToBoxAdapter(
