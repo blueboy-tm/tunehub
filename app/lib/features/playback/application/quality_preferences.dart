@@ -47,7 +47,7 @@ final possibleQueueFallbackProvider =
 class PossibleQueueFallback extends AsyncNotifier<bool> {
   @override
   Future<bool> build() async =>
-      await ref.watch(playbackQualityStorageProvider)?.readPossibleQueueFallback() ?? false;
+      await ref.watch(playbackQualityStorageProvider)?.readPossibleQueueFallback() ?? true;
 
   Future<void> setEnabled(bool enabled) async {
     if (state.isLoading) return;
