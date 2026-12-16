@@ -137,7 +137,10 @@ class SettingsScreen extends ConsumerWidget {
                 Padding(padding: const EdgeInsets.all(BrandSpace.md),
                   child: Text(l.enableAProviderInSettings)),
             ]),
-            _SettingsGroup(title: l.settingsPlayback, children: [const _QualityPreferenceSetting()]),
+            _SettingsGroup(title: l.settingsPlayback, children: [
+              const _QualityPreferenceSetting(),
+              const _PossibleQueueFallbackSetting(),
+            ]),
             _SettingsGroup(title: l.storageAndCache, children: [
               ListTile(
                 leading: const Icon(AppIcons.database),
@@ -238,6 +241,32 @@ class _QualityPreferenceSetting extends ConsumerWidget {
           }
         },
       ),
+    );
+  }
+}
+
+class _PossibleQueueFallbackSetting extends ConsumerWidget {
+  const _PossibleQueueFallbackSetting();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context)!;
+    final preference = ref.watch(possibleQueueFallbackProvider);
+    return SwitchListTile(
+      key: const Key('possible-queue-fallback'),
+      title: Text(l.queuePossibleFallback),
+      subtitle: Text(l.queuePossibleFallbackDescription),
+      value: preference.value ?? true,
+      onChanged: preference.isLoading ? null : (enabled) async {
+        try {
+          await ref.read(possibleQueueFallbackProvider.notifier).setEnabled(enabled);
+        } catch (_) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l.qualityPreferenceSaveFailed)));
+          }
+        }
+      },
     );
   }
 }
