@@ -56,6 +56,7 @@ class ExtractionFailureTests(unittest.TestCase):
         stats = {"js_calls": 0, "js_errors": 0, "js_exception": None}
         cases = [
             ("Sign in to confirm you are not a bot https://secret.example/token", None, "bot_confirmation"),
+            ("This video is not available from your location due to geo restriction", None, "geo_restricted"),
             ("Sign in to access", None, "authentication_required"),
             ("Too many requests", 429, "rate_limited"),
             ("HTTP error", 403, "access_denied"),

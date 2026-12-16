@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:test/test.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
@@ -53,6 +55,64 @@ Hit root(String platform,String kind,String id,{String title='Artist',List<Strin
 Hit track(String platform,String id,String title,{String shared='',String channel='',int duration=180000})=>Hit(kind:'tracks',platform:platform,id:id,title:title,url:'https://example.invalid/$platform/$id',artists:const ['Artist'],durationMs:duration,youtubeId:shared,channelId:channel);
 MusicItem selected(Hit h)=>MusicItem(kind:MusicKind.values.firstWhere((k)=>k.plural==h.kind),name:h.title,artists:h.artists,links:{h.platform:h.url});
 void main(){
+  test('A release-only SoundCloud profile can prove other enabled catalogs', () async {
+    const profileUrl = 'https://soundcloud.com/artist';
+    const releaseUrl = '$profileUrl/release';
+    const profile = {'id': 101, 'kind': 'user', 'username': 'Artist',
+      'permalink_url': profileUrl, 'track_count': 0};
+    const release = {'id': 201, 'kind': 'playlist', 'title': 'Release',
+      'permalink_url': releaseUrl, 'is_album': true, 'user': profile};
+    var releaseReads = 0;
+    final sc = SoundCloudProvider(client: MockClient((request) async {
+      final uri = request.url;
+      if (uri.host == 'soundcloud.com') {
+        return http.Response('<script src="https://a-v2.sndcdn.com/fixture.js"></script>', 200);
+      }
+      if (uri.host == 'a-v2.sndcdn.com') {
+        return http.Response('client_id:"00000000000000000000000000000000"', 200);
+      }
+      expect(uri.host, 'api-v2.soundcloud.com');
+      final Object response;
+      switch ((uri.path, uri.queryParameters['url'])) {
+        case ('/resolve', profileUrl):
+          response = profile;
+        case ('/users/101/tracks', _):
+          response = {'collection': []};
+        case ('/users/101/playlists', _):
+          response = {'collection': [release]};
+        case ('/resolve', releaseUrl):
+          releaseReads++;
+          response = {...release, 'track_count': 2, 'tracks': [
+            for (final (id, title) in [(301, 'First'), (302, 'Second')])
+              {'id': id, 'kind': 'track', 'title': title, 'user': profile,
+                'permalink_url': '$profileUrl/$id', 'duration': 180000,
+                'publisher_metadata': {'artist': 'Artist'}},
+          ]};
+        default:
+          fail('Unexpected SoundCloud endpoint ${uri.path}');
+      }
+      return http.Response(jsonEncode(response), 200);
+    }));
+    final sp = root('Spotify', 'artists', 'official');
+    final spotify = PageMock('Spotify', {sp.url: SourceDetail(sp, children: [
+      track('Spotify', 'sp-1', 'First'), track('Spotify', 'sp-2', 'Second'),
+      track('Spotify', 'sp-3', 'Other release track'),
+    ])});
+    final engine = UnifiedMusicSearch(providers: [sc, spotify]);
+    addTearDown(engine.close);
+    final artist = MusicItem(kind: MusicKind.artist, name: 'Artist',
+        links: {'SC': profileUrl, 'Spotify': sp.url},
+        source: {'profile_selection': 'search_group'});
+    final identity = await engine.resolveIdentity(artist, searchKnownProviders: false);
+    expect(identity.links, artist.links);
+    expect(identity.pages.singleWhere((p) => p.root.platform == 'Spotify').sharedWorks,
+        ['first', 'second']);
+    expect(releaseReads, 1);
+    final catalog = await engine.fetchArtistCatalog(identity);
+    expect(catalog.tracks.any((row) => row.links.containsKey('SC')), isTrue);
+    expect(catalog.tracks.any((row) => row.name == 'Other release track'), isTrue);
+    expect(releaseReads, lessThanOrEqualTo(2));
+  });
   test('Search grouping cannot confirm an unrelated same-name page', () async {
     final ym = root('YM', 'artists', 'first');
     final sp = root('Spotify', 'artists', 'homonym');

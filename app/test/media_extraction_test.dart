@@ -115,6 +115,7 @@ void main() {
       'ERROR: certificate verify failed': 'tls_error',
       'ERROR: connection reset': 'network_error',
       'ERROR: timed out': 'network_timeout',
+      'ERROR: This video is not available from your location due to geo restriction': 'geo_restricted',
       'ERROR: No video formats found': 'no_formats',
       'WARNING: sign in to confirm you are not a bot\nERROR: unrelated failure': 'engine_failed',
       'ERROR: unknown https://private.example/token': 'engine_failed',

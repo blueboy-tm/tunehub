@@ -544,6 +544,33 @@ Future<SourceDetail> _scDetail(SoundCloudProvider p,MusicItem item,String url,De
             'Provider did not expose the reason for the difference.';
       }
     }
+    // Label-managed profiles may list releases with no profile uploads.
+    // Read one directly linked, owned release, within the expansion budget.
+    if (o.expandAlbums > 0 && o.trackLimit > 0 && states['tracks']?.exhausted == true &&
+        !children.any((hit) => hit.kind == 'tracks')) {
+      final release = children.where((hit) => hit.kind == 'albums' &&
+          hit.profileId == root.id && hit.releaseType == ReleaseType.album).firstOrNull;
+      if (release != null) {
+        final retained = previous?.children.where((hit) => hit.kind == 'tracks').toList();
+        if (retained != null && retained.isNotEmpty) {
+          children.addAll(retained);
+        } else {
+          try {
+            final detail = await _scDetail(p,
+                MusicItem(kind: MusicKind.album, name: release.title,
+                    artists: release.artists, links: {'SC': release.url}),
+                release.url,
+                DetailOptions(trackLimit: math.min(o.trackLimit, 12), expandAlbums: 0));
+            if (detail.root.id == release.id && detail.root.profileId == root.id) {
+              children.addAll(detail.children.where((hit) => hit.kind == 'tracks' &&
+                  hit.profileId == root.id));
+            }
+          } catch (error) {
+            warnings['release_sample'] = safeError(error);
+          }
+        }
+      }
+    }
   }else if(item.kind==MusicKind.album){
     for(final row in list(x['tracks']).take(o.trackLimit)){var raw=map(row);if(str(raw['title']).isEmpty&&str(raw['id']).isNotEmpty){try{raw=map(await _scGet(p,'/tracks/${str(raw['id'])}',{}));}catch(e){warnings['track:${raw['id']}']=safeError(e);continue;}}final h=_scHit(raw,'tracks',children.length);if(h!=null)children.add(h);}
     if((positive(x['track_count'])??0)>children.length)warnings['tracks']='Tracklist incomplete or limited';

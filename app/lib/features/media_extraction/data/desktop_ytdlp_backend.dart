@@ -35,7 +35,7 @@ class DesktopYtDlpBackend implements ExtractionBackend {
 
   List<String> arguments(Uri url, {required String denoPath, String? cookieFile}) => [
     '--ignore-config', '--no-plugin-dirs', '--no-remote-components',
-    '--no-update', '--no-playlist', '--playlist-end', '1',
+    '--no-update', '--no-geo-bypass', '--no-playlist', '--playlist-end', '1',
     '--skip-download', '--dump-single-json', '--no-progress',
     // The player ranks the complete formats list. Avoid probing for a local
     // FFmpeg merger just to choose yt-dlp's top-level summary format.
@@ -61,7 +61,7 @@ class DesktopYtDlpBackend implements ExtractionBackend {
     if (has(['not a bot', 'not a robot'])) return 'bot_confirmation';
     if (has(['confirm your age', 'age-restricted', 'age restricted'])) return 'age_restricted';
     if (has(['sign in', 'login required', 'login_required', 'log in']) || http == 401) return 'authentication_required';
-    if (has(['not available in your country', 'not available in your region', 'geo-restricted'])) return 'geo_restricted';
+    if (has(['not available in your country', 'not available in your region', 'not available from your location due to geo restriction', 'geo-restricted'])) return 'geo_restricted';
     if (has(['private video', 'video is private'])) return 'private_video';
     if (has(['members-only', 'members only', 'join this channel'])) return 'members_only';
     if (has(['video unavailable', 'video is unavailable', 'video has been removed'])) return 'video_unavailable';

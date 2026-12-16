@@ -376,7 +376,7 @@ class IdentityResolver {
   Future<ResolvedIdentity> resolve(MusicItem item,{Map<String,SourceDetail> knownSamples=const {},List<SourceDetail> referenceSamples=const [],bool revalidate=false,bool resolveMissing=true,bool searchKnownProviders=true,Set<String> skipIdentitySearchFor=const {},Map<String, SourceDetail> knownAlbumDetails=const {},int searchLimit=10,CancellationToken? cancellation,FutureOr<void> Function(ResolvedIdentity)? onProgress})async{
     if(searchLimit<1||searchLimit>50||item.name.trim().isEmpty)throw ArgumentError('Invalid identity request');
     cancellation?.check();final watch=Stopwatch()..start();
-    // Enough evidence for a profile, no album expansion. Album samples may
+    // Bound the profile evidence probe. Album samples may
     // be truncated and must not be presented as complete tracklists.
     final searchArtist = item.kind == MusicKind.artist &&
         item.source['profile_selection'] == 'search_group';
@@ -384,6 +384,9 @@ class IdentityResolver {
         item.matchStatus=='possible_editions' || item.matchStatus=='possible_releases';
     final searchEvidence=item.source['direct_search_evidence']==true;
     final probe=DetailOptions(albumLimit:20,trackLimit:searchEvidence?60:30,expandAlbums:searchEvidence?1:0,resolveMissing:false,resolveRelatedArtists:false,youtubeMetadataBudget:0);
+    // SoundCloud can expose an artist's recordings only through label releases.
+    final scArtistProbe = DetailOptions(albumLimit: 20, trackLimit: 30, expandAlbums: 1,
+        resolveMissing: false, resolveRelatedArtists: false, youtubeMetadataBudget: 0);
     // YM artist previews often omit duration. A small direct Songs section
     // sample supplies durations without lowering the recording proof gate.
     final ymSearchProbe = DetailOptions(albumLimit: 20, trackLimit: searchEvidence?60:40,
@@ -442,9 +445,12 @@ class IdentityResolver {
             p.platform == 'YM' &&
             active.any((provider) => provider.platform != 'YM') &&
             (resolveMissing || (searchArtist && item.links.length > 1));
+        final sparseSoundCloudProbe = item.kind == MusicKind.artist &&
+            p.platform == 'SC' && active.length > 1 &&
+            (resolveMissing || (searchArtist && item.links.length > 1));
         var d = await metrics.measure(() => gatherEvidence && p is ArtistEvidenceProvider
             ? (p as ArtistEvidenceProvider).fetchArtistEvidence(item, url, ymSearchProbe)
-            : p.fetchDetail(item, url, probe)).timeout(timeout);
+            : p.fetchDetail(item, url, sparseSoundCloudProbe ? scArtistProbe : probe)).timeout(timeout);
         if (gatherEvidence && p is! ArtistEvidenceProvider &&
             p is IncrementalDetailProvider && d.root.platform == 'YM' &&
             _validRoot(item, d.root)) {

@@ -700,7 +700,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       );
     }
 
-    PlaybackSource? previewFallback;
+    String? startupFallbackError;
     if (alternate == null) _variants = const [];
     state = PlaybackView(
       phase: alternate == null
@@ -767,18 +767,6 @@ class PlaybackController extends Notifier<PlaybackView> {
           _variants = _eligibleVariants(media, request, now);
           variant = _variants.firstOrNull;
           if (variant == null && media.previewOnly) {
-            // A snippet is not a full recording. In Auto, try at most one
-            // already verified alternate; never search by name or cross
-            // providers after an explicit source choice.
-            if (request.source.provider == 'SC' && !request.possible &&
-                state.sourceMode == SourceSelectionMode.automatic &&
-                !_pauseRequested) {
-              final policy = ref.read(providerPolicyControllerProvider);
-              previewFallback = verifiedPlaybackSources(_switchItem(request), policy)
-                  .where((source) => source.provider != request.source.provider)
-                  .firstOrNull;
-              if (previewFallback != null) return;
-            }
             throw const ExtractionException('preview_only');
           }
           if (!reuse && variant != null && media.cookieFile == null) {
@@ -891,7 +879,15 @@ class PlaybackController extends Notifier<PlaybackView> {
               ? error.code
               : null,
         );
-        _fail(generation, request, error.code);
+        if (request.source.provider == 'SC' &&
+            !request.possible &&
+            state.sourceMode == SourceSelectionMode.automatic &&
+            !_pauseRequested &&
+            (error.code == 'preview_only' || error.code == 'geo_restricted')) {
+          startupFallbackError = error.code;
+        } else {
+          _fail(generation, request, error.code);
+        }
       } catch (error, stack) {
         debugDiagnosticError(
           stage,
@@ -926,20 +922,36 @@ class PlaybackController extends Notifier<PlaybackView> {
         }
       }
     }).then((_) async {
-      final next = previewFallback;
-      if (next == null || !_current(generation)) return;
-      final policy = ref.read(providerPolicyControllerProvider);
-      final item = _switchItem(request);
-      if (!_enabled(request) || _pauseRequested ||
-          state.sourceMode != SourceSelectionMode.automatic ||
-          !verifiedPlaybackSources(item, policy).any((source) => _sameSource(source, next))) {
-        _fail(generation, request, 'preview_only');
+      final code = startupFallbackError;
+      if (code == null || !_current(generation)) return;
+      bool mayFallback() => _enabled(request) && !_pauseRequested &&
+          state.sourceMode == SourceSelectionMode.automatic;
+      if (!mayFallback()) {
+        _fail(generation, request, code);
         return;
       }
-      // Start outside the serialized extraction queue, after the unopened
-      // candidate has been disposed. The next source cannot be SoundCloud.
-      await _start(PlaybackRequest(item, next), requestClock: startup,
-          sourceMode: SourceSelectionMode.automatic);
+      PlaybackSource? verifiedAlternate() =>
+          verifiedPlaybackSources(_switchItem(request),
+              ref.read(providerPolicyControllerProvider))
+              .where((source) => source.provider != request.source.provider)
+              .firstOrNull;
+      var next = verifiedAlternate();
+      final discoveryWork = _discoveryWork;
+      if (next == null && code == 'geo_restricted' && discoveryWork != null) {
+        // Give the existing identity lookup a short window to verify a
+        // different provider's exact recording without issuing new requests.
+        await discoveryWork.timeout(const Duration(seconds: 5)).then<void>(
+            (_) {}, onError: (Object _, StackTrace _) {});
+        if (!_current(generation)) return;
+        next = verifiedAlternate();
+      }
+      if (next == null || !mayFallback()) {
+        _fail(generation, request, code);
+        return;
+      }
+      // Start one alternate after the unopened player has been disposed.
+      await _start(PlaybackRequest(_switchItem(request), next),
+          requestClock: startup, sourceMode: SourceSelectionMode.automatic);
     });
   }
 
