@@ -10,6 +10,7 @@ import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
+import 'package:tunehub_app/features/library/presentation/saved_item_action.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
@@ -577,6 +578,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
               if (facts.trackCount case final int count) Text(l.detailReportedTracks(count)),
               if (facts.isrc case final String code) Text(l.detailRecordingCode(code)),
             ]),
+            SavedItemButton(item: item),
             if (item.kind == MusicKind.track) ...[
               const SizedBox(height: BrandSpace.lg),
               FilledButton.icon(

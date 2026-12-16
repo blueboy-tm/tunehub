@@ -381,5 +381,15 @@
   "cacheCountAndSize": "{count} مورد · {size}",
   "cacheEstimatedCountAndSize": "{count} مورد · حدود {size}",
   "kibibytes": "{value} KiB",
-  "gibibytes": "{value} GiB"
+  "gibibytes": "{value} GiB",
+  "libraryFavoriteTrack": "افزودن آهنگ به علاقه‌مندی‌ها",
+  "libraryUnfavoriteTrack": "حذف آهنگ از علاقه‌مندی‌ها",
+  "librarySaveAlbum": "ذخیره آلبوم",
+  "libraryUnsaveAlbum": "حذف آلبوم ذخیره‌شده",
+  "libraryFollowArtist": "دنبال کردن هنرمند",
+  "libraryUnfollowArtist": "لغو دنبال کردن هنرمند",
+  "libraryLoading": "در حال بارگذاری کتابخانه…",
+  "libraryLoadFailedRetry": "کتابخانه در دسترس نیست · تلاش دوباره",
+  "libraryReferenceUnavailable": "منبع قابل ذخیره در کتابخانه وجود ندارد",
+  "libraryWriteFailed": "به‌روزرسانی کتابخانه ممکن نبود."
 }

@@ -290,8 +290,15 @@ class LibrarySnapshot {
     return List.unmodifiable(result);
   }
 
-  LibraryEntry? entryFor(LibraryReference reference) => entries.where((entry) =>
-      entry.reference.key == reference.key || entry.identity?.contains(reference) == true).firstOrNull;
+  late final Map<String, LibraryEntry> _entriesByReference = {
+    for (final entry in entries) ...{
+      entry.reference.key: entry,
+      for (final member in entry.identity?.members ?? const <LibraryIdentityMember>[])
+        member.reference.key: entry,
+    },
+  };
+
+  LibraryEntry? entryFor(LibraryReference reference) => _entriesByReference[reference.key];
 
   /// Merge overlapping compatible evidence. If an incoming proof conflicts,
   /// discard the old overlapping group(s), not the explicit personal saves.

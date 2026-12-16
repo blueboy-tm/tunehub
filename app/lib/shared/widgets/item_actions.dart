@@ -12,6 +12,7 @@ import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
+import 'package:tunehub_app/features/library/presentation/saved_item_action.dart';
 
 class ItemActions extends ConsumerWidget {
   final MusicItem item;
@@ -30,6 +31,7 @@ class ItemActions extends ConsumerWidget {
     final controller = ref.read(itemActionsControllerProvider);
     final l = AppLocalizations.of(context)!;
     final sourcePicker = ref.watch(sourcePickerOpenerProvider);
+    final savedAction = watchSavedItemAction(ref, item);
     final pages = {
       for (final provider in selection.priority)
         if (selection.enabled.contains(provider))
@@ -78,14 +80,23 @@ class ItemActions extends ConsumerWidget {
       icon: const Icon(AppIcons.dotsThree),
       tooltip: l.itemActions,
       itemBuilder: (_) => [
+        if (savedAction != null)
+          PopupMenuItem(value: 'library', enabled: savedAction.enabled,
+              child: Text(savedAction.label(l, item.kind))),
         for (final e in everyday.entries)
           PopupMenuItem(value: e.key, child: Text(e.value)),
-        if (everyday.isNotEmpty) const PopupMenuDivider(),
+        if (everyday.isNotEmpty || savedAction != null) const PopupMenuDivider(),
         for (final e in labels.entries)
           PopupMenuItem(value: e.key, child: Text(e.value)),
       ],
       onSelected: (action) async {
         if (!context.mounted) return;
+        if (action == 'library') {
+          if (savedAction != null) {
+            await performSavedItemAction(context, ref, item, savedAction);
+          }
+          return;
+        }
         if (action == 'play') {
           await ref.read(playbackControllerProvider.notifier).playTrack(item);
           return;

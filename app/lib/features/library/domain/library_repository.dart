@@ -5,6 +5,9 @@ import 'library_entry.dart';
 abstract interface class LibraryRepository {
   Future<LibrarySnapshot> read();
 
+  /// Initial snapshot and subsequent committed changes, including identity.
+  Stream<LibrarySnapshot> watch();
+
   /// Save an explicit enabled provider page. Duplicate saves retain ID/time.
   Future<LibraryEntry> save(MusicItem item, String provider,
       {required Set<String> enabled});
@@ -17,4 +20,7 @@ abstract interface class LibraryRepository {
 
   /// Remove all explicit saves represented by the selected visible entry.
   Future<bool> remove(int id);
+
+  /// Resolve the exact reference against the latest durable group atomically.
+  Future<bool> removeReference(LibraryReference reference);
 }

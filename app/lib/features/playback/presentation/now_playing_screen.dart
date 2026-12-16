@@ -10,6 +10,7 @@ import 'package:tunehub_app/shared/theme/brand.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
 import 'package:tunehub_app/shared/widgets/design_components.dart';
 import 'package:tunehub_app/shared/widgets/item_actions.dart';
+import 'package:tunehub_app/features/library/presentation/saved_item_action.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import '../application/playback_controller.dart';
 import '../application/playback_discovery.dart';
@@ -72,6 +73,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         !view.switchingSource && !view.recovering;
     return Scaffold(
       appBar: AppBar(title: Text(l.nowPlaying), actions: [
+        SavedItemButton(item: request.possible ? request.item : item,
+            preferredProvider: request.source.provider, compact: true),
         if (!request.possible) ItemActions(item: item),
       ]),
       body: DecoratedBox(

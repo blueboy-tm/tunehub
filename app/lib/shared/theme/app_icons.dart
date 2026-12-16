@@ -35,6 +35,11 @@ abstract final class AppIcons {
   static const IconData x = PhosphorIconsRegular.x;
   static const IconData database = PhosphorIconsRegular.database;
   static const IconData bookmark = PhosphorIconsRegular.bookmark;
+  static const IconData bookmarkActive = Icons.bookmark;
+  static const IconData favorite = Icons.favorite_border;
+  static const IconData favoriteActive = Icons.favorite;
+  static const IconData followArtist = Icons.person_add_alt_1_outlined;
+  static const IconData unfollowArtist = Icons.person_remove_outlined;
   static const IconData heartbeat = PhosphorIconsRegular.heartbeat;
   static const IconData settings = PhosphorIconsRegular.gearSix;
   static const IconData musicNote = PhosphorIconsRegular.musicNote;

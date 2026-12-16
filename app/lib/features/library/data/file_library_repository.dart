@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -14,6 +15,7 @@ class FileLibraryRepository implements LibraryRepository {
   Future<void> _pending = Future.value();
   final LibraryIdentity? Function(LibraryReference reference)? identityFor;
   bool _identityWriteFailed = false;
+  final _changes = StreamController<void>.broadcast();
 
   FileLibraryRepository(this.file, {DateTime Function()? clock, this.identityFor})
       : _clock = clock ?? DateTime.now;
@@ -51,10 +53,31 @@ class FileLibraryRepository implements LibraryRepository {
     } finally {
       await temp.delete(recursive: true);
     }
+    _changes.add(null);
   }
 
   @override
   Future<LibrarySnapshot> read() => _enqueue(_load);
+
+  @override
+  Stream<LibrarySnapshot> watch() => Stream.multi((controller) {
+    var active = true;
+    void refresh() {
+      unawaited(read().then<void>((snapshot) {
+        if (active) controller.add(snapshot);
+      }, onError: (Object error, StackTrace stack) {
+        if (active) controller.addError(error, stack);
+      }));
+    }
+    // Subscribe before enqueueing the initial read, so no committed update
+    // can fall in the gap between initial load and subscription.
+    final subscription = _changes.stream.listen((_) => refresh());
+    controller.onCancel = () async {
+      active = false;
+      await subscription.cancel();
+    };
+    refresh();
+  });
 
   @override
   Future<LibraryEntry> save(MusicItem item, String provider,
@@ -100,6 +123,7 @@ class FileLibraryRepository implements LibraryRepository {
           // Do not continue to project stale identities in this process if a
           // durable invalidation could not be committed.
           _identityWriteFailed = true;
+          _changes.add(null);
           rethrow;
         }
       });
@@ -116,16 +140,30 @@ class FileLibraryRepository implements LibraryRepository {
     return _updateIdentity((snapshot) => snapshot.invalidate(kind, anchors, rejected));
   }
 
-  @override
-  Future<bool> remove(int id) => _enqueue(() async {
-    final snapshot = await _load();
-    final selected = snapshot.savedEntries.where((entry) => entry.id == id).firstOrNull;
+  Future<bool> _remove(LibrarySnapshot snapshot, LibraryEntry? selected) async {
     if (selected == null) return false;
     final group = snapshot.identityFor(selected.reference);
     final remaining = snapshot.savedEntries.where((entry) =>
-        entry.id != id && group?.contains(entry.reference) != true).toList();
+        entry.id != selected.id && group?.contains(entry.reference) != true).toList();
     await _write(LibrarySnapshot(nextId: snapshot.nextId, entries: remaining,
         identities: snapshot.identities.where((g) => g != group).toList()));
     return true;
+  }
+
+  @override
+  Future<bool> remove(int id) => _enqueue(() async {
+    final snapshot = await _load();
+    return _remove(snapshot,
+        snapshot.savedEntries.where((entry) => entry.id == id).firstOrNull);
+  });
+
+  @override
+  Future<bool> removeReference(LibraryReference reference) => _enqueue(() async {
+    final snapshot = await _load();
+    final selected = snapshot.entryFor(reference);
+    if (selected?.referenceUnavailable == true) {
+      throw StateError('Library reference is no longer the saved entity');
+    }
+    return _remove(snapshot, selected);
   });
 }
