@@ -15,6 +15,8 @@ import 'package:tunehub_app/features/playback/domain/quality_policy.dart';
 import 'package:tunehub_app/features/settings/data/settings_storage.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
+import 'package:tunehub_app/features/playback/presentation/player_sheets.dart';
+import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
@@ -176,6 +178,20 @@ class _QualityUiController extends PlaybackController {
   Future<void> switchQuality(PlaybackQuality quality) async {
     state = state.copyWith(quality: quality);
   }
+}
+
+class _ScrollableQualityController extends _QualityUiController {
+  @override
+  PlaybackView build() => super.build().copyWith(qualities: [
+    _QualityUiController.opus,
+    for (var i = 0; i < 18; i++)
+      PlaybackQuality(mode: PlaybackMode.audio, codec: 'AAC', bitrate: 80 + i),
+    _QualityUiController.video,
+  ]);
+
+  void tick() => state = state.copyWith(
+    snapshot: const PlaybackSnapshot(ready: true, position: Duration(seconds: 10)),
+  );
 }
 
 void main() {
@@ -540,6 +556,68 @@ void main() {
       container.read(playbackControllerProvider).quality?.mode,
       PlaybackMode.audio,
     );
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('quality sheet on iOS stays put at scroll boundaries and during playback', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(390, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = ProviderContainer(overrides: [
+      playbackControllerProvider.overrideWith(_ScrollableQualityController.new),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.iOS),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Builder(builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () => openQualityPicker(context),
+            child: const Text('Open picker'),
+          ),
+        )),
+      ),
+    ));
+    await tester.tap(find.text('Open picker'));
+    await tester.pumpAndSettle();
+    final scroll = find.byType(SingleChildScrollView);
+    final state = tester.state<ScrollableState>(find.descendant(
+      of: scroll, matching: find.byType(Scrollable),
+    ));
+    final title = find.byKey(const Key('close-player-sheet'));
+    final titleY = tester.getTopLeft(title).dy;
+    final position = state.position;
+    expect(position.maxScrollExtent, greaterThan(300));
+    final origin = tester.getTopLeft(scroll) + const Offset(110, 150);
+    final pullDown = await tester.startGesture(origin);
+    await pullDown.moveBy(const Offset(0, 35));
+    await pullDown.moveBy(const Offset(0, 110));
+    await tester.pump();
+    expect(position.pixels, closeTo(position.minScrollExtent, 0.1),
+      reason: 'pulling past the top must not stretch the list');
+    expect(tester.getTopLeft(title).dy, closeTo(titleY, 0.1));
+    await pullDown.up();
+    await tester.pumpAndSettle();
+
+    position.jumpTo(280);
+    await tester.pumpAndSettle();
+    (container.read(playbackControllerProvider.notifier) as _ScrollableQualityController).tick();
+    await tester.pump();
+    expect(state.position, same(position));
+    expect(position.pixels, closeTo(280, 0.1));
+
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    final pullUp = await tester.startGesture(origin);
+    await pullUp.moveBy(const Offset(0, -35));
+    await pullUp.moveBy(const Offset(0, -100));
+    await tester.pump();
+    expect(position.pixels, closeTo(position.maxScrollExtent, 0.1));
+    await pullUp.up();
+    await tester.pumpAndSettle();
+    expect(title, findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

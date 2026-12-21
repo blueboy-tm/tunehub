@@ -39,9 +39,10 @@ Future<void> openQualityPicker(BuildContext context) =>
     _openPlayerSheet(context, const _QualityPicker());
 
 class _SheetBody extends StatelessWidget {
-  const _SheetBody({required this.title, required this.child});
+  const _SheetBody({required this.title, required this.child, this.clampOnIos = false});
   final String title;
   final Widget child;
+  final bool clampOnIos;
   @override
   Widget build(BuildContext context) => Column(children: [
     Padding(padding: const EdgeInsetsDirectional.fromSTEB(BrandSpace.lg, BrandSpace.sm, BrandSpace.sm, BrandSpace.sm),
@@ -54,6 +55,10 @@ class _SheetBody extends StatelessWidget {
       ])),
     const Divider(),
     Expanded(child: SingleChildScrollView(
+      primary: clampOnIos ? false : null,
+      physics: clampOnIos && Theme.of(context).platform == TargetPlatform.iOS
+          ? const ClampingScrollPhysics()
+          : null,
       padding: const EdgeInsets.all(BrandSpace.lg), child: child,
     )),
   ]);
@@ -166,7 +171,19 @@ class _QualityPicker extends ConsumerWidget {
   const _QualityPicker();
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final view = ref.watch(playbackControllerProvider);
+    // Playback position and buffering ticks do not change the quality list.
+    final view = ref.watch(playbackControllerProvider.select((state) => (
+      quality: state.quality,
+      qualities: state.qualities,
+      pendingQuality: state.pendingQuality,
+      phase: state.phase,
+      loading: state.loading,
+      ready: state.snapshot.ready,
+      switchingQuality: state.switchingQuality,
+      switchingSource: state.switchingSource,
+      recovering: state.recovering,
+      qualitySwitchFailed: state.qualitySwitchFailed,
+    )));
     final controller = ref.read(playbackControllerProvider.notifier);
     final l = AppLocalizations.of(context)!;
     final current = view.quality;
@@ -174,7 +191,7 @@ class _QualityPicker extends ConsumerWidget {
         !view.switchingSource && !view.recovering;
     final audio = view.qualities.where((q) => q.mode == PlaybackMode.audio).toList();
     final video = view.qualities.where((q) => q.mode == PlaybackMode.video).toList();
-    return _SheetBody(title: l.quality, child: Column(
+    return _SheetBody(title: l.quality, clampOnIos: true, child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (current != null) Text(view.loading
             ? l.qualityTarget(playbackQualityLabel(context, current))
@@ -195,9 +212,9 @@ class _QualityPicker extends ConsumerWidget {
             ListTile(
               key: ObjectKey(quality),
               title: Text(playbackQualityLabel(context, quality)),
-              selected: identical(current, quality) && view.snapshot.ready &&
+              selected: identical(current, quality) && view.ready &&
                   view.phase == PlaybackPhase.active,
-              trailing: identical(current, quality) && view.snapshot.ready &&
+              trailing: identical(current, quality) && view.ready &&
                   view.phase == PlaybackPhase.active ? const Icon(AppIcons.checkCircle) : null,
               onTap: enabled && !identical(current, quality)
                   ? () => controller.switchQuality(quality) : null,
