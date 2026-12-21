@@ -11,6 +11,14 @@ import '../data/local_track_store.dart';
 import '../domain/local_track_reference.dart';
 import 'add_to_collection.dart';
 
+Future<XFile?> pickLocalTrackFile() => openFile(
+  acceptedTypeGroups: const [
+    XTypeGroup(label: 'Audio', extensions: localAudioExtensions,
+        mimeTypes: ['audio/*', 'video/webm'],
+        uniformTypeIdentifiers: ['public.audio', 'org.webmproject.webm']),
+  ],
+);
+
 class AddLocalTrackButton extends ConsumerStatefulWidget {
   const AddLocalTrackButton({
     super.key,
@@ -34,16 +42,7 @@ class _AddLocalTrackButtonState extends ConsumerState<AddLocalTrackButton> {
     LocalTrackDraft? draft;
     var choosing = true;
     try {
-      final file = await openFile(
-        acceptedTypeGroups: const [
-          XTypeGroup(
-            label: 'Audio',
-            extensions: localAudioExtensions,
-            mimeTypes: ['audio/*', 'video/webm'],
-            uniformTypeIdentifiers: ['public.audio', 'org.webmproject.webm'],
-          ),
-        ],
-      );
+      final file = await pickLocalTrackFile();
       choosing = false;
       if (!mounted || file == null) return;
       final store = await ref.read(localTrackStoreProvider.future);

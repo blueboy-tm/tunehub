@@ -1,5 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:tunehub_app/features/library/application/local_track_attachments.dart';
+import 'package:tunehub_app/features/library/domain/library_entry.dart';
+import 'package:tunehub_app/features/library/domain/local_track_attachment.dart';
+import 'package:tunehub_app/features/library/domain/local_track_reference.dart';
+import 'package:tunehub_app/features/playback/application/background_artwork.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
@@ -61,6 +66,15 @@ Map<String, dynamic> format(
 };
 ExtractedMedia media(List<Map<String, dynamic>> formats) =>
     ExtractedMedia.fromJson({'formats': formats}, extractedAt: now);
+
+const sharedAudio = 'tunehub-local:///aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+class FakeAttachedTracks extends LocalTrackAttachmentController {
+  @override
+  Future<TrackAttachments> build() async => {
+    LibraryReference(MusicKind.track, 'SC', sc).key: sharedAudio,
+  };
+}
 
 class FakePolicy extends ProviderPolicyController {
   @override
@@ -1073,6 +1087,104 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     container.dispose();
+  });
+
+  test('a hybrid track plays locally, keeps prior art and can switch to a discovered source', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    final cover = {
+      'url': 'https://fixture.invalid/original.jpg',
+      'provider': 'SC',
+      'entity_url': sc,
+    };
+    final seed = track('Original', {'SC': sc}, source: {'artwork': {'SC': [cover]}});
+    final entry = DelayedPlaybackEntry(session, seed);
+    final opened = <FakeBackend>[];
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      localTrackAttachmentsProvider.overrideWith(FakeAttachedTracks.new),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((input) {
+        expect(input.links, containsPair('SC', sc));
+        expect(input.links, isNot(contains(localTrackProvider)));
+        return entry;
+      }),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return source.provider == localTrackProvider
+            ? ExtractedMedia.localAudio(File('/tmp/fixture.mp3'), extension: 'mp3')
+            : media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final backend = FakeBackend();
+        opened.add(backend);
+        return backend;
+      }),
+    ]);
+    try {
+      await container.read(localTrackAttachmentsProvider.future);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(seed);
+      final view = container.read(playbackControllerProvider);
+      expect(view.phase, PlaybackPhase.active);
+      expect(view.request?.source.provider, localTrackProvider);
+      expect(entry.loads, 1);
+      expect(entry.gate.isCompleted, isFalse);
+
+      entry.update(track('Unrelated', {'YM': ym}));
+      expect(container.read(playbackDiscoveryProvider).item!.links['YM'], isNull);
+      entry.update(track('Enriched', {'SC': sc, 'YM': ym}));
+      final discovery = container.read(playbackDiscoveryProvider);
+      expect(discovery.matches(view.request), isTrue);
+      expect(discovery.item!.links, {'SC': sc, 'YM': ym, localTrackProvider: sharedAudio});
+      expect(artworkList((discovery.item!.source['artwork'] as Map)['SC']).single['url'], cover['url']);
+      expect(calls, [localTrackProvider]);
+      expect(opened, hasLength(1));
+
+      await controller.playVerifiedSource(discovery.item!, 'YM', ym);
+      final switched = container.read(playbackControllerProvider);
+      expect(switched.request?.source.provider, 'YM');
+      expect(switched.request?.item.links[localTrackProvider], sharedAudio);
+      expect(matchesPlaybackRow(view.request!.item, switched.request), isTrue);
+      expect(calls, [localTrackProvider, 'YM']);
+
+      entry.finish();
+      await controller.stop();
+    } finally {
+      entry.finish();
+      container.dispose();
+      entry.dispose();
+      session.dispose();
+    }
+  });
+
+  test('lock screen keeps online art for a hybrid; standalone never asks online', () async {
+    final onlineCover = Uri.file('/tmp/online.jpg');
+    final localCover = Uri.file('/tmp/embedded.jpg');
+    final source = PlaybackSource(localTrackProvider, sharedAudio);
+    final hybrid = PlaybackRequest(track('Hybrid', {'SC': sc, localTrackProvider: sharedAudio}), source);
+    final standalone = PlaybackRequest(track('Standalone', {localTrackProvider: sharedAudio}), source);
+    expect(await resolvePlaybackArtwork(hybrid, () => true,
+      online: (request, _) async {
+        expect(request.item.links, {'SC': sc});
+        return onlineCover;
+      },
+      local: (_) async => fail('Should keep already known online artwork'),
+    ), onlineCover);
+    expect(await resolvePlaybackArtwork(hybrid, () => true,
+      online: (_, _) async => null,
+      local: (_) async => null,
+    ), isNull);
+    expect(await resolvePlaybackArtwork(hybrid, () => true,
+      online: (_, _) async => null,
+      local: (_) async => localCover,
+    ), localCover);
+    expect(await resolvePlaybackArtwork(standalone, () => true,
+      online: (_, _) async => fail('Standalone files never request online art'),
+      local: (url) async {
+        expect(url, sharedAudio);
+        return localCover;
+      },
+    ), localCover);
   });
 
   test('known playback is ready before delayed discovery and enrichment never reopens it', () async {

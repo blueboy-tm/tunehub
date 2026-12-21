@@ -44,6 +44,8 @@ class PlaylistsController {
     rememberCollectionTrackArtwork(_ref, item, expected);
     await repository.addTrack(id, MusicItem(kind: item.kind, name: item.name,
         artists: item.artists, links: {expected.provider: expected.url}),
-        expected, enabled: {...policy.enabled, localTrackProvider}, allowDuplicate: allowDuplicate);
+        expected, enabled: expected.provider == localTrackProvider
+              ? {...policy.enabled, localTrackProvider}
+              : policy.enabled, allowDuplicate: allowDuplicate);
   }
 }

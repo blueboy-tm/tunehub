@@ -26,7 +26,7 @@ LibraryReference? savedItemReference(MusicItem item, ProviderSelection policy,
     return LibraryReference(item.kind, localTrackProvider, local);
   }
   final provenance = item.source['link_provenance'];
-  final providers = preferredProvider == null
+  final providers = preferredProvider == null || preferredProvider == localTrackProvider
       ? policy.priority : [preferredProvider];
   for (final provider in providers) {
     final url = item.links[provider];
@@ -80,7 +80,9 @@ class SavedItemsController extends Notifier<bool> {
         await repository.save(
           MusicItem(kind: item.kind, name: item.name, artists: item.artists,
               links: {expected.provider: expected.url}),
-          expected.provider, enabled: {...policy.enabled, localTrackProvider},
+          expected.provider, enabled: expected.provider == localTrackProvider
+              ? {...policy.enabled, localTrackProvider}
+              : policy.enabled,
         );
       } else {
         await repository.removeReference(expected);

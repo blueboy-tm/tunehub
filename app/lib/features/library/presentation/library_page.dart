@@ -23,6 +23,9 @@ import '../../playback/domain/playback_backend.dart';
 import '../../playback/presentation/queue_sheet.dart';
 import '../../settings/application/provider_policy_controller.dart';
 import '../application/library_dependencies.dart';
+import '../application/local_track_attachments.dart';
+import '../domain/local_track_attachment.dart';
+import '../domain/local_track_reference.dart';
 import '../application/library_editor.dart';
 import '../application/playlists_controller.dart';
 import '../application/saved_items_controller.dart';
@@ -211,6 +214,9 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     }
 
     final snapshot = libraryState?.asData?.value;
+    final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value ?? const <String, String>{};
+    MusicItem? project(LibraryEntry entry) =>
+        projectAttachedEntry(entry, policy.enabled, policy.priority, attachments);
     final rows = snapshot == null
         ? <LibraryBrowseRow>[]
         : browseLibrary(
@@ -223,11 +229,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
               .where(
                 (row) =>
                     !availableOnly ||
-                    row.entry.project(
-                          policy.enabled,
-                          priority: policy.priority,
-                        ) !=
-                        null,
+                    project(row.entry) != null,
               )
               .toList();
     final displayed = _interacting ? deferLibraryOrder(_previous, rows) : rows;
@@ -239,10 +241,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final trackIndices = <int, int>{};
     if (kind == MusicKind.track) {
       for (final row in displayed) {
-        final item = row.entry.project(
-          policy.enabled,
-          priority: policy.priority,
-        );
+        final item = project(row.entry);
         if (item == null) continue;
         trackIndices[row.entry.id] = tracks.length;
         tracks.add(item);
@@ -295,10 +294,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
           );
         }
         final row = displayed[i];
-        final item = row.entry.project(
-          policy.enabled,
-          priority: policy.priority,
-        );
+        final item = project(row.entry);
         final index = trackIndices[row.entry.id];
         return CatalogAnchorRow(
           key: ValueKey(row.entry.id),
@@ -710,10 +706,8 @@ class _LibraryTileState extends ConsumerState<_LibraryTile> {
     final (current, playing) = kind == MusicKind.track && item != null
         ? ref.watch(
             playbackControllerProvider.select((view) {
-              final source = view.request?.source;
               final same =
-                  source != null &&
-                  item.links[source.provider] == source.url &&
+                  matchesPlaybackRow(item, view.request) &&
                   view.phase != PlaybackPhase.failed &&
                   view.phase != PlaybackPhase.idle;
               return (same, same && view.snapshot.playing);
@@ -740,6 +734,8 @@ class _LibraryTileState extends ConsumerState<_LibraryTile> {
     Widget artwork(double size) {
       final fallback = item == null
           ? CollectionArtworkPlaceholder(size: size, icon: kindIcon(kind))
+          : item.links.containsKey(localTrackProvider)
+          ? PersonalArtwork(access: ref.watch(artworkAccessProvider), item: item, size: size)
           : _ProviderThumbnail(item: item, size: size);
       final cover = widget.cover;
       final art = cover == null
@@ -762,7 +758,11 @@ class _LibraryTileState extends ConsumerState<_LibraryTile> {
         ? l.librarySavedUnavailable
         : kind == MusicKind.artist
         ? ''
-        : entry.artists.join(', ');
+        : [
+            ...entry.artists,
+            if (item.links.containsKey(localTrackProvider) && entry.reference.provider != localTrackProvider)
+              l.attachedLocalAudio,
+          ].join(' · ');
     return CollectionTile(
       title: entry.name,
       subtitle: subtitle,

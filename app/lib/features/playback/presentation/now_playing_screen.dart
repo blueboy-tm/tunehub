@@ -1,3 +1,6 @@
+import '../../library/application/local_track_attachments.dart';
+import '../../library/domain/local_track_attachment.dart';
+import '../../settings/application/provider_policy_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit_video/media_kit_video.dart';
@@ -75,8 +78,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         ),
       );
     }
-    final item = discovery.matches(request) ? discovery.item! : request.item;
+    final activeItem = discovery.matches(request) ? discovery.item! : request.item;
+    final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value;
+    final item = attachments == null ? activeItem : withAttachedAudio(activeItem, attachments);
     final local = request.source.provider == localTrackProvider;
+    final policy = ref.watch(providerPolicyControllerProvider);
+    final hasOnlineSource = item.links.keys.any(policy.enabled.contains);
     final tags = local
         ? ref.watch(localTrackTagsProvider(request.source.url)).asData?.value
         : null;
@@ -276,6 +283,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       child: ListTile(
                         leading: const Icon(AppIcons.localAudio),
                         title: Text(l.localAudioSource),
+                        trailing: hasOnlineSource
+                          ? IconButton(tooltip: l.sourceSelection,
+                              icon: const Icon(AppIcons.headphones),
+                              onPressed: () => openSourcePicker(context, item: item))
+                          : null,
+                        onTap: hasOnlineSource ? () => openSourcePicker(context, item: item) : null,
                         subtitle: tags?['album'] is String
                           ? Text(tags!['album'] as String)
                           : null,

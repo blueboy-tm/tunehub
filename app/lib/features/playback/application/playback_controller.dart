@@ -22,6 +22,8 @@ import '../../discovery/application/detail_entry.dart';
 import '../../history/application/listening_history_controller.dart';
 import '../../history/application/listening_recorder.dart';
 import '../../library/application/local_track_provider.dart';
+import '../../library/application/local_track_attachments.dart';
+import '../../library/domain/local_track_attachment.dart';
 import '../../library/domain/local_track_reference.dart';
 import 'music_queue.dart';
 
@@ -168,9 +170,17 @@ class PlaybackController extends Notifier<PlaybackView> {
     state = state.copyWith(sourceMode: mode);
   }
 
+  MusicItem _withLocalAttachment(MusicItem item) {
+    if (attachmentAnchors(item).isEmpty) return item;
+    final attachments = ref.read(localTrackAttachmentsProvider).asData?.value;
+    return attachments == null ? item : withAttachedAudio(item, attachments);
+  }
+
   MusicItem _switchItem(PlaybackRequest request) {
     final discovery = ref.read(playbackDiscoveryProvider);
-    return discovery.matches(request) ? discovery.item! : request.item;
+    return _withLocalAttachment(
+      discovery.matches(request) ? discovery.item! : request.item,
+    );
   }
 
   bool _sameSource(PlaybackSource a, PlaybackSource b) =>
@@ -225,7 +235,8 @@ class PlaybackController extends Notifier<PlaybackView> {
       return false;
     }
     final nextRequest = PlaybackRequest(item, source);
-    final oldMode = state.quality?.mode ?? PlaybackMode.audio;
+    final oldMode = source.provider == localTrackProvider
+        ? PlaybackMode.audio : state.quality?.mode ?? PlaybackMode.audio;
     if (recovery) {
       _recoveryMayFallback = false;
     }
@@ -461,7 +472,26 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
 
-  Future<void> _discover(MusicItem seed, {required bool finding, required bool retry}) async {
+  void refreshAttachedSources(MusicItem item) {
+    final request = state.request;
+    final policy = ref.read(providerPolicyControllerProvider);
+    final view = ref.read(playbackDiscoveryProvider);
+    if (request == null || request.possible ||
+        !item.links.containsKey(localTrackProvider) ||
+        !samePlaybackRecording(item, request.item, policy) ||
+        view.running || _discoveryWork != null ||
+        !canResolvePlaybackMetadata(_switchItem(request), policy)) {
+      return;
+    }
+    final seed = _switchItem(request);
+    _detachDiscovery(publish: false);
+    unawaited(_discover(seed, finding: false, retry: true));
+  }
+
+  Future<void> _discover(MusicItem selected, {required bool finding, required bool retry}) async {
+    final seed = withoutAttachedAudio(selected);
+    if (seed.links.containsKey(localTrackProvider)) return;
+    final hybrid = !identical(seed, selected);
     final factory = ref.read(playbackDiscoveryEntryProvider);
     if (factory == null) return;
     final epoch = _discoveryEpoch;
@@ -501,9 +531,9 @@ class PlaybackController extends Notifier<PlaybackView> {
           !(candidate.matchStatus?.startsWith('possible') ?? false) &&
           seed.links.entries.any((link) => policy.enabled.contains(link.key) &&
               candidate.links[link.key] == link.value)) {
-        return candidate;
+        return hybrid ? mergeAttachedTrackDiscovery(selected, candidate) : candidate;
       }
-      return seed;
+      return selected;
     }
     void publish() {
       if (!valid()) return;
@@ -600,7 +630,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       _detachDiscovery();
       if (_startupOpeningGeneration == null) _endAbandonedStartup();
       final request = state.request;
-      if (request != null && !next.enabled.contains(request.source.provider)) {
+      if (request != null && !canPlaySource(request.source.provider, request.source.url, next.enabled)) {
         unawaited(stop(clearQueue: false));
       } else {
         if (request != null && !request.possible) {
@@ -666,7 +696,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     final activeItem = request == null || request.possible ? null : _switchItem(request);
     final selectedItem = activeItem != null && samePlaybackRecording(item, activeItem, policy)
-        ? activeItem : item;
+        ? activeItem : _withLocalAttachment(item);
     final active = identical(activeItem, selectedItem);
     final source = verifiedPlaybackSources(selectedItem, policy)
         .where((s) => s.provider == provider && s.url == url).firstOrNull;
@@ -688,7 +718,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     await start;
   }
 
-  bool _queueEligible(MusicItem item) {
+  bool _queueEligible(MusicItem seed) {
+    final item = _withLocalAttachment(seed);
     final policy = ref.read(providerPolicyControllerProvider);
     return selectPlaybackSource(item, policy) != null ||
         (canDiscoverPlayback(item, policy) && ref.read(playbackDiscoveryEntryProvider) != null);
@@ -887,10 +918,11 @@ class PlaybackController extends Notifier<PlaybackView> {
       return true;
     }
     return item != null && request != null &&
-        item.links.entries.any((link) => request.item.links[link.key] == link.value);
+        sharesPlaybackIdentity(item, request.item);
   }
 
-  Future<void> _playTrack(MusicItem item, {bool retryDiscovery = false}) async {
+  Future<void> _playTrack(MusicItem seed, {bool retryDiscovery = false}) async {
+    final item = _withLocalAttachment(seed);
     if (item.kind != MusicKind.track) return;
     final policy = ref.read(providerPolicyControllerProvider);
     final source = selectPlaybackSource(item, policy);
@@ -903,7 +935,8 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (!retryDiscovery && sameSeed && pending.finding) return;
     final active = state.request;
     if (source != null && state.loading && active != null && !active.possible &&
-        active.source.provider == source.provider && active.source.url == source.url) {
+        active.source.provider == source.provider && active.source.url == source.url &&
+        matchesPlaybackRow(item, active)) {
       return;
     }
     _pauseRequested = false;
@@ -922,6 +955,8 @@ class PlaybackController extends Notifier<PlaybackView> {
       final possible = item.source['candidate'] == true;
       final start = _start(PlaybackRequest(item, source, possible: possible),
           sourceMode: possible ? SourceSelectionMode.manual : SourceSelectionMode.automatic);
+      // Discovery is optional even when the chosen source is a local file.
+      // A standalone import never enters the online matcher.
       unawaited(_discover(item, finding: false, retry: false));
       await start;
     } else {

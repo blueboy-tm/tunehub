@@ -1,3 +1,6 @@
+import '../../library/application/local_track_attachments.dart';
+import '../../library/domain/local_track_attachment.dart';
+import '../../library/domain/local_track_reference.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
@@ -72,8 +75,19 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
     super.initState();
     final playback = ref.read(playbackControllerProvider).request;
     if (playback?.possible == true && identical(widget.seed, playback?.item)) return;
-    _entry = ref.read(playbackDiscoveryEntryProvider)?.call(widget.seed);
+    final online = withoutAttachedAudio(widget.seed);
+    final policy = ref.read(providerPolicyControllerProvider);
+    if (!widget.seed.links.containsKey(localTrackProvider) ||
+        online.links.keys.any(policy.enabled.contains)) {
+      _entry = ref.read(playbackDiscoveryEntryProvider)?.call(online);
+    }
     _entry?.addPlaybackListener(_update);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(playbackControllerProvider.notifier)
+            .refreshAttachedSources(widget.seed);
+      }
+    });
   }
 
   void _update() {
@@ -88,7 +102,8 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
 
   @override
   Widget build(BuildContext context) {
-    final seed = widget.seed;
+    final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value;
+    final seed = attachments == null ? widget.seed : withAttachedAudio(widget.seed, attachments);
     final view = ref.watch(playbackControllerProvider);
     final discovery = ref.watch(playbackDiscoveryProvider);
     final policy = ref.watch(providerPolicyControllerProvider);
@@ -106,19 +121,28 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
             source.provider == request.source.provider && source.url == request.source.url);
     final detail = _entry?.visibleItem;
     final detailMatches = detail != null && samePlaybackRecording(seed, detail, policy) &&
-        (!seedIsPlaying || detail.links[request.source.provider] == request.source.url);
+        (!seedIsPlaying || matchesPlaybackRow(detail, request));
     final PlaybackDiscoveryView current;
     if (selectedCandidate || same && (!seedIsPlaying || discovery.matches(request))) {
       current = discovery;
     } else {
       current = PlaybackDiscoveryView(
-        item: detailMatches ? detail : seedIsPlaying ? request.item : seed,
+        item: detailMatches
+            ? (identical(withoutAttachedAudio(seed), seed)
+                ? detail
+                : mergeAttachedTrackDiscovery(seed, detail))
+            : seedIsPlaying ? request.item : seed,
         running: _entry?.loading ?? false,
         possibleSources: _entry?.possibleSources ?? const [],
       );
     }
-    final item = current.item!;
-    for (final provider in policy.priority.where(item.links.containsKey)) {
+    final original = current.item!;
+    final item = attachments == null ? original : withAttachedAudio(original, attachments);
+    final sources = identical(original, item) ? current : PlaybackDiscoveryView(
+      item: item, running: current.running, finding: current.finding,
+      exhausted: current.exhausted, possibleSources: current.possibleSources,
+    );
+    for (final provider in [localTrackProvider, ...policy.priority].where(item.links.containsKey)) {
       if (!_order.contains(provider)) _order.add(provider);
     }
     return _SheetBody(title: l.sourceSelection, child: Column(
@@ -131,7 +155,7 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
           FilledButton.tonalIcon(icon: const Icon(AppIcons.search),
               label: Text(l.findPlayableSource),
               onPressed: () => controller.playTrack(item)),
-        SourceDiscoveryPanel(discovery: current, playback: view,
+        SourceDiscoveryPanel(discovery: sources, playback: view,
             controller: controller, allowStart: true, sourceOrder: List.unmodifiable(_order)),
       ],
     ));

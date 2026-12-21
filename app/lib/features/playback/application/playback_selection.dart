@@ -28,7 +28,7 @@ PlaybackSource? selectPlaybackSource(MusicItem item, ProviderSelection policy) {
     return PlaybackSource('SC', soundCloud);
   }
   final local = item.links[localTrackProvider];
-  if (local != null && item.links.length == 1 && localTrackKey(local) != null) {
+  if (local != null && localTrackKey(local) != null) {
     return PlaybackSource(localTrackProvider, local);
   }
   for (final provider in policy.priority) {
@@ -50,6 +50,36 @@ List<PlaybackSource> verifiedPlaybackSources(MusicItem item, ProviderSelection p
         if (item.links[provider] case final String url)
           if (canPlaySource(provider, url, policy.enabled)) PlaybackSource(provider, url)];
 
+/// The same stored asset may be an attachment for multiple recordings.
+/// Only a standalone local track is identified by its file reference alone.
+bool sharesPlaybackIdentity(MusicItem first, MusicItem second) {
+  if (first.kind != MusicKind.track || second.kind != MusicKind.track) {
+    return false;
+  }
+  final firstLocalOnly = first.links.length == 1 &&
+      first.links.containsKey(localTrackProvider);
+  final secondLocalOnly = second.links.length == 1 &&
+      second.links.containsKey(localTrackProvider);
+  if (firstLocalOnly || secondLocalOnly) {
+    return firstLocalOnly && secondLocalOnly &&
+        first.links[localTrackProvider] == second.links[localTrackProvider];
+  }
+  return first.links.entries.any((link) =>
+      link.key != localTrackProvider && second.links[link.key] == link.value);
+}
+
+bool matchesPlaybackRow(MusicItem row, PlaybackRequest? request) {
+  if (request == null || row.kind != MusicKind.track) return false;
+  final source = request.source;
+  if (source.provider == localTrackProvider) {
+    return sharesPlaybackIdentity(row, request.item);
+  }
+  return row.links[source.provider] == source.url ||
+      !request.possible &&
+          row.links.containsKey(localTrackProvider) &&
+          sharesPlaybackIdentity(row, request.item);
+}
+
 /// Exact enabled primary URL overlap, not title or artwork. Used by the
 /// source picker to scope a session to a selected item.
 bool samePlaybackRecording(MusicItem first, MusicItem second, ProviderSelection policy) =>
@@ -57,7 +87,12 @@ bool samePlaybackRecording(MusicItem first, MusicItem second, ProviderSelection 
     first.source['candidate'] != true && second.source['candidate'] != true &&
     !(first.matchStatus?.startsWith('possible') ?? false) &&
     !(second.matchStatus?.startsWith('possible') ?? false) &&
-    first.links.entries.any((link) => (link.key == localTrackProvider || policy.enabled.contains(link.key)) &&
+    sharesPlaybackIdentity(first, second) &&
+    first.links.entries.any((link) => (link.key == localTrackProvider
+            ? first.links.length == 1 && second.links.length == 1
+            : policy.enabled.contains(link.key) ||
+                first.links[localTrackProvider] != null &&
+                    first.links[localTrackProvider] == second.links[localTrackProvider]) &&
         second.links[link.key] == link.value);
 
 /// Duration agreement is necessary, not proof of recording identity.

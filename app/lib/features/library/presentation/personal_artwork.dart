@@ -7,6 +7,7 @@ import '../../../shared/theme/app_icons.dart';
 import '../../../shared/widgets/collection_tile.dart';
 import '../application/local_track_provider.dart';
 import '../domain/local_track_reference.dart';
+import '../domain/local_track_attachment.dart';
 import '../../artwork/application/artwork_access.dart';
 import '../../artwork/presentation/artwork_view.dart';
 import '../../discovery/application/detail_entry.dart';
@@ -53,15 +54,20 @@ class PersonalArtwork extends ConsumerWidget {
     if (item.links[localTrackProvider] case final reference?) {
       final file = ref.watch(localTrackArtworkProvider(reference)).asData?.value;
       final custom = ref.watch(personalCoverProvider((item, preferredProvider)));
-      final fallback = CollectionArtworkPlaceholder(size: size, icon: AppIcons.musicNote);
-      if (custom != null) {
-        return PersonalCoverImage(cover: custom, fallback: fallback,
-            size: size, radius: BrandRadius.control);
-      }
-      return file == null ? fallback : ClipRRect(
+      final placeholder =
+          CollectionArtworkPlaceholder(size: size, icon: AppIcons.musicNote);
+      final local = file == null ? placeholder : ClipRRect(
         borderRadius: BorderRadius.circular(size >= 160 ? BrandRadius.hero : BrandRadius.control),
         child: Image.file(file, width: size, height: size, fit: BoxFit.cover,
-            excludeFromSemantics: true, errorBuilder: (_, _, _) => fallback),
+            excludeFromSemantics: true, errorBuilder: (_, _, _) => placeholder),
+      );
+      final online = withoutAttachedAudio(item);
+      final fallback = online.links.keys.any(access.enabled.contains)
+          ? Artwork(access: access, item: access.projectItem(online) ?? online,
+              size: size, presentation: presentation, missing: local)
+          : local;
+      return custom == null ? fallback : PersonalCoverImage(
+        cover: custom, fallback: fallback, size: size, radius: BrandRadius.control,
       );
     }
     final fallback = Artwork(access: access, item: item, size: size,

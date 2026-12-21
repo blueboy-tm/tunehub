@@ -8,6 +8,10 @@ import '../../features/artwork/application/artwork_access.dart';
 import '../../features/discovery/application/detail_entry.dart';
 import '../../features/discovery/application/item_actions_controller.dart';
 import '../../features/discovery/domain/public_provider_page.dart';
+import '../../features/library/application/local_track_attachments.dart';
+import '../../features/library/domain/local_track_attachment.dart';
+import '../../features/library/domain/library_entry.dart';
+import '../../features/library/presentation/manage_local_attachment.dart';
 import '../../features/library/application/library_dependencies.dart';
 import '../../features/library/application/library_editor.dart';
 import '../../features/library/application/playlists_controller.dart';
@@ -65,7 +69,15 @@ class ItemActions extends ConsumerWidget {
         explicitCandidate ||
         item.source['candidate'] == true ||
         (item.matchStatus?.startsWith('possible') ?? false);
-    final direct = selectPlaybackSource(item, selection) != null;
+    final anchors = possible ? const <LibraryReference>[] : attachmentAnchors(item);
+    final attachments = anchors.isEmpty ? const <String, String>{}
+        : ref.watch(localTrackAttachmentsProvider).asData?.value ?? const <String, String>{};
+    final existingAttachment = anchors.where((link) => attachments.containsKey(link.key)).firstOrNull;
+    final target = existingAttachment ??
+        anchors.where((link) => link.provider == preferredProvider).firstOrNull ??
+        anchors.firstOrNull;
+    final playableItem = withAttachedAudio(item, attachments);
+    final direct = selectPlaybackSource(playableItem, selection) != null;
     final playable =
         track &&
         (direct ||
@@ -128,11 +140,22 @@ class ItemActions extends ConsumerWidget {
             ),
     ];
     final more = <ItemMenuAction>[
+      if (target != null && !queue)
+        ItemMenuAction(
+          existingAttachment == null ? l.attachLocalAudio : l.replaceLocalAudio,
+          AppIcons.localAudio,
+          () => chooseLocalAttachment(context, ref, target, item,
+              replacing: existingAttachment != null),
+        ),
+      if (existingAttachment != null && !queue)
+        ItemMenuAction(l.detachLocalAudio, AppIcons.minusCircle,
+          () => removeLocalAttachment(context, ref, existingAttachment)),
+
       if (sourcePicker != null && !detail && !player)
         ItemMenuAction(
           l.sourceSelection,
           AppIcons.headphones,
-          () => sourcePicker(context, item),
+          () => sourcePicker(context, playableItem),
         ),
       if (related.isNotEmpty)
         ItemMenuAction.group(
@@ -199,7 +222,7 @@ class ItemActions extends ConsumerWidget {
             onPlay ??
                 () => ref
                     .read(playbackControllerProvider.notifier)
-                    .playTrack(item),
+                    .playTrack(playableItem),
           ),
         if (onPlay != null && item.kind == MusicKind.album) ...[
           ItemMenuAction(l.contextPlayAlbum, AppIcons.play, onPlay),
@@ -247,7 +270,7 @@ class ItemActions extends ConsumerWidget {
               MusicKind.artist => l.contextArtistDetails,
             },
             AppIcons.forward(context),
-            () => showDetail(context, item),
+            () => showDetail(context, withoutAttachedAudio(item)),
           ),
         if (more.isNotEmpty)
           ItemMenuAction.group(l.contextMore, AppIcons.dotsThree, more),
@@ -308,12 +331,14 @@ class ItemActions extends ConsumerWidget {
 
   void _addToQueue(BuildContext context, WidgetRef ref, {required bool next}) {
     final policy = ref.read(providerPolicyControllerProvider);
-    if (selectPlaybackSource(item, policy) == null &&
-        (!canDiscoverPlayback(item, policy) ||
+    final attachments = ref.read(localTrackAttachmentsProvider).asData?.value;
+    final queued = attachments == null ? item : withAttachedAudio(item, attachments);
+    if (selectPlaybackSource(queued, policy) == null &&
+        (!canDiscoverPlayback(queued, policy) ||
             ref.read(playbackDiscoveryEntryProvider) == null)) {
       return;
     }
-    ref.read(musicQueueProvider.notifier).add(item, next: next);
+    ref.read(musicQueueProvider.notifier).add(queued, next: next);
     _notice(context, AppLocalizations.of(context)!.queueAdded);
   }
 

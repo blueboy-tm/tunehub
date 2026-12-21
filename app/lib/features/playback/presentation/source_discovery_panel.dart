@@ -1,3 +1,4 @@
+import '../../library/domain/local_track_reference.dart';
 import 'package:flutter/material.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
@@ -34,7 +35,7 @@ class SourceDiscoveryPanel extends ConsumerWidget {
     final l = AppLocalizations.of(context)!;
     final request = playback.request;
     final current = request?.source;
-    final matches = current != null && item.links[current.provider] == current.url;
+    final matches = matchesPlaybackRow(item, request);
     final candidateCurrent = request?.possible == true &&
         discovery.possibleSources.any((source) =>
             source.provider == current?.provider && source.url == current?.url);
@@ -84,8 +85,10 @@ class SourceDiscoveryPanel extends ConsumerWidget {
       final enabled = canPlaySource(provider, source.url, policy.enabled);
       return ListTile(
         key: ValueKey(('playable-source', provider, source.url)),
-        leading: ProviderMark(provider: provider),
-        title: Text(providerNames[provider] ?? provider),
+        leading: provider == localTrackProvider
+            ? const Icon(AppIcons.localAudio) : ProviderMark(provider: provider),
+        title: Text(provider == localTrackProvider
+            ? l.localAudioSource : providerNames[provider] ?? provider),
         subtitle: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(label),
           if (unverified || active && request?.possible == true) Text(l.unverifiedCandidate),

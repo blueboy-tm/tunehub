@@ -12,8 +12,8 @@ import 'package:tunehub_core/tunehub_core.dart';
 import '../../../core/diagnostics/debug_diagnostics.dart';
 import '../../artwork/application/artwork_access.dart';
 import '../../library/application/local_track_provider.dart';
-import '../../library/domain/local_track_reference.dart';
 import 'background_artwork.dart';
+import 'playback_selection.dart';
 import '../domain/playback_backend.dart';
 
 /// Optional on desktop and in pure controller tests. One app-lifetime handler,
@@ -55,14 +55,13 @@ class BackgroundPlayback extends BaseAudioHandler {
     final handler = BackgroundPlayback(
       activateSession: () => session.setActive(true),
       deactivateSession: () async { await session.setActive(false); },
-      resolveArtwork: (request, current) async {
-        if (request.source.provider != localTrackProvider) {
-          return loadBackgroundArtwork(artwork, request, current);
-        }
-        final store = await appLocalTrackStore();
-        final file = await store.artworkFor(request.source.url);
-        return current() ? file?.uri : null;
-      },
+      resolveArtwork: (request, current) => resolvePlaybackArtwork(
+        request,
+        current,
+        online: (input, valid) => loadBackgroundArtwork(artwork, input, valid),
+        local: (url) async =>
+            (await (await appLocalTrackStore()).artworkFor(url))?.uri,
+      ),
       keepAndroidPlaybackStarting: defaultTargetPlatform == TargetPlatform.android,
     );
     // audio_service reports native publication failures asynchronously, not
@@ -206,7 +205,7 @@ class BackgroundPlayback extends BaseAudioHandler {
     if (resolveArtwork == null || !identical(_request, request) || request.possible ||
         item.kind != MusicKind.track || item.source['candidate'] == true ||
         (item.matchStatus?.startsWith('possible') ?? false) ||
-        item.links[request.source.provider] != request.source.url ||
+        !matchesPlaybackRow(item, request) ||
         item.source['artwork'] is! Map ||
         !(item.source['artwork'] as Map).values.any((rows) => artworkList(rows).isNotEmpty)) {
       return;

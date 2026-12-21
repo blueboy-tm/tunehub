@@ -16,6 +16,9 @@ import '../../playback/application/playback_selection.dart';
 import '../../playback/domain/playback_backend.dart';
 import '../../settings/application/provider_policy_controller.dart';
 import '../application/playlists_controller.dart';
+import '../application/local_track_attachments.dart';
+import '../domain/local_track_attachment.dart';
+import '../domain/local_track_reference.dart';
 import '../data/custom_cover_import.dart';
 import '../domain/personal_playlist.dart';
 import 'add_track_by_link.dart';
@@ -85,9 +88,10 @@ class _PlaylistPlayback {
     List<PlaylistTrack> slots,
     Set<String> enabled,
     List<String> priority,
+    TrackAttachments attachments,
   ) {
     for (final slot in slots) {
-      final item = slot.entry.project(enabled, priority: priority);
+      final item = projectAttachedEntry(slot.entry, enabled, priority, attachments);
       if (item == null) continue;
       indices[slot.id] = items.length;
       items.add(item);
@@ -133,12 +137,10 @@ class _PlaylistCollectionTileState
     final p = widget.playlist;
     final l = AppLocalizations.of(context)!;
     final policy = ref.watch(providerPolicyControllerProvider);
+    final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value ?? const <String, String>{};
     final discover = ref.watch(playbackDiscoveryEntryProvider) != null;
     final canPlay = p.tracks.any((slot) {
-      final item = slot.entry.project(
-        policy.enabled,
-        priority: policy.priority,
-      );
+      final item = projectAttachedEntry(slot.entry, policy.enabled, policy.priority, attachments);
       return item != null &&
           (selectPlaybackSource(item, policy) != null ||
               (discover && canDiscoverPlayback(item, policy)));
@@ -148,6 +150,7 @@ class _PlaylistCollectionTileState
         p.tracks,
         policy.enabled,
         policy.priority,
+        attachments,
       );
       ref
           .read(playbackControllerProvider.notifier)
@@ -318,6 +321,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
     final l = AppLocalizations.of(context)!;
     final state = ref.watch(playlistsProvider);
     final policy = ref.watch(providerPolicyControllerProvider);
+    final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value ?? const <String, String>{};
     final discover = ref.watch(playbackDiscoveryEntryProvider) != null;
     final p = state.asData?.value?.find(widget.id);
     final store = ref.read(playlistsControllerProvider);
@@ -336,7 +340,7 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
               ),
         )
         .toList();
-    final projected = _PlaylistPlayback(slots, policy.enabled, policy.priority);
+    final projected = _PlaylistPlayback(slots, policy.enabled, policy.priority, attachments);
     final count = l.playlistTrackCount(p?.tracks.length ?? 0);
     bool eligible(MusicItem item) =>
         selectPlaybackSource(item, policy) != null ||
@@ -677,10 +681,8 @@ class _PlaylistTrackRowState extends ConsumerState<_PlaylistTrackRow> {
     final (current, playing) = widget.activeOccurrence && item != null
         ? ref.watch(
             playbackControllerProvider.select((view) {
-              final source = view.request?.source;
               final exact =
-                  source != null &&
-                  item.links[source.provider] == source.url &&
+                  matchesPlaybackRow(item, view.request) &&
                   view.phase != PlaybackPhase.failed &&
                   view.phase != PlaybackPhase.idle;
               return (exact, exact && view.snapshot.playing);
@@ -689,7 +691,11 @@ class _PlaylistTrackRowState extends ConsumerState<_PlaylistTrackRow> {
         : (false, false);
     final subtitle = item == null
         ? l.playlistTrackUnavailable
-        : entry.artists.join(', ');
+        : [
+            ...entry.artists,
+            if (item.links.containsKey(localTrackProvider) && entry.reference.provider != localTrackProvider)
+              l.attachedLocalAudio,
+          ].join(' · ');
     Widget art(double size) => item == null
         ? CollectionArtworkPlaceholder(size: size, icon: AppIcons.musicNote)
         : PersonalArtwork(

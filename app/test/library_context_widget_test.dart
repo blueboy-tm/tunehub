@@ -11,6 +11,10 @@ import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/features/library/application/playlists_controller.dart';
+import 'package:tunehub_app/features/library/application/local_track_attachments.dart';
+import 'package:tunehub_app/features/library/domain/local_track_attachment.dart';
+import 'package:tunehub_app/features/library/domain/local_track_reference.dart';
+import 'package:tunehub_app/features/media_extraction/domain/extracted_media.dart';
 import 'package:tunehub_app/features/library/application/saved_items_controller.dart';
 import 'package:tunehub_app/features/library/domain/library_entry.dart';
 import 'package:tunehub_app/features/library/domain/personal_playlist.dart';
@@ -79,6 +83,13 @@ class _PlaylistRepository implements PlaylistRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _AttachmentsFixture extends LocalTrackAttachmentController {
+  _AttachmentsFixture(this.value);
+  final TrackAttachments value;
+  @override
+  Future<TrackAttachments> build() async => value;
+}
+
 class _Fixture {
   _Fixture(this.tester);
   final WidgetTester tester;
@@ -96,6 +107,7 @@ class _Fixture {
 
   Future<void> mount({
     List<LibraryEntry>? entries,
+    TrackAttachments attachments = const {},
     Locale locale = const Locale('en'),
     TargetPlatform platform = TargetPlatform.android,
     double scale = 1,
@@ -138,6 +150,7 @@ class _Fixture {
       overrides: [
         discoveryProvider.overrideWithValue(session),
         providerPolicyControllerProvider.overrideWith(_Policy.new),
+        localTrackAttachmentsProvider.overrideWith(() => _AttachmentsFixture(attachments)),
         librarySnapshotProvider.overrideWith(
           (_) => Stream.value(
             LibrarySnapshot(
@@ -162,7 +175,9 @@ class _Fixture {
           ),
         ),
         playbackResolverProvider.overrideWithValue(
-          (_) async => media([format('251')]),
+          (source) async => source.provider == localTrackProvider
+              ? ExtractedMedia.localAudio(File('/unused/fixture.mp3'), extension: 'mp3')
+              : media([format('251')]),
         ),
         playbackBackendFactoryProvider.overrideWithValue(() {
           final backend = FakeBackend();
@@ -279,6 +294,29 @@ void main() {
       expect(fixture.observer.pushes, 1);
     },
   );
+
+  testWidgets('only the chosen library row plays when three rows share a file', (tester) async {
+    final local = 'tunehub-local:///${List.filled(64, '3').join()}';
+    final standalone = _saved(101, MusicKind.track, 'Standalone copy', local,
+        provider: localTrackProvider);
+    final first = _tracks.first, second = _tracks[1];
+    final fixture = _Fixture(tester);
+    await fixture.mount(entries: [first, second, standalone], attachments: {
+      first.reference.key: local, second.reference.key: local,
+    });
+    for (final selected in [first.name, second.name, standalone.name]) {
+      await tester.tap(find.text(selected));
+      await tester.pumpAndSettle();
+      final visible = tester.widgetList<CollectionTile>(find.byType(CollectionTile));
+      expect(visible.where((tile) => tile.current).map((tile) => tile.title), [selected]);
+      final state = fixture.container.read(playbackControllerProvider);
+      expect(state.request?.item.name, selected);
+      expect(state.request?.source.url, local);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    fixture.disposeContainer();
+    await tester.pumpAndSettle();
+  });
 
   testWidgets(
     'track taps and menu Play use the filtered order and retain manual entries',

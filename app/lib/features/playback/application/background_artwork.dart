@@ -2,10 +2,35 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 import '../../artwork/application/artwork_access.dart';
+import '../../library/domain/local_track_attachment.dart';
+import '../../library/domain/local_track_reference.dart';
 import '../domain/playback_backend.dart';
 
 typedef ResolveBackgroundArtwork =
     Future<Uri?> Function(PlaybackRequest request, bool Function() current);
+
+/// Use the same cover for the hybrid recording, independent of its media URL.
+Future<Uri?> resolvePlaybackArtwork(
+  PlaybackRequest request,
+  bool Function() current, {
+  required ResolveBackgroundArtwork online,
+  required Future<Uri?> Function(String) local,
+}) async {
+  final localUrl = request.item.links[localTrackProvider] ??
+      (request.source.provider == localTrackProvider ? request.source.url : null);
+  final onlineItem = withoutAttachedAudio(request.item);
+  if (!current()) return null;
+  if (!onlineItem.links.containsKey(localTrackProvider)) {
+    final cover = await online(
+      PlaybackRequest(onlineItem, request.source, possible: request.possible),
+      current,
+    );
+    if (!current() || cover != null) return current() ? cover : null;
+  }
+  if (localUrl == null) return null;
+  final cover = await local(localUrl);
+  return current() ? cover : null;
+}
 
 /// Same identity and provider-policy rules as the visible track artwork.
 /// Use the existing validated cache instead of giving the OS a remote URL.
@@ -19,13 +44,14 @@ Future<Uri?> loadBackgroundArtwork(
       current() && !cache.clearing && access.artworkAllowed(provider);
   if (!current() || cache.clearing) return null;
   cache.applyPolicy(access.artworkAllowed);
+  final item = access.projectItem(request.item) ?? request.item;
   final candidates = [
     ...selectArtwork(
-      request.item, access.priority, access.enabled, 512,
+      item, access.priority, access.enabled, 512,
       ArtworkContext.detail,
     ),
     ...selectArtwork(
-      request.item, access.priority, access.enabled, 512,
+      item, access.priority, access.enabled, 512,
       ArtworkContext.thumbnail,
       measuredDimensions: cache.dimensions,
     ),

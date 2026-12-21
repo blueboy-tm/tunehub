@@ -3,6 +3,7 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/discovery/application/detail_entry.dart';
 import 'package:tunehub_app/features/discovery/application/possible_source_view.dart';
 import '../domain/playback_backend.dart';
+import 'playback_selection.dart';
 
 /// Supplied by the composition root. Both detail and playback acquire the
 /// same registry entry; tests can inject an isolated fixture.
@@ -20,8 +21,11 @@ class PlaybackDiscoveryView {
   final bool running, finding, exhausted;
   final List<PossibleSourceView> possibleSources;
 
-  bool matches(PlaybackRequest? request) => request != null && !request.possible &&
-      item?.links[request.source.provider] == request.source.url;
+  bool matches(PlaybackRequest? request) {
+    final track = item;
+    return request != null && !request.possible && track != null &&
+        matchesPlaybackRow(track, request);
+  }
 
   SourceAvailability availability(String provider, PlaybackView playback, {String? url}) {
     if (provider == 'Spotify') return SourceAvailability.metadataOnly;

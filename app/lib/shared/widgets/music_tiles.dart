@@ -130,9 +130,7 @@ class _ItemTileState extends ConsumerState<ItemTile> {
       (canDiscoverPlayback(item, selection) && ref.watch(playbackDiscoveryEntryProvider) != null);
     final (current, playing) = widget.compact && item.kind == MusicKind.track
         ? ref.watch(playbackControllerProvider.select((view) {
-            final source = view.request?.source;
-            final same = source != null && selection.enabled.contains(source.provider) &&
-                item.links[source.provider] == source.url &&
+            final same = matchesPlaybackRow(item, view.request) &&
                 view.phase != PlaybackPhase.failed && view.phase != PlaybackPhase.idle;
             return (same, same && view.snapshot.playing);
           }))
@@ -216,10 +214,7 @@ class _ItemTileState extends ConsumerState<ItemTile> {
                 onPressed: () {
                   final controller = ref.read(playbackControllerProvider.notifier);
                   final view = ref.read(playbackControllerProvider);
-                  final source = view.request?.source;
-                  final policy = ref.read(providerPolicyControllerProvider);
-                  final same = source != null && policy.enabled.contains(source.provider) &&
-                      item.links[source.provider] == source.url;
+                  final same = matchesPlaybackRow(item, view.request);
                   if (same && view.phase == PlaybackPhase.active) {
                     if (view.snapshot.playing) {
                       controller.pause();

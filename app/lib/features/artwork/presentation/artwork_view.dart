@@ -19,6 +19,7 @@ class Artwork extends StatefulWidget {
     this.variants,
     this.entry,
     this.cornerRadius,
+    this.missing,
   });
   final ArtworkAccess access;
   final MusicItem item;
@@ -28,6 +29,7 @@ class Artwork extends StatefulWidget {
   final bool gallery;
   final List<Json>? variants;
   final DetailEntry? entry;
+  final Widget? missing;
 
   @override
   State<Artwork> createState() => _ArtworkState();
@@ -145,7 +147,7 @@ class _ArtworkState extends State<Artwork> {
         .firstOrNull;
     final url = image?['url'] as String?;
     final pixels = bounds(image);
-    final fallback = ColoredBox(
+    final fallback = widget.missing ?? ColoredBox(
       color: Theme.of(context).colorScheme.secondaryContainer,
       child: Center(
         child: Icon(
