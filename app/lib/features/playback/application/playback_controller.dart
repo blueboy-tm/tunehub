@@ -15,6 +15,7 @@ import 'background_playback.dart';
 import 'playback_diagnostics.dart';
 import 'playback_selection.dart';
 import 'playback_discovery.dart';
+import 'playback_startup_protection.dart';
 import 'quality_preferences.dart';
 import '../domain/quality_policy.dart';
 import '../../discovery/application/detail_entry.dart';
@@ -76,6 +77,55 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
   PlaybackBackend? _backend;
   BackgroundPlayback? _background;
+  PlaybackStartupProtection? _startupProtection;
+  PlaybackStartupWindow? _startupWindow;
+  int? _startupOpeningGeneration;
+  int? _keptCompletionGeneration;
+
+  PlaybackStartupWindow? _beginPlaybackStartup() {
+    final protection = _startupProtection;
+    if (protection == null) return null;
+    return _startupWindow ??= protection.begin(_expirePlaybackStartup);
+  }
+
+  void _endPlaybackStartup() {
+    final window = _startupWindow;
+    _startupWindow = null;
+    _startupOpeningGeneration = null;
+    window?.end();
+  }
+
+  void _endAbandonedStartup() {
+    _endPlaybackStartup();
+    final generation = _generation;
+    if (_keptCompletionGeneration != generation ||
+        state.phase != PlaybackPhase.completed) {
+      return;
+    }
+    _keptCompletionGeneration = null;
+    _background?.publish(state);
+    unawaited(_enqueue(() async {
+      if (_current(generation) && _startupWindow == null) {
+        await _background?.deactivate();
+      }
+    }));
+  }
+
+  void _expirePlaybackStartup() {
+    if (_disposed || _startupWindow == null) return;
+    final wasOpening = _startupOpeningGeneration == _generation;
+    final request = state.request;
+    _endAbandonedStartup();
+    _pauseRequested = true;
+    _resetQueueRecovery();
+    _detachDiscovery();
+    // Do not let old resolve/open results autoplay when the device wakes.
+    // If the old track is still audible, leave it alone.
+    if (wasOpening && request != null && !state.snapshot.playing &&
+        state.phase != PlaybackPhase.completed) {
+      _fail(_generation, request, 'timeout');
+    }
+  }
   ListeningRecorder? _listening;
   List<PlaybackVariant> _variants = const [];
   ExtractedMedia? _recentMedia;
@@ -390,7 +440,10 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
 
-  void cancelSourceDiscovery() => _detachDiscovery();
+  void cancelSourceDiscovery() {
+    _detachDiscovery();
+    if (_startupOpeningGeneration == null) _endAbandonedStartup();
+  }
 
   Future<void> retrySourceDiscovery() async {
     final seed = _discoverySeed;
@@ -509,15 +562,23 @@ class PlaybackController extends Notifier<PlaybackView> {
   PlaybackView build() {
     ref.read(possibleQueueFallbackProvider);
     _listening = ref.read(listeningRecorderProvider);
+    _startupProtection = ref.read(playbackStartupProtectionProvider);
     final background = _background = ref.read(backgroundPlaybackProvider);
     if (background != null) {
       background.bind(play: play, pause: pause, stop: stop, seek: seek);
-      listenSelf((_, next) => background.publish(next));
+      listenSelf((_, next) {
+        if (next.phase == PlaybackPhase.completed &&
+            _keptCompletionGeneration == _generation) {
+          return;
+        }
+        background.publish(next);
+      });
     }
     ref.listen(providerPolicyControllerProvider, (_, next) {
       _forgetResolution();
       cancelSourceSwitch();
       _detachDiscovery();
+      if (_startupOpeningGeneration == null) _endAbandonedStartup();
       final request = state.request;
       if (request != null && !next.enabled.contains(request.source.provider)) {
         unawaited(stop(clearQueue: false));
@@ -532,6 +593,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       _listening?.end();
       _forgetResolution();
       _disposed = true;
+      _endPlaybackStartup();
       _cancelSourceSwitch();
       _detachDiscovery(publish: false);
       background?.unbind();
@@ -557,7 +619,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     return _tail;
   }
 
-  Future<void> _release() async {
+  Future<void> _release({bool deactivate = true}) async {
     await _updates?.cancel();
     await _errors?.cancel();
     _updates = null;
@@ -567,7 +629,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     try {
       await backend?.dispose();
     } finally {
-      await _background?.deactivate();
+      if (deactivate) await _background?.deactivate();
     }
   }
 
@@ -666,14 +728,18 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<bool> _tryQueuedPossible(QueueEntry entry) async {
     final generation = _generation;
+    final discoveryEpoch = _discoveryEpoch;
     bool enabled;
     try {
       enabled = await ref.read(possibleQueueFallbackProvider.future);
     } catch (_) {
       enabled = true;
     }
-    if (!enabled || !_current(generation) ||
-        _recoveringQueueEntry != entry.id || _pauseRequested) {
+    if (!enabled ||
+        !_current(generation) ||
+        discoveryEpoch != _discoveryEpoch ||
+        _recoveringQueueEntry != entry.id ||
+        _pauseRequested) {
       return false;
     }
     final policy = ref.read(providerPolicyControllerProvider);
@@ -702,16 +768,30 @@ class PlaybackController extends Notifier<PlaybackView> {
         .advance(_automaticQueueEligible, excluded: _failedQueueEntries);
     _recoveringQueueEntry = next?.id;
     _clearQueueAttempts();
-    if (next == null) return;
+    if (next == null) {
+      if (_startupOpeningGeneration == null) _endAbandonedStartup();
+      return;
+    }
     await _playTrack(next.item);
     await _continueExhaustedDiscovery(next);
   }
 
   Future<void> _continueExhaustedDiscovery(QueueEntry entry) async {
-    if (_disposed || _recoveringQueueEntry != entry.id ||
-        !ref.read(playbackDiscoveryProvider).exhausted) return;
+    if (_disposed ||
+        _pauseRequested ||
+        _recoveringQueueEntry != entry.id ||
+        !ref.read(playbackDiscoveryProvider).exhausted) {
+      return;
+    }
+    final generation = _generation;
+    final discoveryEpoch = _discoveryEpoch;
     if (await _tryQueuedPossible(entry)) return;
-    if (_disposed || _recoveringQueueEntry != entry.id) return;
+    if (!_current(generation) ||
+        discoveryEpoch != _discoveryEpoch ||
+        _recoveringQueueEntry != entry.id ||
+        _pauseRequested) {
+      return;
+    }
     _failedQueueEntries.add(entry.id);
     await _advanceQueue();
   }
@@ -748,13 +828,18 @@ class PlaybackController extends Notifier<PlaybackView> {
       return;
     }
     if (await _tryQueuedPossible(queueEntry)) return;
-    if (!_current(generation) || _recoveringQueueEntry != queueEntry.id) return;
+    if (!_current(generation) ||
+        _pauseRequested ||
+        !identical(policy, ref.read(providerPolicyControllerProvider)) ||
+        _recoveringQueueEntry != queueEntry.id) {
+      return;
+    }
     _failedQueueEntries.add(queueEntry.id);
     await _advanceQueue();
   }
 
   Future<void> nextTrack({bool automatic = false}) async {
-    if (_disposed) return;
+    if (_disposed || (automatic && _pauseRequested)) return;
     final queue = ref.read(musicQueueProvider);
     if (automatic && queue.repeat == QueueRepeat.one && state.request != null && _enabled(state.request!)) {
       await _start(state.request!, sourceMode: state.sourceMode);
@@ -801,13 +886,18 @@ class PlaybackController extends Notifier<PlaybackView> {
         active.source.provider == source.provider && active.source.url == source.url) {
       return;
     }
-    // Cancel previous pending preparation, but leave an already working
-    // session audible while a different track has no known playable source.
+    _pauseRequested = false;
+    final discoveryWindow = source == null ? _startupWindow : null;
+    // Supersede previous preparation without treating this new occurrence as
+    // a Stop. It must still recover or advance if discovery is exhausted.
+    // Leave an already working session audible while looking for a source.
     if (source == null && (state.loading || state.switchingQuality)) {
-      unawaited(stop(clearQueue: false));
+      _startupOpeningGeneration = null;
+      unawaited(_clearActivePlayback(deactivate: discoveryWindow == null));
+    } else {
+      _detachDiscovery();
+      cancelSourceSwitch();
     }
-    _detachDiscovery();
-    cancelSourceSwitch();
     if (source != null) {
       final possible = item.source['candidate'] == true;
       final start = _start(PlaybackRequest(item, source, possible: possible),
@@ -815,7 +905,24 @@ class PlaybackController extends Notifier<PlaybackView> {
       unawaited(_discover(item, finding: false, retry: false));
       await start;
     } else {
+      final epoch = _discoveryEpoch;
+      final generation = _generation;
+      if (discoveryWindow != null) {
+        await discoveryWindow.ready;
+        if (!_current(generation) ||
+            epoch != _discoveryEpoch ||
+            !identical(_startupWindow, discoveryWindow)) {
+          return;
+        }
+      }
       await _discover(item, finding: true, retry: retryDiscovery);
+      if (discoveryWindow != null &&
+          identical(_startupWindow, discoveryWindow) &&
+          _current(generation) &&
+          epoch == _discoveryEpoch &&
+          _recoveringQueueEntry == null) {
+        _endAbandonedStartup();
+      }
     }
   }
 
@@ -910,6 +1017,10 @@ class PlaybackController extends Notifier<PlaybackView> {
       _recoveryUsed = false;
     }
     final generation = ++_generation;
+    // Only natural completion may acquire a handoff task. A cold Play
+    // must not request a startup lease that did not fix initial extraction.
+    final startupWindow = _startupWindow;
+    if (startupWindow != null) _startupOpeningGeneration = generation;
     // Start reading preferences before resolving media; not a provider request.
     final preference = ref.read(qualityPreferenceProvider.future).then<void>((_) {},
         onError: (Object _, StackTrace _) {});
@@ -944,7 +1055,11 @@ class PlaybackController extends Notifier<PlaybackView> {
       PlaybackBackend? staged;
       ({Object error, StackTrace stack})? initializationFailure;
       try {
-        await _release();
+        if (startupWindow != null) await startupWindow.ready;
+        if (!_current(generation)) return;
+        // iOS must not drop an active audio session between queued tracks.
+        // The bounded preparation window covers the gap with no audible audio.
+        await _release(deactivate: startupWindow == null);
         if (!_current(generation)) return;
         stage = 'playback.source_policy';
         if (!_enabled(request)) {
@@ -1448,6 +1563,20 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
 
+  bool _willContinueOnCompletion(PlaybackRequest? request) {
+    if (_startupProtection == null || _pauseRequested || !_queueMatches(request)) {
+      return false;
+    }
+    final queue = ref.read(musicQueueProvider);
+    if (queue.repeat == QueueRepeat.one && request != null && _enabled(request)) {
+      return true;
+    }
+    return queue.upcoming.any((entry) => _automaticQueueEligible(entry.item)) ||
+        (queue.repeat == QueueRepeat.all &&
+            [...queue.previous, ?queue.current]
+                .any((entry) => _automaticQueueEligible(entry.item)));
+  }
+
   void _publishSnapshot(PlaybackSnapshot snapshot) {
     final phase = switch (snapshot) {
       PlaybackSnapshot(completed: true) => PlaybackPhase.completed,
@@ -1458,14 +1587,29 @@ class PlaybackController extends Notifier<PlaybackView> {
     };
     final completed = phase == PlaybackPhase.completed &&
         state.phase != PlaybackPhase.completed;
+    final continuing = completed && _willContinueOnCompletion(state.request);
+    if (continuing) {
+      _startupOpeningGeneration = null;
+      _keptCompletionGeneration = _generation;
+      _beginPlaybackStartup();
+    }
     state = state.copyWith(phase: phase, snapshot: snapshot);
+    if (_startupOpeningGeneration == _generation && snapshot.ready &&
+        snapshot.playing && !snapshot.buffering && !snapshot.completed) {
+      _endPlaybackStartup();
+    }
     final recorder = _listening;
     final request = state.request;
     final backend = _backend;
     if (recorder != null && request != null && backend != null) {
       recorder.sample(request, snapshot, backend, enabled: _enabled(request));
     }
-    if (completed) {
+    if (continuing) {
+      // Do not deactivate the iOS audio session before the queue handoff.
+      // nextTrack enqueues its own backend work without awaiting this callback.
+      unawaited(nextTrack(automatic: true));
+    } else if (completed) {
+      _endAbandonedStartup();
       final generation = _generation;
       unawaited(_enqueue(() async {
         if (_current(generation) && state.phase == PlaybackPhase.completed) {
@@ -1499,7 +1643,18 @@ class PlaybackController extends Notifier<PlaybackView> {
       _enqueue(() async {
         if (_current(failed)) await _release();
       }).then((_) async {
-        if (_current(failed)) await _continueFailedQueueEntry(failed, request);
+        if (!_current(failed)) return;
+        // A fallback may inherit the window, but being left in failed state
+        // must not retain it.
+        final window = _startupWindow;
+        _startupOpeningGeneration = null;
+        try {
+          await _continueFailedQueueEntry(failed, request);
+        } finally {
+          if (_current(failed) && identical(window, _startupWindow)) {
+            _endAbandonedStartup();
+          }
+        }
       }),
     );
   }
@@ -1517,16 +1672,21 @@ class PlaybackController extends Notifier<PlaybackView> {
   Future<void> stop({bool clearQueue = true}) {
     _resetQueueRecovery();
     if (clearQueue) ref.read(musicQueueProvider.notifier).clear();
+    _pauseRequested = true;
+    _endPlaybackStartup();
+    return _clearActivePlayback();
+  }
+
+  Future<void> _clearActivePlayback({bool deactivate = true}) {
     _listening?.end();
     _detachDiscovery();
     _cancelQualitySwitch();
     _cancelSourceSwitch();
-    _pauseRequested = true;
     _variants = const [];
     final generation = ++_generation;
     state = PlaybackView(volume: state.volume);
     return _enqueue(() async {
-      if (_current(generation)) await _release();
+      if (_current(generation)) await _release(deactivate: deactivate);
     });
   }
 
@@ -1538,14 +1698,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       return _start(view.request!, sourceMode: view.sourceMode);
     }
     if (view.phase != PlaybackPhase.active) return Future.value();
-    return _control((backend) async {
-      if (backend.snapshot.completed) return;
-      if (backend.snapshot.playing) {
-        await _pauseBackend(backend);
-      } else {
-        await _playBackend(backend);
-      }
-    });
+    return view.snapshot.playing ? pause() : play();
   }
 
   // System media commands are explicit/idempotent, never toggle blindly.
@@ -1560,6 +1713,7 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<void> pause() {
     _pauseRequested = true;
+    _endAbandonedStartup();
     if (ref.read(playbackDiscoveryProvider).finding) {
       _detachDiscovery();
     }

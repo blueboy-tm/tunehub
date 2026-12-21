@@ -73,6 +73,46 @@ void main() {
     expect((await library.save(track(sc), 'SC', enabled: {'SC'})).id, 1);
   });
 
+  test('watch retry replays pending identity changes before exposing saved items', () async {
+    const ym = 'https://music.youtube.com/watch?v=abcdefghijk';
+    final proof = LibraryIdentity([
+      LibraryIdentityMember(LibraryReference(MusicKind.track, 'SC', sc),
+          '123', 'selected_page'),
+      LibraryIdentityMember(LibraryReference(MusicKind.track, 'YM', ym),
+          'abcdefghijk', 'recording_metadata'),
+    ]);
+    final entry = await library.save(track(sc), 'SC', enabled: {'SC'});
+    await library.reconcileIdentity(proof);
+    expect((await library.read()).entries.single.project({'YM'}), isNotNull);
+    final persisted = await file.readAsString();
+    const unreadable = '{bad json';
+    await file.writeAsString(unreadable);
+
+    // Verification and a later contradiction must replay in that order.
+    await expectLater(library.reconcileIdentity(proof), throwsFormatException);
+    await expectLater(
+      library.invalidateIdentity(MusicKind.track, {sc}, {ym}),
+      throwsA(anyOf(isA<FormatException>(), isA<StateError>())),
+    );
+    await expectLater(
+      library.watch().first,
+      throwsA(anyOf(isA<FormatException>(), isA<StateError>())),
+    );
+    await expectLater(
+      library.remove(entry.id),
+      throwsA(anyOf(isA<FormatException>(), isA<StateError>())),
+    );
+    expect(await file.readAsString(), unreadable);
+
+    await file.writeAsString(persisted);
+    final recovered = (await library.watch().first).entries.single;
+    expect(recovered.id, entry.id);
+    expect(recovered.project({'YM'}), isNull);
+    expect(recovered.project({'SC'})?.links, {'SC': sc});
+    expect((await FileLibraryRepository(file).read()).entries.single.project({'YM'}),
+        isNull);
+  });
+
   test('accepts canonical entity pages and rejects arbitrary or credential URLs', () {
     expect(LibraryReference(MusicKind.track, 'YM',
         'https://music.youtube.com/watch?v=abcdefghijk').url,

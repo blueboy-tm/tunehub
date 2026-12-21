@@ -21,6 +21,7 @@ import 'package:tunehub_app/features/playback/application/playback_controller.da
 import 'package:tunehub_app/features/playback/application/music_queue.dart';
 import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_app/features/playback/application/playback_selection.dart';
+import 'package:tunehub_app/features/playback/application/playback_startup_protection.dart';
 import 'package:tunehub_app/features/discovery/application/possible_source_view.dart';
 import 'package:tunehub_app/features/playback/application/quality_preferences.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
@@ -212,7 +213,104 @@ class _PossibleFixture implements PossibleSourceView {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class FakeStartupWindow implements PlaybackStartupWindow {
+  FakeStartupWindow(this.expired);
+  final void Function() expired;
+  final _gate = Completer<void>();
+  bool ended = false;
+
+  @override
+  Future<void> get ready => _gate.future;
+
+  void grant() => _gate.complete();
+
+  @override
+  void end() { ended = true; }
+}
+
+class FakeStartupProtection implements PlaybackStartupProtection {
+  final windows = <FakeStartupWindow>[];
+
+  @override
+  FakeStartupWindow begin(void Function() expired) {
+    final window = FakeStartupWindow(expired);
+    windows.add(window);
+    return window;
+  }
+}
+
 void main() {
+  test('iOS cold Play does not acquire a queue-handoff task', () async {
+    final startup = FakeStartupProtection();
+    final container = ProviderContainer(overrides: [
+      playbackStartupProtectionProvider.overrideWithValue(startup),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    await controller.playTrack(track('First', {'SC': sc}));
+    expect(startup.windows, isEmpty);
+    expect(container.read(playbackControllerProvider).snapshot.playing, isTrue);
+    await controller.stop();
+  });
+
+  test('iOS queue completion retains the audio session during a protected handoff', () async {
+    final startup = FakeStartupProtection();
+    final players = <FakeBackend>[];
+    final calls = <String>[];
+    final audioSession = <bool>[];
+    final background = BackgroundPlayback(
+      activateSession: () async {
+        audioSession.add(true);
+        return true;
+      },
+      deactivateSession: () async { audioSession.add(false); },
+    );
+    final container = ProviderContainer(overrides: [
+      playbackStartupProtectionProvider.overrideWithValue(startup),
+      backgroundPlaybackProvider.overrideWithValue(background),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(() {
+        final backend = FakeBackend();
+        players.add(backend);
+        return backend;
+      }),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final first = controller.playCollection([
+      track('First', {'SC': sc}), track('Next', {'YM': ym}),
+    ], 0);
+    await first;
+    expect(audioSession, [true]);
+    expect(startup.windows, isEmpty);
+    players.single.emit(const PlaybackSnapshot(ready: true, completed: true));
+    await pumpEventQueue();
+    expect(startup.windows, hasLength(1));
+    expect(calls, ['SC']);
+    expect(background.playbackState.value.processingState,
+        isNot(AudioProcessingState.idle));
+    expect(audioSession, [true]);
+    startup.windows.last.grant();
+    await pumpEventQueue();
+    expect(calls, ['SC', 'YM']);
+    expect(container.read(playbackControllerProvider).request?.item.name, 'Next');
+    expect(startup.windows.last.ended, isTrue);
+    expect(audioSession, [true]);
+    players.last.emit(const PlaybackSnapshot(ready: true, completed: true));
+    await pumpEventQueue();
+    expect(audioSession, [true, false]);
+    expect(startup.windows, hasLength(1));
+    expect(background.playbackState.value.processingState, AudioProcessingState.idle);
+    await controller.stop();
+  });
+
   for (final (startAtFirst, enabled) in [(false, true), (true, true), (false, false)]) {
     test('automatic queue fallback tries possible sources (initial failure: $startAtFirst, enabled: $enabled)', () async {
       final discovery = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
@@ -270,6 +368,113 @@ void main() {
       await controller.stop();
     });
   }
+
+
+  test('Next during extraction still skips an exhausted queue occurrence', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()),
+        MemoryIdentityCacheStore(), []);
+    final extraction = Completer<ExtractedMedia>();
+    final extracting = Completer<void>();
+    final entries = <DelayedPlaybackEntry>[];
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((item) {
+        final entry = DelayedPlaybackEntry(session, item)..finish();
+        entries.add(entry);
+        return entry;
+      }),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        if (source.provider == 'SC') {
+          extracting.complete();
+          return extraction.future;
+        }
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      final first = controller.playCollection([
+        track('First', {'SC': sc}),
+        track('No playable source', {'Spotify': spotify}),
+        track('Last', {'YM': ym}),
+      ], 0, playlistId: 5, slotIds: [11, 12, 13]);
+      await extracting.future.timeout(const Duration(seconds: 3));
+      final next = controller.nextTrack();
+      extraction.complete(media([format('251')]));
+      await Future.wait([first, next]).timeout(const Duration(seconds: 3));
+      expect(container.read(musicQueueProvider).current?.playlistSlot,
+          (playlistId: 5, slotId: 13));
+      final view = container.read(playbackControllerProvider);
+      expect(view.request?.item.name, 'Last');
+      expect(view.snapshot.playing, isTrue);
+      expect(calls, ['SC', 'YM']);
+      await controller.stop();
+    } finally {
+      if (!extraction.isCompleted) extraction.complete(media([format('251')]));
+      container.dispose();
+      for (final entry in entries) { entry.dispose(); }
+      session.dispose();
+    }
+  });
+
+  test('in-app Pause cancels pending queue discovery before it can start audio', () async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()),
+        MemoryIdentityCacheStore(), []);
+    final pending = Completer<DelayedPlaybackEntry>();
+    final entries = <DelayedPlaybackEntry>[];
+    final calls = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue((item) {
+        final entry = DelayedPlaybackEntry(session, item);
+        entries.add(entry);
+        if (item.name == 'Next') {
+          pending.complete(entry);
+        } else {
+          entry.finish();
+        }
+        return entry;
+      }),
+      playbackResolverProvider.overrideWithValue((source) async {
+        calls.add(source.provider);
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    try {
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playCollection([
+        track('First', {'SC': sc}),
+        track('Next', {'Spotify': spotify}),
+        track('Last', {'YM': ym}),
+      ], 0);
+      final next = controller.nextTrack();
+      final entry = await pending.future.timeout(const Duration(seconds: 3));
+      expect(container.read(playbackDiscoveryProvider).finding, isTrue);
+      await controller.toggle();
+      expect(container.read(playbackControllerProvider).snapshot.playing, isFalse);
+      entry.update(track('Next', {'Spotify': spotify, 'YM': ym}));
+      entry.finish();
+      await next.timeout(const Duration(seconds: 3));
+      expect(container.read(playbackControllerProvider).snapshot.playing, isFalse);
+      expect(calls, ['SC']);
+      expect(entry.cancels, 1);
+      // A new explicit Next remains usable while the old player is paused.
+      await controller.nextTrack();
+      expect(container.read(playbackControllerProvider).request?.item.name, 'Last');
+      expect(container.read(playbackControllerProvider).snapshot.playing, isTrue);
+      expect(calls, ['SC', 'YM']);
+      await controller.stop();
+    } finally {
+      for (final entry in entries) { entry.finish(); }
+      container.dispose();
+      for (final entry in entries) { entry.dispose(); }
+      session.dispose();
+    }
+  });
 
 
   test('queue advance tries verified alternatives and skips an exhausted occurrence', () async {

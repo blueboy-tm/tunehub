@@ -16,26 +16,33 @@ class FileLibraryRepository implements LibraryRepository, LibraryEditingReposito
   final DateTime Function() _clock;
   Future<void> _pending = Future.value();
   final LibraryIdentity? Function(LibraryReference reference)? identityFor;
-  bool _identityWriteFailed = false;
+  // These transformations are ordered with reads and user edits. If storage
+  // is unavailable, keep the pending evidence rather than serving stale aliases.
+  final _pendingIdentity = <LibrarySnapshot Function(LibrarySnapshot)>[];
+  bool _identityErrorReported = false;
   final _changes = StreamController<void>.broadcast();
 
   FileLibraryRepository(this.file, {DateTime Function()? clock, this.identityFor})
       : _clock = clock ?? DateTime.now;
 
-  Future<T> _enqueue<T>(Future<T> Function() action) {
+  Future<T> _serialize<T>(Future<T> Function() action) {
     final operation = _pending.then((_) => action());
     _pending = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return operation;
   }
 
+  Future<T> _enqueue<T>(Future<T> Function() action) => _serialize(() async {
+    await _flushIdentity();
+    return action();
+  });
+
   Future<LibrarySnapshot> _load() async {
-    if (_identityWriteFailed) {
-      throw StateError('Personal library identity update failed');
-    }
-    if (!await file.exists()) return LibrarySnapshot();
+    // Read directly so inaccessible storage isn't mistaken for a missing file.
     try {
       final raw = jsonDecode(await file.readAsString());
       return LibrarySnapshot.fromJson(Json.from(raw as Map));
+    } on PathNotFoundException {
+      return LibrarySnapshot();
     } on FormatException {
       throw const FormatException('Invalid or unsupported personal library');
     } on TypeError {
@@ -53,7 +60,13 @@ class FileLibraryRepository implements LibraryRepository, LibraryEditingReposito
       await staged.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
       await staged.rename(file.absolute.path);
     } finally {
-      await temp.delete(recursive: true);
+      // The rename is the commit point; cleanup must not make a committed
+      // identity update look failed or mask an earlier write error.
+      try {
+        await temp.delete(recursive: true);
+      } on FileSystemException {
+        // Best effort for this temporary directory.
+      }
     }
     _changes.add(null);
   }
@@ -114,21 +127,33 @@ class FileLibraryRepository implements LibraryRepository, LibraryEditingReposito
   }
 
   Future<void> _updateIdentity(LibrarySnapshot Function(LibrarySnapshot) update) =>
-      _enqueue(() async {
-        try {
-          final before = await _load();
-          final after = update(before);
-          if (jsonEncode(before.toJson()) != jsonEncode(after.toJson())) {
-            await _write(after);
-          }
-        } catch (_) {
-          // Do not continue to project stale identities in this process if a
-          // durable invalidation could not be committed.
-          _identityWriteFailed = true;
-          _changes.add(null);
-          rethrow;
-        }
+      _serialize(() async {
+        _pendingIdentity.add(update);
+        await _flushIdentity();
       });
+
+  Future<void> _flushIdentity() async {
+    if (_pendingIdentity.isEmpty) return;
+    try {
+      final before = await _load();
+      final after = _pendingIdentity.fold(
+        before, (snapshot, update) => update(snapshot),
+      );
+      final changed = jsonEncode(before.toJson()) != jsonEncode(after.toJson());
+      if (changed) await _write(after);
+      _pendingIdentity.clear();
+      // Wake existing watchers even if repaired storage already matches.
+      if (!changed && _identityErrorReported) _changes.add(null);
+      _identityErrorReported = false;
+    } catch (_) {
+      // Report the first failure without putting watch-driven reads in a loop.
+      if (!_identityErrorReported) {
+        _identityErrorReported = true;
+        _changes.add(null);
+      }
+      rethrow;
+    }
+  }
 
   @override
   Future<void> reconcileIdentity(LibraryIdentity identity) =>

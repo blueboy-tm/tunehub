@@ -106,6 +106,43 @@ void main() {
     expect(p.tracks.first.entry.project({'YM'}), isNull);
   });
 
+  test('watch retry restores playlists without stale identities or changed slots', () async {
+    final id = await repo.create('Mix');
+    await add(id);
+    await add(id);
+    await repo.setCover(id, cover);
+    await repo.reconcileIdentity(proof());
+    final before = (await repo.read()).find(id)!;
+    expect(before.tracks.first.entry.project({'YM'}), isNotNull);
+    final persisted = await file.readAsString();
+    const unreadable = '{bad json';
+    await file.writeAsString(unreadable);
+
+    await expectLater(repo.reconcileIdentity(proof()), throwsFormatException);
+    await expectLater(
+      repo.invalidateIdentity(MusicKind.track, {sc}, {ym}),
+      throwsA(anyOf(isA<FormatException>(), isA<StateError>())),
+    );
+    await expectLater(
+      repo.watch().first,
+      throwsA(anyOf(isA<FormatException>(), isA<StateError>())),
+    );
+    await expectLater(
+      repo.rename(id, 'Not persisted'),
+      throwsA(anyOf(isA<FormatException>(), isA<StateError>())),
+    );
+    expect(await file.readAsString(), unreadable);
+
+    await file.writeAsString(persisted);
+    final recovered = (await repo.watch().first).find(id)!;
+    expect(recovered.name, before.name);
+    expect(recovered.tracks.map((t) => t.id), before.tracks.map((t) => t.id));
+    expect(recovered.coverBytes, cover);
+    expect(recovered.tracks.every((t) => t.entry.project({'YM'}) == null), isTrue);
+    final restarted = (await FilePlaylistRepository(file).read()).find(id)!;
+    expect(restarted.tracks.first.entry.project({'YM'}), isNull);
+  });
+
   test('playlist and cover survive favorite removal and cache clear', () async {
     final id = await repo.create('Cover');
     await add(id); await repo.setCover(id, cover);

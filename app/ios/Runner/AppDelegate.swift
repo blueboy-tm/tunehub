@@ -8,6 +8,17 @@ import UIKit
   private let pythonQueue = DispatchQueue(label: "dev.tunehub.python")
   private var engineInventory: [String: String]?
 
+  private final class PlaybackStartupAttempt {
+    let id: Int
+    var task: UIBackgroundTaskIdentifier = .invalid
+
+    init(id: Int) { self.id = id }
+  }
+
+  // Accessed only on the main thread.
+  private var playbackStartup: PlaybackStartupAttempt?
+  private var playbackStartupChannel: FlutterMethodChannel?
+
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
@@ -17,6 +28,30 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TuneHubPlaybackStartup") {
+      let startup = FlutterMethodChannel(
+        name: "dev.tunehub/playback_startup", binaryMessenger: registrar.messenger()
+      )
+      playbackStartupChannel = startup
+      startup.setMethodCallHandler { [weak self] call, result in
+        // Flutter dispatches this handler on the platform thread by default.
+        if Thread.isMainThread {
+          guard let self = self else {
+            result(call.method == "begin" ? false : nil)
+            return
+          }
+          self.handlePlaybackStartup(call, result)
+        } else {
+          DispatchQueue.main.async { [weak self] in
+            guard let self = self else {
+              result(call.method == "begin" ? false : nil)
+              return
+            }
+            self.handlePlaybackStartup(call, result)
+          }
+        }
+      }
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TuneHubExtraction") {
       let extraction = FlutterMethodChannel(name: "dev.tunehub/media_extraction", binaryMessenger: registrar.messenger())
       extraction.setMethodCallHandler { [weak self] call, result in
@@ -88,6 +123,62 @@ import UIKit
       }
     }
 #endif
+  }
+
+  private func handlePlaybackStartup(_ call: FlutterMethodCall, _ result: FlutterResult) {
+    switch call.method {
+    case "begin":
+      guard let id = call.arguments as? Int else {
+        result(false)
+        return
+      }
+      result(beginPlaybackStartup(id: id))
+    case "end":
+      if let id = call.arguments as? Int,
+         let current = playbackStartup, current.id == id {
+        endPlaybackStartup(current)
+      }
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func beginPlaybackStartup(id: Int) -> Bool {
+    if let current = playbackStartup {
+      if current.id == id { return current.task != .invalid }
+      endPlaybackStartup(current)
+    }
+
+    let attempt = PlaybackStartupAttempt(id: id)
+    playbackStartup = attempt
+    let task = UIApplication.shared.beginBackgroundTask(withName: "TuneHub playback startup") {
+      [weak self, weak attempt] in
+      // UIKit calls this on the main thread. Release before notifying Dart.
+      guard let self = self, let attempt = attempt, self.playbackStartup === attempt else { return }
+      self.endPlaybackStartup(attempt)
+      self.playbackStartupChannel?.invokeMethod("expired", arguments: attempt.id)
+    }
+
+    // A synchronous expiration must not leave the returned UIKit task alive.
+    guard playbackStartup === attempt else {
+      if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+      return false
+    }
+    guard task != .invalid else {
+      playbackStartup = nil
+      return false
+    }
+    attempt.task = task
+    return true
+  }
+
+  private func endPlaybackStartup(_ attempt: PlaybackStartupAttempt) {
+    guard playbackStartup === attempt else { return }
+    playbackStartup = nil
+    let task = attempt.task
+    attempt.task = .invalid
+    if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
   }
 
   // Called on pythonQueue. Cache the immutable build's observed versions.

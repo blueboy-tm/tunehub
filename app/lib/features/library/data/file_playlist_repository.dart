@@ -16,22 +16,31 @@ class FilePlaylistRepository implements PlaylistRepository {
   final DateTime Function() _clock;
   final _changes = StreamController<void>.broadcast();
   Future<void> _pending = Future.value();
-  bool _identityWriteFailed = false;
+  // These transformations are ordered with reads and user edits. If storage
+  // is unavailable, keep the pending evidence rather than serving stale aliases.
+  final _pendingIdentity = <PlaylistSnapshot Function(PlaylistSnapshot)>[];
+  bool _identityErrorReported = false;
 
   FilePlaylistRepository(this.file, {this.identityFor, DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
 
-  Future<T> _enqueue<T>(Future<T> Function() action) {
+  Future<T> _serialize<T>(Future<T> Function() action) {
     final operation = _pending.then((_) => action());
     _pending = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return operation;
   }
 
+  Future<T> _enqueue<T>(Future<T> Function() action) => _serialize(() async {
+    await _flushIdentity();
+    return action();
+  });
+
   Future<PlaylistSnapshot> _load() async {
-    if (_identityWriteFailed) throw StateError('Playlist identity update failed');
-    if (!await file.exists()) return PlaylistSnapshot();
+    // Read directly so inaccessible storage isn't mistaken for a missing file.
     try {
       return PlaylistSnapshot.fromJson(Json.from(jsonDecode(await file.readAsString()) as Map));
+    } on PathNotFoundException {
+      return PlaylistSnapshot();
     } on FormatException {
       throw const FormatException('Invalid or unsupported playlists');
     } on TypeError {
@@ -49,7 +58,13 @@ class FilePlaylistRepository implements PlaylistRepository {
       await staged.writeAsString(jsonEncode(snapshot.toJson()), flush: true);
       await staged.rename(file.absolute.path);
     } finally {
-      await temp.delete(recursive: true);
+      // The rename is the commit point; cleanup must not make a committed
+      // identity update look failed or mask an earlier write error.
+      try {
+        await temp.delete(recursive: true);
+      } on FileSystemException {
+        // Best effort for this temporary directory.
+      }
     }
     _changes.add(null);
   }
@@ -157,21 +172,43 @@ class FilePlaylistRepository implements PlaylistRepository {
     return _edit(id, (p, _) => p.copy(cover: encoded, removeCover: encoded == null));
   }
 
-  Future<void> _identityUpdate(PlaylistTrack Function(PlaylistTrack) update) =>
-      _enqueue(() async {
-        try {
-          final before = await _load();
-          final after = PlaylistSnapshot(nextId: before.nextId, playlists: [
-            for (final p in before.playlists)
-              p.copy(tracks: p.tracks.map(update).toList()),
-          ]);
-          if (jsonEncode(before.toJson()) != jsonEncode(after.toJson())) await _write(after);
-        } catch (_) {
-          _identityWriteFailed = true;
-          _changes.add(null);
-          rethrow;
-        }
+  Future<void> _updateIdentity(PlaylistSnapshot Function(PlaylistSnapshot) update) =>
+      _serialize(() async {
+        _pendingIdentity.add(update);
+        await _flushIdentity();
       });
+
+  Future<void> _flushIdentity() async {
+    if (_pendingIdentity.isEmpty) return;
+    try {
+      final before = await _load();
+      final after = _pendingIdentity.fold(
+        before, (snapshot, update) => update(snapshot),
+      );
+      final changed = jsonEncode(before.toJson()) != jsonEncode(after.toJson());
+      if (changed) await _write(after);
+      _pendingIdentity.clear();
+      // Wake existing watchers even if repaired storage already matches.
+      if (!changed && _identityErrorReported) _changes.add(null);
+      _identityErrorReported = false;
+    } catch (_) {
+      // Report the first failure without putting watch-driven reads in a loop.
+      if (!_identityErrorReported) {
+        _identityErrorReported = true;
+        _changes.add(null);
+      }
+      rethrow;
+    }
+  }
+
+  Future<void> _identityUpdate(PlaylistTrack Function(PlaylistTrack) update) =>
+      _updateIdentity((snapshot) => PlaylistSnapshot(
+        nextId: snapshot.nextId,
+        playlists: [
+          for (final p in snapshot.playlists)
+            p.copy(tracks: p.tracks.map(update).toList()),
+        ],
+      ));
 
   @override
   Future<void> reconcileIdentity(LibraryIdentity proof) => proof.kind != MusicKind.track
