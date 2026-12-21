@@ -1219,6 +1219,62 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  test('late discovery refreshes native artwork without restarting playback', () async {
+    final artLoads = <(MusicItem, Completer<Uri?>)>[];
+    final handler = BackgroundPlayback(
+      activateSession: () async => true,
+      deactivateSession: () async {},
+      resolveArtwork: (request, current) {
+        final result = Completer<Uri?>();
+        artLoads.add((request.item, result));
+        return result.future;
+      },
+    );
+    final backend = FakeBackend();
+    final container = ProviderContainer(overrides: [
+      backgroundPlaybackProvider.overrideWithValue(handler),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackResolverProvider.overrideWithValue((_) async => media([format('251')])),
+      playbackBackendFactoryProvider.overrideWithValue(() => backend),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final discovery = container.read(playbackDiscoveryProvider.notifier);
+    await controller.playTrack(track('Initial title', {'SC': sc}));
+    expect(artLoads, hasLength(1));
+    final id = handler.mediaItem.value!.id;
+    MusicItem artwork(String page, String suffix) => MusicItem(
+      kind: MusicKind.track, name: 'Projected title', links: {'SC': page},
+      source: {'artwork': {'SC': [
+        {'url': 'https://fixture.invalid/$suffix.jpg', 'entity_url': page},
+      ]}},
+    );
+    discovery.publish(PlaybackDiscoveryView(item: artwork(
+      'https://soundcloud.com/fixture/unrelated', 'wrong')));
+    expect(artLoads, hasLength(1));
+
+    discovery.publish(PlaybackDiscoveryView(item: artwork(sc, 'late')));
+    discovery.publish(PlaybackDiscoveryView(item: artwork(sc, 'late'), running: true));
+    expect(artLoads, hasLength(2));
+    expect(artLoads.last.$1.source['artwork'], isNotNull);
+    final fresh = Uri.file('/tmp/fresh.jpg');
+    artLoads[1].$2.complete(fresh);
+    artLoads[0].$2.complete(Uri.file('/tmp/stale.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value?.artUri, fresh);
+    expect(handler.mediaItem.value?.id, id);
+    expect(handler.mediaItem.value?.title, 'Initial title');
+    expect(backend.opens, 1);
+
+    discovery.publish(PlaybackDiscoveryView(item: artwork(sc, 'better')));
+    expect(artLoads, hasLength(3));
+    expect(handler.mediaItem.value?.artUri, fresh);
+    await controller.stop();
+    artLoads[2].$2.complete(Uri.file('/tmp/better.jpg'));
+    await pumpEventQueue();
+    expect(handler.mediaItem.value, isNull);
+  });
+
   test('system artwork survives duration updates and ignores stale tracks', () async {
     final first = Completer<Uri?>();
     final second = Completer<Uri?>();

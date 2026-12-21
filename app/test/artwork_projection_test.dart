@@ -1,12 +1,65 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_app/app/dependencies.dart';
+import 'package:tunehub_app/features/library/application/library_dependencies.dart';
+import 'package:tunehub_app/features/library/application/saved_items_controller.dart';
+import 'package:tunehub_app/features/library/data/file_library_repository.dart';
+import 'package:tunehub_app/features/library/domain/library_entry.dart';
+import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
+class _SoundCloudPolicy extends ProviderPolicyController {
+  @override
+  ProviderSelection build() => ProviderSelection(active: ['SC']);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test('saving a track hands exact artwork to the library before playback', () async {
+    final dir = await Directory.systemTemp.createTemp('saved-artwork-');
+    addTearDown(() => dir.delete(recursive: true));
+    final session = Discovery(LocalRepository.file('${dir.path}/cache.json'),
+        MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    session.updateSettings(active: {'SC'});
+    final file = File('${dir.path}/personal-library.json');
+    final repository = FileLibraryRepository(file);
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      libraryRepositoryProvider.overrideWithValue(repository),
+      providerPolicyControllerProvider.overrideWith(_SoundCloudPolicy.new),
+    ]);
+    addTearDown(container.dispose);
+    const page = 'https://soundcloud.com/fixture/song';
+    const other = 'https://soundcloud.com/fixture/other';
+    const cover = 'https://example.test/correct.jpg';
+    const wrong = 'https://example.test/wrong.jpg';
+    final item = MusicItem(kind: MusicKind.track, name: 'Same title',
+      links: const {'SC': page},
+      source: const {'artwork': {'SC': [
+        {'url': cover, 'provider': 'SC', 'entity_url': page, 'role': 'trackArtwork'},
+        {'url': wrong, 'provider': 'SC', 'entity_url': other, 'role': 'trackArtwork'},
+      ]}});
+    final ref = LibraryReference(MusicKind.track, 'SC', page);
+    await container.read(savedItemsControllerProvider.notifier)
+        .setSaved(item, ref, saved: true);
+    final saved = (await repository.read()).entryFor(ref)!;
+    final projection = session.projectItem(saved.project({'SC'})!)!;
+    expect(selectArtwork(projection, ['SC'], {'SC'}, 128,
+      ArtworkContext.thumbnail).map((image) => image['url']), [cover]);
+    final sameTitle = MusicItem(kind: MusicKind.track, name: item.name,
+      links: const {'SC': other});
+    expect(artworkList((session.projectItem(sameTitle)!.source['artwork'] as Map)['SC']),
+        isEmpty);
+    expect(await file.readAsString(), isNot(contains(cover)));
+    session.updateSettings(active: {});
+    expect(session.projectItem(saved.project({'SC'})!), isNull);
+  });
+
   test(
     'artwork survives new metadata, disk restart and provider policy changes',
     () async {

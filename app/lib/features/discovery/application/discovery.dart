@@ -69,6 +69,14 @@ class Discovery extends ChangeNotifier implements DetailSession {
     return Json.from(row);
   }
 
+  /// Pass already-known art to reference-only views without fetching or
+  /// changing the durable library record.
+  void rememberPresentedTrackArtwork(MusicItem item, String provider, String page) {
+    if (artworkAllowed(provider)) {
+      _canonical.rememberPresentedTrackArtwork(item, provider, page);
+    }
+  }
+
   bool searchOrderLocked = false;
   final _diagnostics = DiagnosticsLog();
   late UnifiedMusicSearch _engine;

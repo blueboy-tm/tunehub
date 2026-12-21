@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
+import '../../../app/dependencies.dart';
 import '../../../core/provider_policy/provider_selection.dart';
 import '../../settings/application/provider_policy_controller.dart';
 import '../domain/library_entry.dart';
@@ -57,6 +58,13 @@ class SavedItemsController extends Notifier<bool> {
     state = true;
     try {
       if (saved) {
+        // Seed the disposable artwork cache before save notifies Library's
+        // reference-only rows. Never put provider art in the durable record.
+        if (item.kind == MusicKind.track && item.source['artwork'] is Map) {
+          ref.read(discoveryProvider).rememberPresentedTrackArtwork(
+            item, expected.provider, expected.url,
+          );
+        }
         // Persist the selected page, not a possible cross-provider identity.
         await repository.save(
           MusicItem(kind: item.kind, name: item.name, artists: item.artists,

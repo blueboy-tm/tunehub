@@ -572,6 +572,17 @@ class PlaybackController extends Notifier<PlaybackView> {
           return;
         }
         background.publish(next);
+        final request = next.request;
+        final discovery = ref.read(playbackDiscoveryProvider);
+        if (request != null && discovery.matches(request)) {
+          background.updateDiscoveredArtwork(request, discovery.item!);
+        }
+      });
+      ref.listen(playbackDiscoveryProvider, (_, next) {
+        final request = state.request;
+        if (request != null && next.matches(request)) {
+          background.updateDiscoveredArtwork(request, next.item!);
+        }
       });
     }
     ref.listen(providerPolicyControllerProvider, (_, next) {

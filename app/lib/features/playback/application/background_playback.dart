@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' show Color;
 
 import 'package:audio_service/audio_service.dart';
@@ -6,6 +7,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:tunehub_core/tunehub_core.dart';
 
 import '../../../core/diagnostics/debug_diagnostics.dart';
 import '../../artwork/application/artwork_access.dart';
@@ -31,6 +33,8 @@ class BackgroundPlayback extends BaseAudioHandler {
   final bool keepAndroidPlaybackStarting;
   int _artworkGeneration = 0;
   Uri? _artUri;
+  MusicItem? _artworkItem;
+  String? _artworkKey;
   bool _sessionActive = false;
   Future<void> Function()? _play, _pause, _stop;
   Future<void> Function(Duration)? _seek;
@@ -169,14 +173,41 @@ class BackgroundPlayback extends BaseAudioHandler {
         identical(_request, request);
     unawaited(() async {
       try {
-        final uri = await resolve(request, current);
-        if (!current() || uri == null || uri.scheme != 'file') return;
+        final artworkItem = _artworkItem;
+        final input = artworkItem == null || identical(artworkItem, request.item)
+            ? request
+            : PlaybackRequest(artworkItem, request.source, possible: request.possible);
+        final uri = await resolve(input, current);
+        if (!current() || uri == null || uri.scheme != 'file' || uri == _artUri) return;
         _artUri = uri;
         _publishItem(request, mediaItem.value?.duration);
       } catch (_) {
         // Missing artwork must never fail or delay playback. Do not log URLs.
       }
     }());
+  }
+
+  static String _keyForArtwork(MusicItem item) =>
+      jsonEncode([item.links, item.source['artwork']]);
+
+  /// Apply late discovery art to the same media item without changing its
+  /// playback request, native media ID or duration. Keep valid existing art
+  /// while a new local file is being loaded.
+  void updateDiscoveredArtwork(PlaybackRequest request, MusicItem item) {
+    if (resolveArtwork == null || !identical(_request, request) || request.possible ||
+        item.kind != MusicKind.track || item.source['candidate'] == true ||
+        (item.matchStatus?.startsWith('possible') ?? false) ||
+        item.links[request.source.provider] != request.source.url ||
+        item.source['artwork'] is! Map ||
+        !(item.source['artwork'] as Map).values.any((rows) => artworkList(rows).isNotEmpty)) {
+      return;
+    }
+    final key = _keyForArtwork(item);
+    if (key == _artworkKey) return;
+    _artworkItem = item;
+    _artworkKey = key;
+    _artworkGeneration++;
+    _loadArtwork(request);
   }
 
   // A provider-policy change invalidates any previously admitted artwork.
@@ -197,6 +228,8 @@ class BackgroundPlayback extends BaseAudioHandler {
         view.phase == PlaybackPhase.completed) {
       if (_request != null) _artworkGeneration++;
       _request = null;
+      _artworkItem = null;
+      _artworkKey = null;
       _artUri = null;
       _canSeek = false;
       _switching = false;
@@ -210,6 +243,8 @@ class BackgroundPlayback extends BaseAudioHandler {
     final changedTrack = !identical(_request, request);
     if (changedTrack) {
       _request = request;
+      _artworkItem = request.item;
+      _artworkKey = resolveArtwork == null ? null : _keyForArtwork(request.item);
       _mediaId++;
       _artUri = null;
       _artworkGeneration++;

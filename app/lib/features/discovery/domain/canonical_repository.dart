@@ -164,7 +164,30 @@ class CanonicalRepository {
     );
     final images = observedArtwork(root).where((image) =>
         image['provider'] == root.platform && image['entity_url'] == root.url);
-    final key = (kind, root.platform, root.url);
+    _rememberExactArtwork((kind, root.platform, root.url), images, saved);
+  }
+
+  /// Keep already-presented art for an exact track page in the same bounded
+  /// session cache as direct detail art. This does not register identity.
+  void rememberPresentedTrackArtwork(MusicItem item, String provider, String page) {
+    if (item.kind != MusicKind.track || item.links[provider] != page ||
+        item.source['candidate'] == true ||
+        (item.matchStatus?.startsWith('possible') ?? false) ||
+        (item.source['link_provenance'] as Map?)?[provider] == 'shared_id_alias') {
+      return;
+    }
+    final candidates = selectArtwork(
+      item, [provider], {provider}, 128, ArtworkContext.thumbnail,
+    ).where((image) => image['entity_url'] == page);
+    final images = candidates.take(8).toList();
+    if (images.isEmpty) return;
+    _rememberExactArtwork((MusicKind.track, provider, page), images,
+        DateTime.now().millisecondsSinceEpoch);
+  }
+
+  void _rememberExactArtwork(
+    (MusicKind, String, String) key, Iterable<Json> images, int saved,
+  ) {
     final prior = _directArtwork[key];
     final merged = mergeArtwork([...?prior?.$2, ...images]);
     if (merged.isEmpty) return;
