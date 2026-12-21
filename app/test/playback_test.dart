@@ -562,8 +562,9 @@ void main() {
     await tester.pumpAndSettle();
     expectColors();
     expect(tester.getRect(stop).left - tester.getRect(toggle).right,
-        greaterThanOrEqualTo(BrandSpace.lg));
-    expect(tester.getSize(toggle).width, greaterThanOrEqualTo(72));
+        greaterThanOrEqualTo(BrandSpace.sm));
+    expect(tester.getSize(toggle), const Size.square(48));
+    expect(tester.getSize(stop), const Size.square(48));
     await tester.ensureVisible(toggle);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
@@ -657,6 +658,11 @@ void main() {
         const Offset(0, -220));
     await tester.pumpAndSettle();
     expect(position.pixels, closeTo(position.maxScrollExtent, .1));
+    final volume = find.byKey(const Key('now-playing-volume'));
+    expect(volume.hitTestable(), findsOneWidget);
+    await tester.tapAt(tester.getRect(volume).center);
+    await tester.pumpAndSettle();
+    expect(backend.volume, inInclusiveRange(40, 60));
     backend.emit(const PlaybackSnapshot(
       ready: true, playing: true, position: Duration(seconds: 30),
       duration: Duration(minutes: 3),

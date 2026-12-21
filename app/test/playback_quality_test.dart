@@ -447,6 +447,19 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('close-player-sheet')));
     await tester.pumpAndSettle();
+    final modePicker = find.byKey(const Key('now-playing-mode'));
+    await tester.ensureVisible(modePicker);
+    expect(tester.widget<SegmentedButton<PlaybackMode>>(modePicker).selected, {
+      PlaybackMode.video,
+    });
+    await tester.tap(
+      find.descendant(of: modePicker, matching: find.text('Music')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      container.read(playbackControllerProvider).quality?.mode,
+      PlaybackMode.audio,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
