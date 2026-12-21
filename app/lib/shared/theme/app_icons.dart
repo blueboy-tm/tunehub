@@ -12,6 +12,7 @@ abstract final class AppIcons {
   static const IconData caretLeft = PhosphorIconsRegular.caretLeft;
   static const IconData caretRight = PhosphorIconsRegular.caretRight;
   static const IconData downloadSimple = PhosphorIconsRegular.downloadSimple;
+  static const IconData link = Icons.link;
   static const IconData copy = PhosphorIconsRegular.copy;
   static const IconData arrowClockwise = PhosphorIconsRegular.arrowClockwise;
   static const IconData checkCircle = PhosphorIconsRegular.checkCircle;

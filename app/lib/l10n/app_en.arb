@@ -1639,5 +1639,12 @@
   "queuePossibleFallbackDescription": "After verified sources fail, try an unverified version. It may be a different recording.",
   "@queuePossibleFallbackDescription": {"description":"Queue fallback control and status."},
   "queueUnverifiedPlayback": "Playing an unverified version",
-  "@queueUnverifiedPlayback": {"description":"Queue fallback control and status."}
+  "@queueUnverifiedPlayback": {"description":"Queue fallback control and status."},
+  "trackLinkAdd": "Add by link",
+  "trackLinkField": "Track link",
+  "trackLinkHint": "Paste a track link from YouTube, YouTube Music, Spotify, or SoundCloud.",
+  "trackLinkResolve": "Find track",
+  "trackLinkInvalid": "Enter a supported link to a single track.",
+  "trackLinkDisabled": "Enable this provider in Settings to look up the track.",
+  "trackLinkUnavailable": "Could not find the track. Check the link or try again."
 }

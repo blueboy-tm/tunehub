@@ -18,6 +18,7 @@ import '../../settings/application/provider_policy_controller.dart';
 import '../application/playlists_controller.dart';
 import '../data/custom_cover_import.dart';
 import '../domain/personal_playlist.dart';
+import 'add_track_by_link.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
 import 'playlist_cover.dart';
@@ -401,6 +402,14 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                 });
                 if (_searchOpen) _focus.requestFocus();
               },
+            ),
+          if (p != null && !_editing)
+            IconButton(
+              tooltip: l.trackLinkAdd,
+              icon: const Icon(AppIcons.link),
+              onPressed: _busy ? null : () => showAddTrackByLink(
+                context, ref, initialPlaylistId: p.id,
+              ),
             ),
           if (p != null && _editing)
             TextButton(

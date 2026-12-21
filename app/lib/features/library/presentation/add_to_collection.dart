@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
+import '../../../core/provider_policy/provider_selection.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../shared/domain/catalog_sort.dart';
 import '../../../shared/theme/app_icons.dart';
@@ -20,6 +21,8 @@ Future<void> openAddToCollection(
   WidgetRef ref,
   MusicItem item, {
   String? preferredProvider,
+  int? initialPlaylistId,
+  bool showResolvedSources = false,
 }) async {
   final expected = savedItemReference(
     item,
@@ -41,6 +44,8 @@ Future<void> openAddToCollection(
         item: item,
         expected: expected,
         preferredProvider: preferredProvider,
+        initialPlaylistId: initialPlaylistId,
+        showResolvedSources: showResolvedSources,
       ),
     ),
   );
@@ -100,9 +105,13 @@ class _CollectionSheet extends ConsumerStatefulWidget {
     required this.item,
     required this.expected,
     this.preferredProvider,
+    this.initialPlaylistId,
+    required this.showResolvedSources,
   });
   final MusicItem item;
   final LibraryReference expected;
+  final int? initialPlaylistId;
+  final bool showResolvedSources;
   final String? preferredProvider;
 
   @override
@@ -117,6 +126,19 @@ class _CollectionSheetState extends ConsumerState<_CollectionSheet> {
   final _chosen = <int, bool>{};
   final _written = <int>{};
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.initialPlaylistId;
+    if (id == null) return;
+    final playlist = ref.read(playlistsProvider).asData?.value?.find(id);
+    if (playlist != null && !playlist.tracks.any(
+      (track) => track.entry.referenceKeys.contains(widget.expected.key),
+    )) {
+      _chosen[id] = false;
+    }
+  }
 
   Future<void> _save(bool saveTrack) async {
     if (_busy) return;
@@ -252,8 +274,15 @@ class _CollectionSheetState extends ConsumerState<_CollectionSheet> {
                             overflow: TextOverflow.ellipsis,
                           ),
                           subtitle: Text(
-                            widget.item.artists.join(', '),
-                            maxLines: 1,
+                            [
+                              if (widget.item.artists.isNotEmpty)
+                                widget.item.artists.join(', '),
+                              if (widget.showResolvedSources)
+                                widget.item.links.keys
+                                    .map((key) => providerNames[key] ?? key)
+                                    .join(' · '),
+                            ].join('\n'),
+                            maxLines: widget.showResolvedSources ? 3 : 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),

@@ -487,5 +487,12 @@
   "collectionRemovedFromLibrary": "از کتابخانه حذف شد.",
   "queuePossibleFallback": "امتحان منابع احتمالی در صف",
   "queuePossibleFallbackDescription": "پس از ناموفق بودن منابع تأییدشده، نسخه‌ای تأییدنشده امتحان شود. ممکن است ضبط متفاوتی باشد.",
-  "queueUnverifiedPlayback": "در حال پخش نسخهٔ تأییدنشده"
+  "queueUnverifiedPlayback": "در حال پخش نسخهٔ تأییدنشده",
+  "trackLinkAdd": "افزودن با لینک",
+  "trackLinkField": "لینک ترک",
+  "trackLinkHint": "لینک یک ترک از یوتیوب، یوتیوب موزیک، اسپاتیفای یا ساندکلاد را وارد کنید.",
+  "trackLinkResolve": "پیدا کردن ترک",
+  "trackLinkInvalid": "لینک معتبر یک ترک از سرویس‌های پشتیبانی‌شده را وارد کنید.",
+  "trackLinkDisabled": "برای پیدا کردن ترک، این سرویس را در تنظیمات فعال کنید.",
+  "trackLinkUnavailable": "ترک پیدا نشد. لینک را بررسی کنید یا دوباره تلاش کنید."
 }

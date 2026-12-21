@@ -31,6 +31,7 @@ import '../domain/custom_cover.dart';
 import '../domain/library_browse.dart';
 import '../domain/library_entry.dart';
 import '../domain/library_repository.dart';
+import 'add_track_by_link.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
 import 'playlists_page.dart';
@@ -166,6 +167,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
     final kind = _category.kind;
     final query = _queries[_category] ?? '';
     final label = _category.label(l);
+    final canImport = ref.watch(libraryRepositoryProvider) != null;
     final showPlaylists = ref.watch(playlistRepositoryProvider) != null;
     final showHistory = ref.watch(listeningHistoryRepositoryProvider) != null;
     final playlistState = showPlaylists ? ref.watch(playlistsProvider) : null;
@@ -417,6 +419,27 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         ),
                       ),
                     ),
+                    if ((kind == MusicKind.track || kind == null) &&
+                        (canImport || showPlaylists))
+                      SliverToBoxAdapter(
+                        child: Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Padding(
+                            padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 0),
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                TextButton.icon(
+                                  key: const Key('library-add-track-link'),
+                                  onPressed: () => showAddTrackByLink(context, ref),
+                                  icon: const Icon(AppIcons.link),
+                                  label: Text(l.trackLinkAdd),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
                     if (_searchOpen || query.isNotEmpty)
                       SliverToBoxAdapter(
                         child: Padding(
