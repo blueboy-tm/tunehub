@@ -32,6 +32,7 @@ import '../domain/library_browse.dart';
 import '../domain/library_entry.dart';
 import '../domain/library_repository.dart';
 import 'add_track_by_link.dart';
+import 'add_local_track.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
 import 'playlists_page.dart';
@@ -435,6 +436,7 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                                   icon: const Icon(AppIcons.link),
                                   label: Text(l.trackLinkAdd),
                                 ),
+                                const AddLocalTrackButton(),
                               ],
                             ),
                           ),

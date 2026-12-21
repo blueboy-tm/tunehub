@@ -494,5 +494,12 @@
   "trackLinkResolve": "پیدا کردن ترک",
   "trackLinkInvalid": "لینک معتبر یک ترک از سرویس‌های پشتیبانی‌شده را وارد کنید.",
   "trackLinkDisabled": "برای پیدا کردن ترک، این سرویس را در تنظیمات فعال کنید.",
-  "trackLinkUnavailable": "ترک پیدا نشد. لینک را بررسی کنید یا دوباره تلاش کنید."
+  "trackLinkUnavailable": "ترک پیدا نشد. لینک را بررسی کنید یا دوباره تلاش کنید.",
+  "localAudioImport": "واردکردن فایل صوتی",
+  "localAudioError": "این فایل صوتی وارد نشد. یک فایل پشتیبانی‌شده با حجم کمتر از ۲۵۶ مگابایت انتخاب کنید.",
+  "localAudioSource": "روی همین دستگاه",
+  "localAudioUnsupported": "این فرمت پشتیبانی نمی‌شود. MP3، M4A، AAC، FLAC، WAV، Ogg، Opus، AIFF، CAF یا WebM را امتحان کنید.",
+  "localAudioTooLarge": "حجم این فایل بیشتر از سقف ۲۵۶ مگابایت است.",
+  "localAudioUnreadable": "فایل انتخاب‌شده خوانده نشد. در Files مطمئن شوید فایل دانلود شده و دوباره انتخابش کنید.",
+  "localAudioPickerError": "انتخاب‌گر فایل باز نشد. دوباره تلاش کنید."
 }

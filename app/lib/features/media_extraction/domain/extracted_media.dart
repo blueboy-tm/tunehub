@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'media_cookie.dart';
 
@@ -21,6 +22,11 @@ class ExtractedMedia {
   }) : raw = Map.unmodifiable(json),
        warnings = List.unmodifiable(warnings),
        formats = List.unmodifiable(_formats(json));
+
+  ExtractedMedia.localAudio(File file, {required String extension})
+      : raw = const {}, warnings = const [], cookieFile = null,
+        extractedAt = DateTime.now().toUtc(),
+        formats = List.unmodifiable([MediaFormat.localAudio(file, extension)]);
 
   String? get title => raw['title'] as String?;
   String? get id => raw['id'] as String?;
@@ -61,6 +67,7 @@ class ExtractedMedia {
 class MediaFormat {
   final Map<String, dynamic> raw;
   final Uri url;
+  final File? appOwnedFile;
 
   /// Validated extractor headers for the format's own origin.
   final Map<String, String> httpHeaders;
@@ -72,7 +79,7 @@ class MediaFormat {
     this.url,
     Object? commonHeaders,
     Object? commonCookies,
-  ) : raw = Map.unmodifiable(json),
+  ) : appOwnedFile = null, raw = Map.unmodifiable(json),
       httpHeaders = Map.unmodifiable(
         _headers(commonHeaders, json['http_headers']),
       ),
@@ -86,6 +93,15 @@ class MediaFormat {
         }.values,
       ),
       expiresAt = mediaUrlExpiry(url);
+
+  // Extractor JSON cannot construct this format.
+  MediaFormat.localAudio(File file, String extension)
+      : appOwnedFile = file, url = file.uri, expiresAt = null,
+        httpHeaders = const {}, cookies = const [],
+        raw = Map.unmodifiable({
+          'format_id': 'local-audio', 'protocol': 'file', 'ext': extension,
+          'acodec': extension, 'vcodec': 'none',
+        });
 
   String get id => raw['format_id']?.toString() ?? '';
   String? get protocol => raw['protocol'] as String?;

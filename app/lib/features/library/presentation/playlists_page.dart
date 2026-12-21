@@ -19,6 +19,7 @@ import '../application/playlists_controller.dart';
 import '../data/custom_cover_import.dart';
 import '../domain/personal_playlist.dart';
 import 'add_track_by_link.dart';
+import 'add_local_track.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
 import 'playlist_cover.dart';
@@ -411,6 +412,8 @@ class _PlaylistPageState extends ConsumerState<PlaylistPage> {
                 context, ref, initialPlaylistId: p.id,
               ),
             ),
+          if (p != null && !_editing)
+            AddLocalTrackButton(initialPlaylistId: p.id, iconOnly: true),
           if (p != null && _editing)
             TextButton(
               onPressed: _busy ? null : () => setState(() => _editing = false),

@@ -3,6 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 import '../../../shared/theme/brand.dart';
+import '../../../shared/theme/app_icons.dart';
+import '../../../shared/widgets/collection_tile.dart';
+import '../application/local_track_provider.dart';
+import '../domain/local_track_reference.dart';
 import '../../artwork/application/artwork_access.dart';
 import '../../artwork/presentation/artwork_view.dart';
 import '../../discovery/application/detail_entry.dart';
@@ -46,6 +50,20 @@ class PersonalArtwork extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (item.links[localTrackProvider] case final reference?) {
+      final file = ref.watch(localTrackArtworkProvider(reference)).asData?.value;
+      final custom = ref.watch(personalCoverProvider((item, preferredProvider)));
+      final fallback = CollectionArtworkPlaceholder(size: size, icon: AppIcons.musicNote);
+      if (custom != null) {
+        return PersonalCoverImage(cover: custom, fallback: fallback,
+            size: size, radius: BrandRadius.control);
+      }
+      return file == null ? fallback : ClipRRect(
+        borderRadius: BorderRadius.circular(size >= 160 ? BrandRadius.hero : BrandRadius.control),
+        child: Image.file(file, width: size, height: size, fit: BoxFit.cover,
+            excludeFromSemantics: true, errorBuilder: (_, _, _) => fallback),
+      );
+    }
     final fallback = Artwork(access: access, item: item, size: size,
         presentation: presentation, gallery: gallery, entry: entry);
     if (gallery || presentation == ArtworkContext.gallery) return fallback;

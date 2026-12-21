@@ -1,6 +1,7 @@
 import 'package:tunehub_core/tunehub_core.dart';
 
 import 'custom_cover.dart';
+import 'local_track_reference.dart';
 
 /// An explicit provider page, not a claim of cross-provider identity.
 class LibraryReference {
@@ -11,6 +12,10 @@ class LibraryReference {
   const LibraryReference._(this.kind, this.provider, this.url);
 
   factory LibraryReference(MusicKind kind, String provider, String link) {
+    if (kind == MusicKind.track && provider == localTrackProvider &&
+        localTrackKey(link) != null) {
+      return LibraryReference._(kind, provider, link);
+    }
     final uri = Uri.tryParse(link);
     if (uri == null ||
         uri.scheme != 'https' ||
@@ -228,6 +233,10 @@ class LibraryEntry {
   /// references in policy order, with no network or persisted policy mutation.
   MusicItem? project(Set<String> enabled, {Iterable<String>? priority}) {
     if (referenceUnavailable) return null;
+    if (reference.provider == localTrackProvider) {
+      return MusicItem(kind: reference.kind, name: name, artists: artists,
+          links: {localTrackProvider: reference.url});
+    }
     final refs = {
       reference.provider: reference.url,
       for (final member in identity?.members ?? const <LibraryIdentityMember>[])

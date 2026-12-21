@@ -5,10 +5,14 @@ import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
 import 'playback_error_labels.dart';
+import '../../library/domain/local_track_reference.dart';
 import '../application/playback_controller.dart';
 import '../domain/playback_backend.dart';
 
 String playbackProvider(BuildContext context, PlaybackRequest request) {
+  if (request.source.provider == localTrackProvider) {
+    return AppLocalizations.of(context)!.localAudioSource;
+  }
   final provider = providerNames[request.source.provider] ?? request.source.provider;
   return request.possible
       ? AppLocalizations.of(context)!.unverifiedPlaybackProvider(provider)

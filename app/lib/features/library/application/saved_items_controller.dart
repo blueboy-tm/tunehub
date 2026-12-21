@@ -5,6 +5,7 @@ import '../../../app/dependencies.dart';
 import '../../../core/provider_policy/provider_selection.dart';
 import '../../settings/application/provider_policy_controller.dart';
 import '../domain/library_entry.dart';
+import '../domain/local_track_reference.dart';
 import 'library_dependencies.dart';
 
 /// A single durable snapshot shared by all save controls. Identity updates
@@ -18,6 +19,12 @@ final librarySnapshotProvider = StreamProvider<LibrarySnapshot?>((ref) {
 /// The current player may pin its actual provider instead of the policy order.
 LibraryReference? savedItemReference(MusicItem item, ProviderSelection policy,
     {String? preferredProvider}) {
+  final local = item.links[localTrackProvider];
+  if (item.kind == MusicKind.track && item.links.length == 1 &&
+      local != null && localTrackKey(local) != null &&
+      (preferredProvider == null || preferredProvider == localTrackProvider)) {
+    return LibraryReference(item.kind, localTrackProvider, local);
+  }
   final provenance = item.source['link_provenance'];
   final providers = preferredProvider == null
       ? policy.priority : [preferredProvider];
@@ -73,7 +80,7 @@ class SavedItemsController extends Notifier<bool> {
         await repository.save(
           MusicItem(kind: item.kind, name: item.name, artists: item.artists,
               links: {expected.provider: expected.url}),
-          expected.provider, enabled: policy.enabled,
+          expected.provider, enabled: {...policy.enabled, localTrackProvider},
         );
       } else {
         await repository.removeReference(expected);

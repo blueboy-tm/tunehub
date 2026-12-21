@@ -4,6 +4,8 @@ import 'package:media_kit_video/media_kit_video.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/library/presentation/personal_artwork.dart';
+import 'package:tunehub_app/features/library/application/local_track_provider.dart';
+import 'package:tunehub_app/features/library/domain/local_track_reference.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/theme/app_icons.dart';
 import 'package:tunehub_app/shared/theme/brand.dart';
@@ -74,6 +76,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       );
     }
     final item = discovery.matches(request) ? discovery.item! : request.item;
+    final local = request.source.provider == localTrackProvider;
+    final tags = local
+        ? ref.watch(localTrackTagsProvider(request.source.url)).asData?.value
+        : null;
     final access = ref.watch(artworkAccessProvider);
     final status = playbackStatus(context, view);
     final busy =
@@ -186,7 +192,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                           ],
                         ),
                       ),
-                      if (!request.possible)
+                      if (!request.possible && !local)
                         IconButton(
                           tooltip: l.viewDetails,
                           icon: const Icon(AppIcons.info),
@@ -265,6 +271,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       ),
                     ),
                   const SizedBox(height: BrandSpace.lg),
+                  if (local)
+                    _PlayerSettingsSurface(
+                      child: ListTile(
+                        leading: const Icon(AppIcons.localAudio),
+                        title: Text(l.localAudioSource),
+                        subtitle: tags?['album'] is String
+                          ? Text(tags!['album'] as String)
+                          : null,
+                      ),
+                    )
+                  else
                   _StreamOptions(
                     item: item,
                     request: request,

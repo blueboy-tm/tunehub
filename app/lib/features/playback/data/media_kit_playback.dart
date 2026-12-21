@@ -7,6 +7,7 @@ import '../../../core/diagnostics/debug_diagnostics.dart';
 import '../../media_extraction/domain/extracted_media.dart';
 import '../domain/playback_backend.dart';
 import 'mpv_diagnostics.dart';
+import 'local_playback_http_session.dart';
 import 'playback_http_session.dart';
 
 /// Native playback. The application extractor supplies the relayed renditions.
@@ -15,6 +16,7 @@ class MediaKitPlayback implements VideoRenderingBackend {
   final _updates = StreamController<PlaybackSnapshot>.broadcast();
   final _errors = StreamController<PlaybackFailure>.broadcast();
   PlaybackHttpSession? _session;
+  LocalPlaybackHttpSession? _localSession;
   PlaybackHttpSession? _audioSession;
   VideoController? videoController;
   bool _videoSuppressed = false;
@@ -176,6 +178,11 @@ class MediaKitPlayback implements VideoRenderingBackend {
       rethrow;
     }
     try {
+      if (format.appOwnedFile case final file? when !video && audio == null) {
+        final session = _localSession = await LocalPlaybackHttpSession.start(file);
+        await _player.open(Media(session.playerUrl.toString()), play: true);
+        return;
+      }
       final session = _session = await PlaybackHttpSession.start(format);
       if (audio != null) {
         final audioSession = _audioSession = await PlaybackHttpSession.start(
@@ -247,11 +254,14 @@ class MediaKitPlayback implements VideoRenderingBackend {
   Future<void> _closeSessions() async {
     final session = _session;
     final audio = _audioSession;
+    final local = _localSession;
+    _localSession = null;
     _session = null;
     _audioSession = null;
     await Future.wait([
       if (session != null) session.close(),
       if (audio != null) audio.close(),
+      if (local != null) local.close(),
     ]);
   }
 }

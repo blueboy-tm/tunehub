@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 
@@ -28,6 +29,51 @@ import UIKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TuneHubLocalAudio") {
+      let localAudio = FlutterMethodChannel(
+        name: "dev.tunehub/local_audio", binaryMessenger: registrar.messenger()
+      )
+      localAudio.setMethodCallHandler { call, result in
+        guard call.method == "validateMP3" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        guard let path = call.arguments as? String,
+              let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+          result(false)
+          return
+        }
+        let root = support.appendingPathComponent("imported-audio").resolvingSymlinksInPath()
+        let file = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+        let parent = file.deletingLastPathComponent()
+        guard file.lastPathComponent == "incoming.mp3",
+              parent.lastPathComponent.hasPrefix(".incoming-"),
+              parent.deletingLastPathComponent().path == root.path else {
+          result(false)
+          return
+        }
+        Task { @MainActor in
+          do {
+            let asset = AVURLAsset(url: file)
+            let protected = try await asset.load(.hasProtectedContent)
+            guard !protected else {
+              result(false)
+              return
+            }
+            let tracks = try await asset.loadTracks(withMediaType: .audio)
+            guard !tracks.isEmpty else {
+              result(false)
+              return
+            }
+            let audio = try AVAudioFile(forReading: file)
+            result(audio.length > 0 &&
+                   audio.fileFormat.streamDescription.pointee.mFormatID == kAudioFormatMPEGLayer3)
+          } catch {
+            result(false)
+          }
+        }
+      }
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "TuneHubPlaybackStartup") {
       let startup = FlutterMethodChannel(
         name: "dev.tunehub/playback_startup", binaryMessenger: registrar.messenger()

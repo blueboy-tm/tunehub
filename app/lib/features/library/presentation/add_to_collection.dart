@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
@@ -23,6 +25,8 @@ Future<void> openAddToCollection(
   String? preferredProvider,
   int? initialPlaylistId,
   bool showResolvedSources = false,
+  Uint8List? previewCover,
+  Future<void> Function()? prepareSave,
 }) async {
   final expected = savedItemReference(
     item,
@@ -46,6 +50,8 @@ Future<void> openAddToCollection(
         preferredProvider: preferredProvider,
         initialPlaylistId: initialPlaylistId,
         showResolvedSources: showResolvedSources,
+        previewCover: previewCover,
+        prepareSave: prepareSave,
       ),
     ),
   );
@@ -107,11 +113,15 @@ class _CollectionSheet extends ConsumerStatefulWidget {
     this.preferredProvider,
     this.initialPlaylistId,
     required this.showResolvedSources,
+    this.previewCover,
+    this.prepareSave,
   });
   final MusicItem item;
   final LibraryReference expected;
   final int? initialPlaylistId;
   final bool showResolvedSources;
+  final Uint8List? previewCover;
+  final Future<void> Function()? prepareSave;
   final String? preferredProvider;
 
   @override
@@ -119,6 +129,7 @@ class _CollectionSheet extends ConsumerStatefulWidget {
 }
 
 class _CollectionSheetState extends ConsumerState<_CollectionSheet> {
+  bool _prepared = false;
   bool _library = false,
       _busy = false,
       _libraryWritten = false,
@@ -147,6 +158,21 @@ class _CollectionSheetState extends ConsumerState<_CollectionSheet> {
       _busy = true;
       _failed = false;
     });
+    try {
+      if (!_prepared) {
+        await widget.prepareSave?.call();
+        _prepared = true;
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _failed = true;
+        });
+      }
+      return;
+    }
+    if (!mounted) return;
     var failed = false;
     if (saveTrack) {
       try {
@@ -262,7 +288,9 @@ class _CollectionSheetState extends ConsumerState<_CollectionSheet> {
                         ),
                         ListTile(
                           contentPadding: EdgeInsets.zero,
-                          leading: PersonalArtwork(
+                          leading: widget.previewCover != null
+                              ? Image.memory(widget.previewCover!, width: 48, height: 48, fit: BoxFit.cover)
+                              : PersonalArtwork(
                             access: ref.watch(artworkAccessProvider),
                             item: widget.item,
                             size: 48,

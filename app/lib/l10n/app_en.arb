@@ -1646,5 +1646,12 @@
   "trackLinkResolve": "Find track",
   "trackLinkInvalid": "Enter a supported link to a single track.",
   "trackLinkDisabled": "Enable this provider in Settings to look up the track.",
-  "trackLinkUnavailable": "Could not find the track. Check the link or try again."
+  "trackLinkUnavailable": "Could not find the track. Check the link or try again.",
+  "localAudioImport": "Import audio file",
+  "localAudioError": "Could not import this audio file. Try a supported file under 256 MB.",
+  "localAudioSource": "On this device",
+  "localAudioUnsupported": "This audio format is not supported. Try MP3, M4A, AAC, FLAC, WAV, Ogg, Opus, AIFF, CAF, or WebM.",
+  "localAudioTooLarge": "This file exceeds the 256 MB limit.",
+  "localAudioUnreadable": "Could not read the chosen file. Make sure it is downloaded in Files, then select it again.",
+  "localAudioPickerError": "Could not open the file picker. Try again."
 }

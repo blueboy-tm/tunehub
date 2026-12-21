@@ -21,14 +21,23 @@ import '../domain/quality_policy.dart';
 import '../../discovery/application/detail_entry.dart';
 import '../../history/application/listening_history_controller.dart';
 import '../../history/application/listening_recorder.dart';
+import '../../library/application/local_track_provider.dart';
+import '../../library/domain/local_track_reference.dart';
 import 'music_queue.dart';
 
 typedef ResolvePlayback =
     Future<ExtractedMedia> Function(PlaybackSource source);
 final playbackResolverProvider = Provider<ResolvePlayback>((ref) {
-  final extractor = ref.watch(mediaExtractorProvider);
-  return (source) =>
-      extractor.extractUrl(source.url, provider: source.provider);
+  return (source) async {
+    if (source.provider != localTrackProvider) {
+      return ref.read(mediaExtractorProvider).extractUrl(source.url, provider: source.provider);
+    }
+    final file = await (await ref.read(localTrackStoreProvider.future)).mediaFor(source.url);
+    if (file == null) throw const ExtractionException('local_file_missing');
+    return ExtractedMedia.localAudio(
+      file, extension: file.uri.pathSegments.last.split('.').last,
+    );
+  };
 });
 final playbackBackendFactoryProvider = Provider<PlaybackBackend Function()>(
   (ref) => MediaKitPlayback.new,
@@ -1317,9 +1326,21 @@ class PlaybackController extends Notifier<PlaybackView> {
     ExtractedMedia media,
     PlaybackRequest request,
     DateTime now,
-  ) => playbackVariants(media, now, video: _isYouTube(request),
-      profile: ref.read(devicePlaybackProfileProvider),
-      preference: ref.read(qualityPreferenceProvider).value ?? QualityPreference.best);
+  ) {
+    if (request.source.provider == localTrackProvider) {
+      return [
+        for (final format in media.formats)
+          if (format.appOwnedFile != null)
+            PlaybackVariant(
+              PlaybackQuality(mode: PlaybackMode.audio, codec: format.extension),
+              format,
+            ),
+      ];
+    }
+    return playbackVariants(media, now, video: _isYouTube(request),
+        profile: ref.read(devicePlaybackProfileProvider),
+        preference: ref.read(qualityPreferenceProvider).value ?? QualityPreference.best);
+  }
 
   List<PlaybackQuality> _qualityChoices(List<PlaybackVariant> variants) =>
       List.unmodifiable(variants.map((variant) => variant.quality));

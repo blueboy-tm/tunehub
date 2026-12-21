@@ -11,6 +11,8 @@ import 'package:tunehub_core/tunehub_core.dart';
 
 import '../../../core/diagnostics/debug_diagnostics.dart';
 import '../../artwork/application/artwork_access.dart';
+import '../../library/application/local_track_provider.dart';
+import '../../library/domain/local_track_reference.dart';
 import 'background_artwork.dart';
 import '../domain/playback_backend.dart';
 
@@ -53,7 +55,14 @@ class BackgroundPlayback extends BaseAudioHandler {
     final handler = BackgroundPlayback(
       activateSession: () => session.setActive(true),
       deactivateSession: () async { await session.setActive(false); },
-      resolveArtwork: (request, current) => loadBackgroundArtwork(artwork, request, current),
+      resolveArtwork: (request, current) async {
+        if (request.source.provider != localTrackProvider) {
+          return loadBackgroundArtwork(artwork, request, current);
+        }
+        final store = await appLocalTrackStore();
+        final file = await store.artworkFor(request.source.url);
+        return current() ? file?.uri : null;
+      },
       keepAndroidPlaybackStarting: defaultTargetPlatform == TargetPlatform.android,
     );
     // audio_service reports native publication failures asynchronously, not

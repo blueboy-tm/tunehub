@@ -5,6 +5,7 @@ import 'package:tunehub_core/tunehub_core.dart';
 
 import '../../settings/application/provider_policy_controller.dart';
 import '../domain/library_entry.dart';
+import '../domain/local_track_reference.dart';
 import '../domain/personal_playlist.dart';
 import '../domain/playlist_repository.dart';
 import 'saved_items_controller.dart';
@@ -43,6 +44,6 @@ class PlaylistsController {
     rememberCollectionTrackArtwork(_ref, item, expected);
     await repository.addTrack(id, MusicItem(kind: item.kind, name: item.name,
         artists: item.artists, links: {expected.provider: expected.url}),
-        expected, enabled: policy.enabled, allowDuplicate: allowDuplicate);
+        expected, enabled: {...policy.enabled, localTrackProvider}, allowDuplicate: allowDuplicate);
   }
 }

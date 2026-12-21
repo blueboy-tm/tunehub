@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:tunehub_core/tunehub_core.dart';
@@ -11,6 +13,8 @@ import '../../settings/application/provider_policy_controller.dart';
 import '../application/library_editor.dart';
 import '../application/saved_items_controller.dart';
 import '../domain/personal_playlist.dart';
+import '../domain/local_track_reference.dart';
+import '../application/local_track_provider.dart';
 
 class PlaylistCover extends ConsumerWidget {
   const PlaylistCover({super.key, required this.playlist, this.size = 48});
@@ -40,6 +44,14 @@ class PlaylistCover extends ConsumerWidget {
       final policy = ref.watch(providerPolicyControllerProvider);
       final saved = ref.watch(librarySnapshotProvider).asData?.value;
       final scale = MediaQuery.devicePixelRatioOf(context);
+      // Bound file reads for a cover while retaining the playlist's order.
+      final localCovers = <String, File?>{
+        for (final link in playlist.tracks
+            .where((slot) => slot.entry.reference.provider == localTrackProvider)
+            .map((slot) => slot.entry.reference.url)
+            .toSet().take(24))
+          link: ref.watch(localTrackArtworkProvider(link)).asData?.value,
+      };
       content = ListenableBuilder(
         listenable: access,
         builder: (context, _) {
@@ -65,6 +77,11 @@ class PlaylistCover extends ConsumerWidget {
                   ),
                 ),
               );
+            } else if (item.links[localTrackProvider] case final reference?) {
+              final file = localCovers[reference];
+              if (file == null || !seen.add(reference)) continue;
+              tiles.add(Image.file(file, fit: BoxFit.cover,
+                  excludeFromSemantics: true, errorBuilder: (_, _, _) => fallback));
             } else {
               final projected = access.projectItem(item);
               if (projected == null) continue;

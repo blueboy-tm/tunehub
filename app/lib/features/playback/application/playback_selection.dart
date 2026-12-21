@@ -1,11 +1,13 @@
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import '../../media_extraction/application/media_extractor.dart';
+import '../../library/domain/local_track_reference.dart';
 import '../../media_extraction/domain/extracted_media.dart';
 import '../domain/playback_backend.dart';
 import '../domain/quality_policy.dart';
 
 bool canPlaySource(String provider, String link, Set<String> enabled) {
+  if (provider == localTrackProvider) return localTrackKey(link) != null;
   final uri = Uri.tryParse(link);
   return enabled.contains(provider) &&
       uri != null &&
@@ -25,6 +27,10 @@ PlaybackSource? selectPlaybackSource(MusicItem item, ProviderSelection policy) {
     }
     return PlaybackSource('SC', soundCloud);
   }
+  final local = item.links[localTrackProvider];
+  if (local != null && item.links.length == 1 && localTrackKey(local) != null) {
+    return PlaybackSource(localTrackProvider, local);
+  }
   for (final provider in policy.priority) {
     final link = item.links[provider];
     if (link != null && canPlaySource(provider, link, policy.enabled)) {
@@ -40,7 +46,7 @@ List<PlaybackSource> verifiedPlaybackSources(MusicItem item, ProviderSelection p
     item.kind != MusicKind.track || item.source['candidate'] == true ||
         (item.matchStatus?.startsWith('possible') ?? false)
     ? const []
-    : [for (final provider in policy.priority)
+    : [for (final provider in [localTrackProvider, ...policy.priority])
         if (item.links[provider] case final String url)
           if (canPlaySource(provider, url, policy.enabled)) PlaybackSource(provider, url)];
 
@@ -51,7 +57,7 @@ bool samePlaybackRecording(MusicItem first, MusicItem second, ProviderSelection 
     first.source['candidate'] != true && second.source['candidate'] != true &&
     !(first.matchStatus?.startsWith('possible') ?? false) &&
     !(second.matchStatus?.startsWith('possible') ?? false) &&
-    first.links.entries.any((link) => policy.enabled.contains(link.key) &&
+    first.links.entries.any((link) => (link.key == localTrackProvider || policy.enabled.contains(link.key)) &&
         second.links[link.key] == link.value);
 
 /// Duration agreement is necessary, not proof of recording identity.
