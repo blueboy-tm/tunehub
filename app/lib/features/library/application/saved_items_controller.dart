@@ -36,6 +36,16 @@ LibraryReference? savedItemReference(MusicItem item, ProviderSelection policy,
   return null;
 }
 
+/// Both destinations project reference-only rows. Preserve the already shown
+/// cover in the exact-page cache before a repository publishes its new row.
+void rememberCollectionTrackArtwork(
+    Ref ref, MusicItem item, LibraryReference reference) {
+  if (item.kind != MusicKind.track || item.source['artwork'] is! Map) return;
+  ref.read(discoveryProvider).rememberPresentedTrackArtwork(
+    item, reference.provider, reference.url,
+  );
+}
+
 final savedItemsControllerProvider =
     NotifierProvider<SavedItemsController, bool>(SavedItemsController.new);
 
@@ -58,13 +68,7 @@ class SavedItemsController extends Notifier<bool> {
     state = true;
     try {
       if (saved) {
-        // Seed the disposable artwork cache before save notifies Library's
-        // reference-only rows. Never put provider art in the durable record.
-        if (item.kind == MusicKind.track && item.source['artwork'] is Map) {
-          ref.read(discoveryProvider).rememberPresentedTrackArtwork(
-            item, expected.provider, expected.url,
-          );
-        }
+        rememberCollectionTrackArtwork(ref, item, expected);
         // Persist the selected page, not a possible cross-provider identity.
         await repository.save(
           MusicItem(kind: item.kind, name: item.name, artists: item.artists,

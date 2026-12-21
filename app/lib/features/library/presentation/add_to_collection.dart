@@ -12,7 +12,7 @@ import '../application/saved_items_controller.dart';
 import '../domain/library_entry.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
-import 'playlists_page.dart';
+import 'playlist_cover.dart';
 import 'saved_item_action.dart';
 
 Future<void> openAddToCollection(

@@ -18,10 +18,12 @@ class Artwork extends StatefulWidget {
     this.gallery = false,
     this.variants,
     this.entry,
+    this.cornerRadius,
   });
   final ArtworkAccess access;
   final MusicItem item;
   final double size;
+  final double? cornerRadius;
   final ArtworkContext presentation;
   final bool gallery;
   final List<Json>? variants;
@@ -259,9 +261,9 @@ class _ArtworkState extends State<Artwork> {
         ? content
         : ClipRRect(
             borderRadius: BorderRadius.circular(
-              widget.presentation == ArtworkContext.thumbnail
+              widget.cornerRadius ?? (widget.presentation == ArtworkContext.thumbnail
                   ? BrandRadius.control
-                  : widget.size >= 160 ? BrandRadius.hero : BrandRadius.card,
+                  : widget.size >= 160 ? BrandRadius.hero : BrandRadius.card),
             ),
             child: SizedBox.square(dimension: widget.size, child: content),
           );

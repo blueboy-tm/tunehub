@@ -39,7 +39,9 @@ class PlaylistsController {
     if (selected?.key != expected.key || item.kind != MusicKind.track) {
       throw StateError('Playlist reference is no longer selectable');
     }
-    await _repository.addTrack(id, MusicItem(kind: item.kind, name: item.name,
+    final repository = _repository;
+    rememberCollectionTrackArtwork(_ref, item, expected);
+    await repository.addTrack(id, MusicItem(kind: item.kind, name: item.name,
         artists: item.artists, links: {expected.provider: expected.url}),
         expected, enabled: policy.enabled, allowDuplicate: allowDuplicate);
   }

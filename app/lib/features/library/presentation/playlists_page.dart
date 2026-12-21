@@ -5,7 +5,6 @@ import 'package:tunehub_core/tunehub_core.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../shared/domain/catalog_sort.dart';
 import '../../../shared/theme/app_icons.dart';
-import '../../../shared/theme/brand.dart';
 import '../../../shared/widgets/collection_tile.dart';
 import '../../../shared/widgets/context_actions.dart';
 import '../../../shared/widgets/item_actions.dart';
@@ -21,39 +20,9 @@ import '../data/custom_cover_import.dart';
 import '../domain/personal_playlist.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
+import 'playlist_cover.dart';
 
-class PlaylistCover extends StatelessWidget {
-  const PlaylistCover({super.key, required this.playlist, this.size = 48});
-  final PersonalPlaylist playlist;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    final bytes = playlist.coverBytes;
-    final theme = Theme.of(context);
-    final fallback = CollectionArtworkPlaceholder(
-      size: size,
-      icon: AppIcons.queue,
-    );
-    return SizedBox.square(
-      dimension: size,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(BrandRadius.control),
-        child: ColoredBox(
-          color: theme.colorScheme.surfaceContainerHighest,
-          child: bytes == null
-              ? fallback
-              : Image.memory(
-                  bytes,
-                  fit: BoxFit.cover,
-                  excludeFromSemantics: true,
-                  errorBuilder: (_, _, _) => fallback,
-                ),
-        ),
-      ),
-    );
-  }
-}
+export 'playlist_cover.dart' show PlaylistCover;
 
 class PlaylistsPage extends ConsumerWidget {
   const PlaylistsPage({super.key});
