@@ -19,14 +19,18 @@ Future<void> showMusicQueue(BuildContext context) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) =>
-      const FractionallySizedBox(heightFactor: .8, child: _QueueSheet()),
+  builder: (_) => const FractionallySizedBox(
+    key: Key('music-queue-sheet'),
+    heightFactor: .8,
+    child: _QueueSheet(),
+  ),
 );
 
-class QueueButton extends ConsumerWidget {
+class QueueButton extends StatelessWidget {
   const QueueButton({super.key});
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) => IconButton(
+  Widget build(BuildContext context) => IconButton(
     tooltip: AppLocalizations.of(context)!.musicQueue,
     icon: const Icon(AppIcons.queue),
     onPressed: () => showMusicQueue(context),
@@ -34,29 +38,113 @@ class QueueButton extends ConsumerWidget {
 }
 
 class QueueTransport extends ConsumerWidget {
-  const QueueTransport({super.key});
+  const QueueTransport({super.key, required this.toggle});
+  final Widget toggle;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final queue = ref.watch(musicQueueProvider);
     final controller = ref.read(playbackControllerProvider.notifier);
     final l = AppLocalizations.of(context)!;
-    return Wrap(
-      alignment: WrapAlignment.center,
-      children: [
-        IconButton(
-          tooltip: l.queuePrevious,
-          icon: const Icon(AppIcons.previous),
-          onPressed: queue.previous.isEmpty ? null : controller.previousTrack,
-        ),
-        IconButton(
-          tooltip: l.queueNext,
-          icon: const Icon(AppIcons.next),
-          onPressed: queue.upcoming.isEmpty && queue.repeat != QueueRepeat.all
-              ? null
-              : () => controller.nextTrack(),
-        ),
-        const QueueButton(),
-      ],
+    final previous = IconButton(
+      tooltip: l.queuePrevious,
+      style: _transportButtonStyle,
+      icon: const Icon(AppIcons.previous),
+      onPressed: queue.previous.isEmpty ? null : controller.previousTrack,
+    );
+    final next = IconButton(
+      tooltip: l.queueNext,
+      style: _transportButtonStyle,
+      icon: const Icon(AppIcons.next),
+      onPressed: queue.upcoming.isEmpty && queue.repeat != QueueRepeat.all
+          ? null
+          : () => controller.nextTrack(),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Keep the play button centered even when the queue buttons need
+        // their own line in an unusually narrow window.
+        if (constraints.maxWidth < 256) {
+          return Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [previous, toggle, next],
+              ),
+              const Wrap(
+                alignment: WrapAlignment.center,
+                children: [_QueueShuffleButton(), _QueueRepeatButton()],
+              ),
+            ],
+          );
+        }
+        return Row(
+          key: const Key('now-playing-transport'),
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            const _QueueShuffleButton(),
+            previous,
+            toggle,
+            next,
+            const _QueueRepeatButton(),
+          ],
+        );
+      },
+    );
+  }
+}
+
+final _transportButtonStyle = IconButton.styleFrom(
+  minimumSize: const Size.square(48),
+  fixedSize: const Size.square(48),
+  visualDensity: VisualDensity.standard,
+);
+
+class _QueueShuffleButton extends ConsumerWidget {
+  const _QueueShuffleButton();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final canShuffle = ref.watch(
+      musicQueueProvider.select((queue) => queue.upcoming.length >= 2),
+    );
+    return IconButton(
+      tooltip: AppLocalizations.of(context)!.queueShuffle,
+      style: _transportButtonStyle,
+      icon: const Icon(AppIcons.shuffle),
+      onPressed: canShuffle
+          ? ref.read(musicQueueProvider.notifier).shuffleUpcoming
+          : null,
+    );
+  }
+}
+
+class _QueueRepeatButton extends ConsumerWidget {
+  const _QueueRepeatButton();
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final repeat = ref.watch(
+      musicQueueProvider.select((queue) => queue.repeat),
+    );
+    final l = AppLocalizations.of(context)!;
+    final label = switch (repeat) {
+      QueueRepeat.off => l.queueRepeatOff,
+      QueueRepeat.all => l.queueRepeatAll,
+      QueueRepeat.one => l.queueRepeatOne,
+    };
+    return IconButton(
+      tooltip: label,
+      style: _transportButtonStyle,
+      icon: Icon(
+        repeat == QueueRepeat.one ? AppIcons.repeatOnce : AppIcons.repeat,
+        color: repeat == QueueRepeat.off
+            ? null
+            : Theme.of(context).colorScheme.primary,
+      ),
+      onPressed: () => ref
+          .read(musicQueueProvider.notifier)
+          .setRepeat(
+            QueueRepeat.values[(repeat.index + 1) % QueueRepeat.values.length],
+          ),
     );
   }
 }
@@ -77,11 +165,6 @@ class _QueueSheet extends ConsumerWidget {
     final access = ref.watch(artworkAccessProvider);
     final current = request?.item;
     final fallback = ref.watch(possibleQueueFallbackProvider);
-    final repeatLabel = switch (q.repeat) {
-      QueueRepeat.off => l.queueRepeatOff,
-      QueueRepeat.all => l.queueRepeatAll,
-      QueueRepeat.one => l.queueRepeatOne,
-    };
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -97,28 +180,8 @@ class _QueueSheet extends ConsumerWidget {
                         style: theme.textTheme.headlineMedium,
                       ),
                     ),
-                    IconButton(
-                      tooltip: l.queueShuffle,
-                      icon: const Icon(AppIcons.shuffle),
-                      onPressed: q.upcoming.length < 2
-                          ? null
-                          : controller.shuffleUpcoming,
-                    ),
-                    IconButton(
-                      tooltip: repeatLabel,
-                      icon: Icon(
-                        q.repeat == QueueRepeat.one
-                            ? AppIcons.repeatOnce
-                            : AppIcons.repeat,
-                        color: q.repeat == QueueRepeat.off
-                            ? null
-                            : theme.colorScheme.primary,
-                      ),
-                      onPressed: () => controller.setRepeat(
-                        QueueRepeat.values[(q.repeat.index + 1) %
-                            QueueRepeat.values.length],
-                      ),
-                    ),
+                    const _QueueShuffleButton(),
+                    const _QueueRepeatButton(),
                   ],
                 ),
                 SwitchListTile(
@@ -126,16 +189,21 @@ class _QueueSheet extends ConsumerWidget {
                   title: Text(l.queuePossibleFallback),
                   subtitle: Text(l.queuePossibleFallbackDescription),
                   value: fallback.value ?? false,
-                  onChanged: fallback.isLoading ? null : (enabled) async {
-                    try {
-                      await ref.read(possibleQueueFallbackProvider.notifier).setEnabled(enabled);
-                    } catch (_) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                          SnackBar(content: Text(l.libraryWriteFailed)));
-                      }
-                    }
-                  },
+                  onChanged: fallback.isLoading
+                      ? null
+                      : (enabled) async {
+                          try {
+                            await ref
+                                .read(possibleQueueFallbackProvider.notifier)
+                                .setEnabled(enabled);
+                          } catch (_) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                                SnackBar(content: Text(l.libraryWriteFailed)),
+                              );
+                            }
+                          }
+                        },
                 ),
                 if (q.context != null)
                   Text(

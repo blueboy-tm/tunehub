@@ -929,10 +929,13 @@ void main() {
     expect(tester.getSize(stop).width, greaterThanOrEqualTo(48));
     await tester.tap(find.byTooltip('Open Now Playing'));
     await tester.pumpAndSettle();
-    expectColors();
-    expect(tester.getRect(stop).left - tester.getRect(toggle).right,
-        greaterThanOrEqualTo(BrandSpace.lg));
-    expect(tester.getSize(toggle).width, greaterThanOrEqualTo(72));
+    final playStyle = tester.widget<IconButton>(toggle).style!;
+    expect(playStyle.backgroundColor!.resolve({}),
+        theme.filledButtonTheme.style!.backgroundColor!.resolve({}));
+    expect(playStyle.foregroundColor!.resolve({}), Colors.white);
+    expect(tester.getSize(toggle), const Size.square(48));
+    expect(tester.getSize(stop).height, greaterThanOrEqualTo(48));
+    expect(tester.getRect(stop).top, greaterThanOrEqualTo(tester.getRect(toggle).bottom));
     await tester.ensureVisible(toggle);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
@@ -1014,6 +1017,34 @@ void main() {
       track('A long title for a narrow player viewport', {'SC': sc}),
     );
     await tester.pumpAndSettle();
+    final l = AppLocalizations.of(tester.element(find.byType(NowPlayingScreen)))!;
+    final transport = find.byKey(const Key('now-playing-transport'));
+    final toggle = find.byKey(const Key('playback-toggle'));
+    final queue = find.byKey(const Key('now-playing-open-queue'));
+    final previous = find.byTooltip(l.queuePrevious);
+    final next = find.byTooltip(l.queueNext);
+    final shuffle = find.byTooltip(l.queueShuffle);
+    final repeat = find.byTooltip(l.queueRepeatOff);
+    for (final button in [previous, toggle, next, shuffle, repeat]) {
+      expect(find.descendant(of: transport, matching: button), findsOneWidget);
+      expect(tester.getSize(button), const Size.square(48));
+      expect(tester.getCenter(button).dy, tester.getCenter(toggle).dy);
+    }
+    expect(tester.getCenter(previous).dx, lessThan(tester.getCenter(toggle).dx));
+    expect(tester.getCenter(next).dx, greaterThan(tester.getCenter(toggle).dx));
+    expect(queue.hitTestable(), findsOneWidget);
+    await tester.tap(repeat);
+    await tester.pumpAndSettle();
+    expect(container.read(musicQueueProvider).repeat, QueueRepeat.all);
+    expect(find.byTooltip(l.queueRepeatAll), findsOneWidget);
+    await tester.tap(queue);
+    await tester.pumpAndSettle();
+    final sheet = find.byKey(const Key('music-queue-sheet'));
+    expect(sheet, findsOneWidget);
+    expect(find.descendant(of: sheet, matching: find.byTooltip(l.queueRepeatAll)), findsOneWidget);
+    Navigator.of(tester.element(sheet)).pop();
+    await tester.pumpAndSettle();
+
     final scroll = find.byKey(const PageStorageKey('now-playing-scroll'));
     final widget = tester.widget<SingleChildScrollView>(scroll);
     final position = widget.controller!.position;
@@ -1026,6 +1057,11 @@ void main() {
         const Offset(0, -220));
     await tester.pumpAndSettle();
     expect(position.pixels, closeTo(position.maxScrollExtent, .1));
+    final volume = find.byKey(const Key('now-playing-volume'));
+    expect(volume.hitTestable(), findsOneWidget);
+    await tester.tapAt(tester.getRect(volume).center);
+    await tester.pumpAndSettle();
+    expect(backend.volume, inInclusiveRange(40, 60));
     backend.emit(const PlaybackSnapshot(
       ready: true, playing: true, position: Duration(seconds: 30),
       duration: Duration(minutes: 3),

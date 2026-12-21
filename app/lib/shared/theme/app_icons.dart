@@ -26,6 +26,8 @@ abstract final class AppIcons {
   static const IconData sealCheck = PhosphorIconsRegular.sealCheck;
   static const IconData shield = PhosphorIconsRegular.shield;
   static const IconData arrowsOutSimple = PhosphorIconsRegular.arrowsOutSimple;
+  static const IconData volume = Icons.volume_up_outlined;
+  static const IconData volumeMuted = Icons.volume_off_outlined;
   static const IconData headphones = PhosphorIconsRegular.headphones;
   static const IconData videoCamera = PhosphorIconsRegular.videoCamera;
   static const IconData pause = PhosphorIconsFill.pause;
