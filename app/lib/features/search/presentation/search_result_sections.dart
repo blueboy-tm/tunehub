@@ -58,8 +58,10 @@ class SearchResultSection extends StatelessWidget {
     final theme = Theme.of(context);
     final l = AppLocalizations.of(context)!;
     final title = kindName(context, kind);
-    final rail = kind != MusicKind.track && width >= 280 &&
-        MediaQuery.textScalerOf(context).scale(14) <= 19.6;
+    final textScale = MediaQuery.textScalerOf(context).scale(14) / 14;
+    final rail = kind != MusicKind.track && width >= 280 && textScale <= 1.4;
+    // Preserve equal card heights while reserving room for the scaled labels.
+    final labelGrowth = (textScale - 1).clamp(0.0, 1.0) * 64;
     // A partial next card hints at swiping on phones. Do not squeeze the
     // artwork to a fixed number of columns on wide or narrow screens.
     final tileWidth = width >= 850 ? 176.0 : width >= 640 ? 160.0 : 144.0;
@@ -91,26 +93,23 @@ class SearchResultSection extends StatelessWidget {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.only(top: BrandSpace.lg, bottom: BrandSpace.sm),
-            child: Row(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: BrandSpace.sm,
+              runSpacing: BrandSpace.xs,
               children: [
-                Expanded(
-                  child: Semantics(
-                    header: true,
-                    child: Text(title, style: theme.textTheme.titleLarge),
-                  ),
+                Semantics(
+                  header: true,
+                  child: Text(title, style: theme.textTheme.titleLarge),
                 ),
                 if (showMore)
-                  TextButton(
+                  TextButton.icon(
                     key: ValueKey(('search-view-more', kind)),
                     onPressed: onViewMore,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(l.searchViewMore),
-                        const SizedBox(width: BrandSpace.xs),
-                        Icon(AppIcons.forward(context), size: 16),
-                      ],
-                    ),
+                    iconAlignment: IconAlignment.end,
+                    icon: Icon(AppIcons.forward(context), size: 16),
+                    label: Text(l.searchViewMore),
                   ),
               ],
             ),
@@ -127,7 +126,7 @@ class SearchResultSection extends StatelessWidget {
               identity: ('search-rail', kind),
               aliases: const <String>{},
               child: SizedBox(
-                height: tileWidth + (kind == MusicKind.artist ? 110 : 132),
+                height: tileWidth + (kind == MusicKind.artist ? 110 : 132) + labelGrowth,
                 child: ScrollConfiguration(
                   behavior: ScrollConfiguration.of(context).copyWith(
                     dragDevices: {

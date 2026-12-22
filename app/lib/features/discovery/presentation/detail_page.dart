@@ -47,6 +47,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   final _scroll = ScrollController();
   String _catalogQuery = '';
   final _catalogInput = TextEditingController();
+  final _catalogFocus = FocusNode();
   double? _unfilteredOffset;
   bool _compactTitle = false;
 
@@ -112,6 +113,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     _scroll.removeListener(_updateTitle);
     _scroll.dispose();
     _catalogInput.dispose();
+    _catalogFocus.dispose();
     super.dispose();
   }
 
@@ -173,6 +175,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                 key: ValueKey((entry.key, isArtist ? _catalogType : null)),
                 onActivity: _activity,
                 child: CustomScrollView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                 controller: _scroll,
                 key: PageStorageKey((
                   'detail-scroll',
@@ -226,7 +229,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                             ),
                           ),
                         const SizedBox(height: 16),
-                        _hero(context, view, playable),
+                        _hero(context, view, playable, canPlayAlbum ? playAlbum : null),
                         const SizedBox(height: BrandSpace.lg),
                         _sourcePanel(context, view, statuses),
                         if (view.kind == MusicKind.track &&
@@ -310,6 +313,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                         child: TextField(
                           key: const Key('artist-catalog-filter'),
                           controller: _catalogInput,
+                          focusNode: _catalogFocus,
+                          textInputAction: TextInputAction.search,
+                          onTapOutside: (_) => _catalogFocus.unfocus(),
+                          onSubmitted: (_) => _catalogFocus.unfocus(),
                           onChanged: _filterCatalog,
                           decoration: InputDecoration(
                             labelText: AppLocalizations.of(context)!.filterArtistCatalog,
@@ -463,7 +470,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       defaultLabel: orderedTracks ? AppLocalizations.of(context)!.sortOriginalTracks : null,
       onSelected: (sort) => _chooseSort(sortScope, sort),
     );
-    if (entry.item.kind == MusicKind.artist && kind == MusicKind.album) {
+    if (entry.item.kind == MusicKind.artist && kind == MusicKind.album &&
+        MediaQuery.sizeOf(context).width >= 360 &&
+        MediaQuery.textScalerOf(context).scale(14) <= 21) {
       final access = ref.watch(artworkAccessProvider);
       final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
       return SliverMainAxisGroup(
@@ -552,6 +561,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     item: sorted[index - heading].item,
                     position: orderedTracks ? sorted[index - heading].nativeIndex + 1 : null,
                     compact: kind == MusicKind.track,
+                    showInlinePlay: entry.item.kind != MusicKind.artist,
                     playbackContext: tracks,
                     playbackIndex: kind == MusicKind.track ? index - heading : null,
                     playbackLabel: title ?? kindName(context, kind),
@@ -562,7 +572,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
     );
   }
 
-  Widget _hero(BuildContext context, DetailViewState view, bool playable) {
+  Widget _hero(BuildContext context, DetailViewState view, bool playable, VoidCallback? playAlbum) {
     final item = view.item;
     final l = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
@@ -601,6 +611,13 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
             if (item.kind == MusicKind.track)
               AddToCollectionButton(item: item)
             else SavedItemButton(item: item),
+            if (item.kind == MusicKind.album)
+              FilledButton.icon(
+                key: const Key('hero-play-album'),
+                onPressed: playAlbum,
+                icon: const Icon(AppIcons.play),
+                label: Text(l.contextPlayAlbum),
+              ),
             if (item.kind == MusicKind.track) ...[
               const SizedBox(height: BrandSpace.lg),
               FilledButton.icon(

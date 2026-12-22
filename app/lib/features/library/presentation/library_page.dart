@@ -36,7 +36,6 @@ import '../domain/library_entry.dart';
 import '../domain/library_repository.dart';
 import 'add_track_by_link.dart';
 import 'add_local_track.dart';
-import 'offline_storage_manager.dart';
 import 'download_manager_page.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
@@ -52,6 +51,8 @@ String librarySortLabel(AppLocalizations l, LibrarySort sort) => switch (sort) {
   LibrarySort.playedNewest => l.librarySortPlayedNewest,
   LibrarySort.playedOldest => l.librarySortPlayedOldest,
 };
+
+enum _LibraryAddAction { link, local, playlist }
 
 enum _Category {
   tracks(MusicKind.track),
@@ -93,7 +94,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
   bool _searchOpen = false,
       _interacting = false,
       _pending = false,
-      _creating = false;
+      _creating = false,
+      _adding = false;
   List<LibraryBrowseRow> _previous = const [];
 
   @override
@@ -164,6 +166,20 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
       ).push(MaterialPageRoute<void>(builder: (_) => PlaylistPage(id: id!)));
     } finally {
       if (mounted) setState(() => _creating = false);
+    }
+  }
+
+  Future<void> _performAdd(_LibraryAddAction action) async {
+    if (!mounted || _adding || _creating) return;
+    setState(() => _adding = true);
+    try {
+      switch (action) {
+        case _LibraryAddAction.link: await showAddTrackByLink(context, ref);
+        case _LibraryAddAction.local: await importLocalTrack(context, ref);
+        case _LibraryAddAction.playlist: await _createPlaylist();
+      }
+    } finally {
+      if (mounted) setState(() => _adding = false);
     }
   }
 
@@ -353,11 +369,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                       actions: [
                         const DownloadManagerButton(),
                         IconButton(
-                          tooltip: l.offlineStorageTitle,
-                          icon: const Icon(AppIcons.database),
-                          onPressed: () => openOfflineStorageManager(context),
-                        ),
-                        IconButton(
                           tooltip: _searchOpen
                               ? l.clearSearch
                               : l.librarySearch,
@@ -366,22 +377,25 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                           ),
                           onPressed: _toggleSearch,
                         ),
-                        if (showHistory)
-                          IconButton(
-                            tooltip: l.listeningHistory,
-                            icon: const Icon(AppIcons.history),
-                            onPressed: () =>
-                                openAppPage(context, AppPage.listeningHistory),
-                          ),
-                        if (showPlaylists)
-                          IconButton(
-                            tooltip: l.playlistCreate,
+                        if (canImport || showPlaylists)
+                          PopupMenuButton<_LibraryAddAction>(
+                            key: const Key('library-add-menu'),
+                            tooltip: l.libraryAdd,
                             icon: const Icon(AppIcons.collection),
-                            onPressed:
-                                _creating ||
-                                    playlistState?.asData?.value == null
-                                ? null
-                                : _createPlaylist,
+                            enabled: !_adding && !_creating,
+                            onSelected: _performAdd,
+                            itemBuilder: (_) => [
+                              PopupMenuItem(value: _LibraryAddAction.link,
+                                child: ListTile(contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(AppIcons.link), title: Text(l.trackLinkAdd))),
+                              PopupMenuItem(value: _LibraryAddAction.local,
+                                child: ListTile(contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(AppIcons.localAudio), title: Text(l.localAudioImport))),
+                              if (showPlaylists) PopupMenuItem(value: _LibraryAddAction.playlist,
+                                enabled: playlistState?.asData?.value != null,
+                                child: ListTile(contentPadding: EdgeInsets.zero,
+                                  leading: const Icon(AppIcons.collection), title: Text(l.playlistCreate))),
+                            ],
                           ),
                         const QueueButton(),
                       ],
@@ -424,28 +438,6 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         ),
                       ),
                     ),
-                    if ((kind == MusicKind.track || kind == null) &&
-                        (canImport || showPlaylists))
-                      SliverToBoxAdapter(
-                        child: Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: Padding(
-                            padding: const EdgeInsetsDirectional.fromSTEB(12, 4, 12, 0),
-                            child: Wrap(
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                TextButton.icon(
-                                  key: const Key('library-add-track-link'),
-                                  onPressed: () => showAddTrackByLink(context, ref),
-                                  icon: const Icon(AppIcons.link),
-                                  label: Text(l.trackLinkAdd),
-                                ),
-                                const AddLocalTrackButton(),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
                     if (_searchOpen || query.isNotEmpty)
                       SliverToBoxAdapter(
                         child: Padding(
@@ -461,6 +453,8 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                             onChanged: (value) =>
                                 _change(() => _queries[_category] = value),
                             onTapOutside: (_) => _searchFocus.unfocus(),
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (_) => _searchFocus.unfocus(),
                             decoration: InputDecoration(
                               prefixIcon: const Icon(AppIcons.search),
                               hintText: kind == null

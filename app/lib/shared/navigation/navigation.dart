@@ -8,7 +8,6 @@ enum AppPage {
   settings,
   storage,
   engineUpdates,
-  recentlyViewed,
   listeningHistory,
   diagnostics,
   nowPlaying,

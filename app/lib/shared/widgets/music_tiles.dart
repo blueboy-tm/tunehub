@@ -99,6 +99,7 @@ class ItemTile extends ConsumerStatefulWidget {
   final MusicItem item;
   final int? position;
   final bool compact;
+  final bool showInlinePlay;
   final List<MusicItem>? playbackContext;
   final int? playbackIndex;
   final String? playbackLabel;
@@ -107,6 +108,7 @@ class ItemTile extends ConsumerStatefulWidget {
     required this.item,
     this.position,
     this.compact = false,
+    this.showInlinePlay = true,
     this.playbackContext,
     this.playbackIndex,
     this.playbackLabel,
@@ -206,7 +208,7 @@ class _ItemTileState extends ConsumerState<ItemTile> {
             ),
         ],
       ),
-      trailing: widget.compact && playable && MediaQuery.sizeOf(context).width >= 340
+      trailing: widget.showInlinePlay && widget.compact && playable && MediaQuery.sizeOf(context).width >= 340
           ? Row(mainAxisSize: MainAxisSize.min, children: [
               IconButton(
                 tooltip: playing ? l.pause : l.playItem(item.name),

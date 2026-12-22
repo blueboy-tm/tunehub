@@ -150,9 +150,6 @@ class SettingsScreen extends ConsumerWidget {
             ]),
             _SettingsGroup(title: l.settingsUpdates, children: [const EngineUpdatesEntry()]),
             _SettingsGroup(title: l.settingsAdvanced, children: [
-              ListTile(leading: const Icon(AppIcons.bookmark), title: Text(l.recentlyViewed),
-                trailing: Icon(AppIcons.forward(context)),
-                onTap: () => openAppPage(context, AppPage.recentlyViewed)),
               ListTile(leading: const Icon(AppIcons.heartbeat), title: Text(l.developerDiagnostics),
                 trailing: Icon(AppIcons.forward(context)),
                 onTap: () => openAppPage(context, AppPage.diagnostics)),

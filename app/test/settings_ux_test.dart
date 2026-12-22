@@ -120,6 +120,8 @@ void main() {
     expect(container.read(providerPolicyControllerProvider).enabled, isNot(contains('SC')));
     expect(container.read(playbackControllerProvider).phase, PlaybackPhase.idle);
     expect(backend.disposed, isTrue);
+    await reveal(tester, find.text(l.developerDiagnostics), page);
+    expect(find.text(l.recentlyViewed), findsNothing);
     final build = find.text(l.appBuildVersion('1.2.3 (42)'));
     await reveal(tester, build, page);
     expect(build, findsOneWidget);

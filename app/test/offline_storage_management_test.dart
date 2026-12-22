@@ -20,6 +20,7 @@ import 'package:tunehub_app/features/library/domain/library_entry.dart';
 import 'package:tunehub_app/features/library/domain/local_track_attachment.dart';
 import 'package:tunehub_app/features/library/domain/local_track_reference.dart';
 import 'package:tunehub_app/features/library/presentation/offline_storage_manager.dart';
+import 'package:tunehub_app/features/library/presentation/download_manager_page.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/playback/application/music_queue.dart';
 import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
@@ -31,6 +32,16 @@ import 'playback_test.dart' show FakeBackend;
 class _Policy extends ProviderPolicyController {
   @override
   ProviderSelection build() => ProviderSelection(active: ['SC']);
+}
+
+class _FlakyInventoryStore extends LocalTrackStore {
+  _FlakyInventoryStore(super.root);
+  int reads = 0;
+  @override
+  Future<Map<String, int>> assetSizes() async {
+    if (++reads == 1) throw StateError('fixture inventory unavailable');
+    return {};
+  }
 }
 
 class _Fixture {
@@ -339,6 +350,67 @@ void main() {
     expect(await f.controller.deleteVersion(version), greaterThan(0));
   });
 
+  testWidgets('offline storage inventory error can be retried in place', (
+    tester,
+  ) async {
+    final root = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('offline-retry-'),
+    );
+    final store = _FlakyInventoryStore(root!);
+    addTearDown(() => root.delete(recursive: true));
+    final container = ProviderContainer(
+      overrides: [
+        localTrackStoreProvider.overrideWith((_) async => store),
+        libraryRepositoryProvider.overrideWithValue(
+          FileLibraryRepository(File('${root.path}/library.json')),
+        ),
+        playlistRepositoryProvider.overrideWithValue(
+          FilePlaylistRepository(File('${root.path}/lists.json')),
+        ),
+        providerPolicyControllerProvider.overrideWith(_Policy.new),
+        playbackDiscoveryEntryProvider.overrideWithValue(null),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.runAsync(
+      () => container.read(localTrackAttachmentsProvider.future),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: OfflineStoragePanel(embedded: true)),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      for (var i = 0; i < 300 && find.widgetWithText(TextButton, 'Retry').evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    final l = AppLocalizations.of(
+      tester.element(find.byType(OfflineStoragePanel)),
+    )!;
+    expect(find.text(l.offlineStorageFailed), findsOneWidget);
+    await tester.runAsync(() async {
+      await tester.tap(find.widgetWithText(TextButton, l.retry));
+      for (
+        var i = 0;
+        i < 100 && find.text(l.offlineStorageEmpty).evaluate().isEmpty;
+        i++
+      ) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        await tester.pump();
+      }
+    });
+    expect(store.reads, greaterThanOrEqualTo(2));
+    expect(find.text(l.offlineStorageEmpty), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'active local file in a track-filtered manager offers stop and delete',
     (tester) async {
@@ -401,6 +473,25 @@ void main() {
       await tester.tap(delete);
       await tester.pumpAndSettle();
       expect(find.text('Stop and delete'), findsOneWidget);
+      final confirmation = find.byType(AlertDialog).last;
+      expect(
+        find.descendant(of: confirmation, matching: find.text(online(a).name)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: confirmation,
+          matching: find.textContaining('SoundCloud'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: confirmation,
+          matching: find.textContaining('128 kbps'),
+        ),
+        findsOneWidget,
+      );
       // Merely opening/cancelling confirmation must not stop or erase audio.
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -436,9 +527,13 @@ void main() {
     },
   );
 
-  testWidgets('storage manager confirms deletion and displays released space', (
+  testWidgets('unified downloads page switches tabs and reclaims storage', (
     tester,
   ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 720);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     late _Fixture f;
     late String reference;
     await tester.runAsync(() async {
@@ -455,19 +550,15 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => TextButton(
-                onPressed: () => openOfflineStorageManager(context),
-                child: const Text('Open storage'),
-              ),
-            ),
-          ),
+          home: const DownloadManagerPage(),
         ),
       ),
     );
+    expect(find.text('Transfers'), findsOneWidget);
+    expect(find.text('Offline storage'), findsOneWidget);
+    expect(find.byTooltip('Delete offline file'), findsNothing);
     await tester.runAsync(() async {
-      await tester.tap(find.text('Open storage'));
+      await tester.tap(find.text('Offline storage'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       for (
@@ -514,6 +605,10 @@ void main() {
           .map((w) => w.data)
           .join(' | '),
     );
+    await tester.tap(find.text('Transfers'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Delete offline file'), findsNothing);
+    expect(find.text('No removable offline versions.'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 }

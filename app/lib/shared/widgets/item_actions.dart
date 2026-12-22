@@ -113,6 +113,20 @@ class ItemActions extends ConsumerWidget {
           ),
     ];
 
+    // Artist search can group exact provider profiles as possible_profiles
+    // without proving equivalence. Once the user opens an artist detail, its
+    // selected exact provider page can be refreshed using that same entry;
+    // this is not a request to accept or combine possible identities.
+    final artistDetailCanRefresh = detail &&
+        item.kind == MusicKind.artist &&
+        entry != null &&
+        !explicitCandidate &&
+        item.source['candidate'] != true &&
+        item.matchStatus == 'possible_profiles' &&
+        entry!.seed.links.entries.any((link) =>
+            selection.enabled.contains(link.key) &&
+            item.links[link.key] == link.value &&
+            publicProviderPage(link.key, link.value) != null);
     final related = [
       if (entry != null && !possible && item.kind != MusicKind.artist)
         for (final kind in [MusicKind.artist, if (track) MusicKind.album])
@@ -275,7 +289,8 @@ class ItemActions extends ConsumerWidget {
           ),
         if (more.isNotEmpty)
           ItemMenuAction.group(l.contextMore, AppIcons.dotsThree, more),
-        if (!possible && item.links.keys.any(selection.enabled.contains))
+        if ((!possible || artistDetailCanRefresh) &&
+            item.links.keys.any(selection.enabled.contains))
           ItemMenuAction.group(l.settingsAdvanced, AppIcons.settings, advanced),
         if (saved?.enabled == true && saved!.phase == SavedItemPhase.saved)
           ItemMenuAction(

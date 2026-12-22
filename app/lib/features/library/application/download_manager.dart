@@ -183,7 +183,9 @@ class DownloadManagerController extends Notifier<List<DownloadJob>> {
       return EnqueueDownloadResult.full;
     }
     while (state.length >= maxHistory) {
-      final old = state.where((j) => j.terminal).firstOrNull;
+      final old = state
+          .where((j) => j.terminal && !_saveRecoveries.containsKey(j.id))
+          .firstOrNull;
       if (old == null) return EnqueueDownloadResult.full;
       dismiss(old.id);
     }
@@ -199,6 +201,7 @@ class DownloadManagerController extends Notifier<List<DownloadJob>> {
 
   /// Only used to prefill the user's explicit retry dialog.
   Uri? retryLink(int id) => _job(id)?.canRetry == true ? _specs[id]?.url : null;
+  bool hasSaveRecovery(int id) => _saveRecoveries.containsKey(id);
   bool canRetrySave(int id) =>
       _job(id)?.canRetry == true && _saveRecoveries.containsKey(id);
   EnqueueDownloadResult retryPublication(int id) {
@@ -255,19 +258,25 @@ class DownloadManagerController extends Notifier<List<DownloadJob>> {
     }
   }
 
-  void dismiss(int id) {
-    if (_job(id)?.terminal != true) return;
+  void dismiss(int id, {bool discardRecovery = false}) {
+    if (_job(id)?.terminal != true ||
+        (_saveRecoveries.containsKey(id) && !discardRecovery)) {
+      return;
+    }
     _specs.remove(id);
     _saveRecoveries.remove(id);
     state = List.unmodifiable(state.where((j) => j.id != id));
   }
 
   void clearFinished() {
-    for (final j in state.where((j) => j.terminal)) {
-      _specs.remove(j.id);
-      _saveRecoveries.remove(j.id);
+    final removable = state
+        .where((j) => j.terminal && !_saveRecoveries.containsKey(j.id))
+        .map((j) => j.id)
+        .toSet();
+    for (final id in removable) {
+      _specs.remove(id);
     }
-    state = List.unmodifiable(state.where((j) => !j.terminal));
+    state = List.unmodifiable(state.where((j) => !removable.contains(j.id)));
   }
 
   void _pump() {
@@ -411,7 +420,8 @@ class DownloadManagerController extends Notifier<List<DownloadJob>> {
           LocalImportException(issue: LocalImportIssue.unsupported) ||
           FormatException() => DownloadJobError.unsupported,
           LocalImportException(issue: LocalImportIssue.readFailed) ||
-          FileSystemException() || LocalQualityNoLongerAvailable() => DownloadJobError.storage,
+          FileSystemException() ||
+          LocalQualityNoLongerAvailable() => DownloadJobError.storage,
           DownloadLibrarySaveFailed() => DownloadJobError.library,
           _ => DownloadJobError.unknown,
         };

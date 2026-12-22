@@ -162,9 +162,13 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                         child: ColoredBox(color: colors.outlineVariant),
                       ),
                       Expanded(
-                        child: MediaQuery.removeViewInsets(
-                          context: context,
-                          removeBottom: true,
+                        child: MediaQuery(
+                          // On mobile the bottom bar owns the physical bottom
+                          // safe area. Destination SafeAreas must not consume
+                          // it again above the bar or mini player.
+                          data: MediaQuery.of(context)
+                              .removeViewInsets(removeBottom: true)
+                              .removePadding(removeBottom: compact),
                           child: IndexedStack(
                             key: const Key('shell-content'),
                             index: _selected,

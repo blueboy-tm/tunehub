@@ -542,11 +542,80 @@ void main() {
   );
 
   testWidgets(
-    'confirm link opens manager, backing out does not cancel, reopen shows progress',
+    'clear finished preserves recovery and dismissal requires confirmation',
     (tester) async {
       final runs = <_Controlled>[];
       final container = ProviderContainer(
         overrides: [
+          qualityDownloadProvider.overrideWithValue(() {
+            final run = _Controlled();
+            runs.add(run);
+            return run;
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      final manager = container.read(downloadManagerProvider.notifier);
+      add(manager, 128);
+      add(manager, 192);
+      runs.first.end.completeError(DownloadLibrarySaveFailed(() async {}));
+      runs.last.finish();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const DownloadManagerPage(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final failed = container.read(downloadManagerProvider).first;
+      final l = AppLocalizations.of(
+        tester.element(find.byType(DownloadManagerPage)),
+      )!;
+      expect(manager.canRetrySave(failed.id), isTrue);
+      manager.dismiss(failed.id);
+      expect(manager.canRetrySave(failed.id), isTrue);
+      await tester.tap(find.byTooltip(l.downloadManagerClear));
+      await tester.pumpAndSettle();
+      expect(container.read(downloadManagerProvider).single.id, failed.id);
+      expect(find.byTooltip(l.downloadManagerRetrySave), findsOneWidget);
+      await tester.tap(find.byTooltip(l.downloadManagerDismiss));
+      await tester.pumpAndSettle();
+      expect(find.text(l.downloadManagerDiscardRecovery), findsOneWidget);
+      await tester.tap(find.text(l.cancel));
+      await tester.pumpAndSettle();
+      expect(manager.canRetrySave(failed.id), isTrue);
+      await tester.tap(find.byTooltip(l.downloadManagerDismiss));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.widgetWithText(TextButton, l.downloadManagerDismiss),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(downloadManagerProvider), isEmpty);
+      expect(manager.hasSaveRecovery(failed.id), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'confirm link opens manager, backing out does not cancel, reopen shows progress',
+    (tester) async {
+      final runs = <_Controlled>[];
+      final root = (await tester.runAsync(
+        () => Directory.systemTemp.createTemp('downloads-tabs-'),
+      ))!;
+      addTearDown(() => root.delete(recursive: true));
+      final store = LocalTrackStore(Directory('${root.path}/assets'));
+      final library = FileLibraryRepository(File('${root.path}/library.json'));
+      final lists = FilePlaylistRepository(File('${root.path}/playlists.json'));
+      final container = ProviderContainer(
+        overrides: [
+          localTrackStoreProvider.overrideWith((_) async => store),
+          libraryRepositoryProvider.overrideWithValue(library),
+          playlistRepositoryProvider.overrideWithValue(lists),
           navigationProvider.overrideWithValue(const TuneHubRouter()),
           qualityDownloadProvider.overrideWithValue(() {
             final run = _Controlled();
@@ -595,6 +664,26 @@ void main() {
       expect(runs, hasLength(1));
       expect(find.text('Downloads'), findsOneWidget);
       expect(find.text('Fixture recording'), findsOneWidget);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Offline storage'));
+        await tester.pump();
+        for (
+          var i = 0;
+          i < 300 &&
+              find.text('No removable offline versions.').evaluate().isEmpty;
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+          await tester.pump();
+        }
+      });
+      expect(find.text('No removable offline versions.'), findsOneWidget);
+      expect(find.text('Fixture recording'), findsNothing);
+      expect(runs.single.cancelled, isFalse);
+      runs.single.progress(2048, 4096);
+      await tester.tap(find.text('Transfers'));
+      await tester.pumpAndSettle();
+      expect(find.text('50%'), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(runs.single.cancelled, isFalse);

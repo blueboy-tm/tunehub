@@ -898,6 +898,20 @@ void main() {
         matching: find.byType(AnimatedSwitcher))).duration, Duration.zero);
     expect(tester.widget<LinearProgressIndicator>(find.byKey(const Key('mini-player-progress'))).value,
         closeTo(1 / 6, .001));
+    final miniRect = tester.getRect(mini);
+    final artworkRect = tester.getRect(find.descendant(of: mini, matching: find.byType(AnimatedSwitcher)));
+    for (final snapshot in [
+      const PlaybackSnapshot(ready: true, playing: true, buffering: true,
+        position: Duration(seconds: 30), duration: Duration(minutes: 3)),
+      const PlaybackSnapshot(ready: true, playing: true, position: Duration(seconds: 30)),
+      const PlaybackSnapshot(ready: true, playing: true,
+        position: Duration(seconds: 30), duration: Duration(minutes: 3)),
+    ]) {
+      backend.emit(snapshot);
+      await tester.pump();
+      expect(tester.getRect(mini), miniRect);
+      expect(tester.getRect(find.descendant(of: mini, matching: find.byType(AnimatedSwitcher))), artworkRect);
+    }
     await tester.tap(find.byTooltip(l.openNowPlaying));
     await tester.pumpAndSettle();
     expect(find.byType(NowPlayingScreen), findsOneWidget);
@@ -1111,6 +1125,20 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<SingleChildScrollView>(scroll).controller, same(widget.controller));
     expect(position.pixels, closeTo(position.maxScrollExtent, .1));
+    final extentBeforeBuffering = position.maxScrollExtent;
+    final volumeBeforeBuffering = tester.getRect(volume);
+    backend.emit(const PlaybackSnapshot(ready: true, playing: true,
+      buffering: true, position: Duration(minutes: 1), duration: Duration(minutes: 3)));
+    await tester.pump();
+    expect(find.text(l.buffering), findsNothing);
+    expect(position.maxScrollExtent, closeTo(extentBeforeBuffering, .1));
+    expect(tester.getRect(volume), volumeBeforeBuffering);
+    expect(container.read(playbackControllerProvider).snapshot.buffering, isTrue);
+    backend.emit(const PlaybackSnapshot(ready: true, playing: true,
+      position: Duration(minutes: 1), duration: Duration(minutes: 3)));
+    await tester.pumpAndSettle();
+    expect(position.maxScrollExtent, closeTo(extentBeforeBuffering, .1));
+    expect(tester.getRect(volume), volumeBeforeBuffering);
     expect(backend.opens, 1);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());

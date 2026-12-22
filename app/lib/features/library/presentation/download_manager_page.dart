@@ -7,6 +7,7 @@ import '../../../shared/theme/app_icons.dart';
 import '../../../shared/theme/brand.dart';
 import '../application/download_manager.dart';
 import '../data/direct_media_download.dart';
+import 'offline_storage_manager.dart';
 
 class DownloadManagerButton extends ConsumerWidget {
   const DownloadManagerButton({super.key});
@@ -41,10 +42,19 @@ String downloadEnqueueMessage(
   EnqueueDownloadResult.queued => l.downloadManagerQueued,
 };
 
-class DownloadManagerPage extends ConsumerWidget {
+class DownloadManagerPage extends ConsumerStatefulWidget {
   const DownloadManagerPage({super.key});
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<DownloadManagerPage> createState() =>
+      _DownloadManagerPageState();
+}
+
+class _DownloadManagerPageState extends ConsumerState<DownloadManagerPage> {
+  int _tab = 0;
+  bool _visitedStorage = false;
+
+  @override
+  Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final jobs = ref.watch(downloadManagerProvider);
     final controller = ref.read(downloadManagerProvider.notifier);
@@ -65,13 +75,17 @@ class DownloadManagerPage extends ConsumerWidget {
       appBar: AppBar(
         title: Text(l.downloadManagerTitle),
         actions: [
-          IconButton(
-            tooltip: l.downloadManagerClear,
-            onPressed: jobs.any((j) => j.terminal)
-                ? controller.clearFinished
-                : null,
-            icon: const Icon(AppIcons.trash),
-          ),
+          if (_tab == 0)
+            IconButton(
+              tooltip: l.downloadManagerClear,
+              onPressed:
+                  jobs.any(
+                    (j) => j.terminal && !controller.hasSaveRecovery(j.id),
+                  )
+                  ? controller.clearFinished
+                  : null,
+              icon: const Icon(AppIcons.trash),
+            ),
         ],
       ),
       body: SafeArea(
@@ -82,46 +96,113 @@ class DownloadManagerPage extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Padding(
-                  padding: const EdgeInsets.all(BrandSpace.lg),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          Chip(
-                            label: Text(l.downloadManagerActiveCount(active)),
+                  padding: const EdgeInsets.fromLTRB(
+                    BrandSpace.lg,
+                    BrandSpace.sm,
+                    BrandSpace.lg,
+                    BrandSpace.sm,
+                  ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final vertical =
+                          constraints.maxWidth < 250 ||
+                          MediaQuery.textScalerOf(context).scale(14) > 22;
+                      return SegmentedButton<int>(
+                        key: const Key('downloads-storage-tabs'),
+                        direction: vertical ? Axis.vertical : Axis.horizontal,
+                        expandedInsets: EdgeInsets.zero,
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment(
+                            value: 0,
+                            label: Text(l.downloadManagerTransfers),
                           ),
-                          Chip(
-                            label: Text(l.downloadManagerWaitingCount(waiting)),
-                          ),
-                          Chip(
-                            label: Text(
-                              l.downloadManagerCompletedCount(completed),
-                            ),
+                          ButtonSegment(
+                            value: 1,
+                            label: Text(l.offlineStorageTitle),
                           ),
                         ],
+                        selected: {_tab},
+                        onSelectionChanged: (selection) => setState(() {
+                          _tab = selection.single;
+                          if (_tab == 1) _visitedStorage = true;
+                        }),
+                      );
+                    },
+                  ),
+                ),
+                Expanded(
+                  child: IndexedStack(
+                    index: _tab,
+                    children: [
+                      CustomScrollView(
+                        slivers: [
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.all(BrandSpace.lg),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      Chip(
+                                        label: Text(
+                                          l.downloadManagerActiveCount(active),
+                                        ),
+                                      ),
+                                      Chip(
+                                        label: Text(
+                                          l.downloadManagerWaitingCount(
+                                            waiting,
+                                          ),
+                                        ),
+                                      ),
+                                      Chip(
+                                        label: Text(
+                                          l.downloadManagerCompletedCount(
+                                            completed,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(l.downloadManagerForegroundHint),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (jobs.isEmpty)
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: Center(
+                                child: Text(l.downloadManagerEmpty),
+                              ),
+                            )
+                          else
+                            SliverPadding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: BrandSpace.lg,
+                              ),
+                              sliver: SliverList.builder(
+                                itemCount: ordered.length,
+                                itemBuilder: (context, index) => Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: _DownloadTile(job: ordered[index]),
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                      Text(l.downloadManagerForegroundHint),
+                      if (_visitedStorage)
+                        OfflineStoragePanel(embedded: true, visible: _tab == 1)
+                      else
+                        const SizedBox.shrink(),
                     ],
                   ),
                 ),
-                if (jobs.isEmpty)
-                  Expanded(child: Center(child: Text(l.downloadManagerEmpty)))
-                else
-                  Expanded(
-                    child: ListView.separated(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: BrandSpace.lg,
-                      ),
-                      itemCount: ordered.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 8),
-                      itemBuilder: (context, index) =>
-                          _DownloadTile(job: ordered[index]),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -242,7 +323,35 @@ class _DownloadTile extends ConsumerWidget {
                 if (job.terminal)
                   IconButton(
                     tooltip: l.downloadManagerDismiss,
-                    onPressed: () => controller.dismiss(job.id),
+                    onPressed: () async {
+                      final recovery = controller.hasSaveRecovery(job.id);
+                      if (recovery) {
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (dialog) => AlertDialog(
+                            title: Text(l.downloadManagerDismiss),
+                            content: Text(l.downloadManagerDiscardRecovery),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(dialog, false),
+                                child: Text(l.cancel),
+                              ),
+                              TextButton(
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Theme.of(
+                                    dialog,
+                                  ).colorScheme.error,
+                                ),
+                                onPressed: () => Navigator.pop(dialog, true),
+                                child: Text(l.downloadManagerDismiss),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirmed != true || !context.mounted) return;
+                      }
+                      controller.dismiss(job.id, discardRecovery: recovery);
+                    },
                     icon: const Icon(AppIcons.x),
                   ),
               ],

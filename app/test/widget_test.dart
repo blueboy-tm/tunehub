@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
@@ -11,6 +12,8 @@ import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/app/tunehub_app.dart';
 import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
 import 'package:tunehub_app/features/discovery/domain/detail_facts.dart';
+import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_app/shared/widgets/music_tiles.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
@@ -19,6 +22,29 @@ import 'package:tunehub_app/shared/widgets/sort_menu.dart';
 import 'package:tunehub_app/shared/domain/catalog_sort.dart';
 import 'package:tunehub_app/features/search/presentation/search_result_sections.dart';
 import 'package:tunehub_core/tunehub_core.dart';
+
+class _AlbumPlayback extends PlaybackController {
+  List<MusicItem> played = [];
+  bool shuffled = false;
+  int? pickedIndex;
+  @override
+  PlaybackView build() => const PlaybackView();
+  @override
+  Future<void> playCollection(List<MusicItem> items, int index, {
+    String? context, bool shuffle = false, int? playlistId, List<int>? slotIds,
+  }) async {
+    played = items;
+    pickedIndex = index;
+    shuffled = shuffle;
+  }
+  @override
+  Future<void> playAll(List<MusicItem> items, {
+    String? context, bool shuffle = false, int? playlistId, List<int>? slotIds,
+  }) async {
+    played = items;
+    shuffled = shuffle;
+  }
+}
 
 class CountingProvider implements DetailProvider, IdentitySearchProvider {
   @override
@@ -245,6 +271,51 @@ Future<void> _selectSortOption(WidgetTester tester, MusicSort value) async {
 }
 
 void main() {
+  testWidgets('artist catalog keyboard dismisses on outside tap, drag, and Search without clearing the filter', (tester) async {
+    final provider = CountingProvider('Spotify');
+    final discovery = model([provider]);
+    addTearDown(discovery.dispose);
+    final entry = discovery.entryFor(MusicItem(kind: MusicKind.artist,
+      name: 'Artist', links: {'Spotify': 'https://open.spotify.com/artist/fixture'}));
+    entry.snapshot = {'tracks': [
+      for (var i = 0; i < 30; i++) {'name': 'Song $i', 'links': {'Spotify': 'https://example.test/song$i'}},
+    ]};
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    await tester.pumpWidget(_detailHarness(discovery, entry));
+    await tester.pumpAndSettle();
+    final filter = find.byKey(const Key('artist-catalog-filter'));
+    await _revealDetail(tester, filter);
+    await tester.enterText(filter, 'Song');
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(filter);
+    expect(field.focusNode!.hasFocus, isTrue);
+    await tester.tap(find.byType(AppBar));
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, 'Song');
+    await _revealDetail(tester, filter);
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isTrue);
+    final scroll = find.byType(CustomScrollView).first;
+    expect(tester.widget<CustomScrollView>(scroll).keyboardDismissBehavior, ScrollViewKeyboardDismissBehavior.onDrag);
+    await tester.dragFrom(tester.getBottomLeft(scroll) + const Offset(100, -40), const Offset(0, -220));
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, 'Song');
+    await _revealDetail(tester, filter);
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(field.focusNode!.hasFocus, isFalse);
+    expect(field.controller!.text, 'Song');
+    await tester.pumpWidget(const SizedBox.shrink());
+    debugDefaultTargetPlatformOverride = null;
+  });
   testWidgets('artist release grid filters loaded releases and clears locally', (tester) async {
     final provider = CountingProvider('Spotify');
     final discovery = model([provider]);
@@ -258,8 +329,10 @@ void main() {
            'links': {'Spotify': 'https://example.test/release/$name'}},
       ],
     };
-    await tester.binding.setSurfaceSize(const Size(1000, 1000));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 1000);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(_detailHarness(discovery, entry));
     await tester.pumpAndSettle();
     final filter = find.byKey(const Key('artist-catalog-filter'));
@@ -284,6 +357,14 @@ void main() {
     expect(grid, findsOneWidget);
     expect(find.text('Café Nights'), findsOneWidget);
     expect(find.text('Other release'), findsNothing);
+    tester.view.physicalSize = const Size(320, 844);
+    await tester.pumpAndSettle();
+    final row = find.widgetWithText(ItemTile, 'Café Nights');
+    await _revealDetail(tester, row);
+    expect(row, findsOneWidget);
+    expect(grid, findsNothing);
+    expect(find.text('Other release'), findsNothing);
+    expect(tester.widget<TextField>(filter).controller?.text, 'CAFE');
     await tester.ensureVisible(filter);
     await tester.tap(find.descendant(of: filter, matching: find.byTooltip(l.clearSearch)));
     await tester.pumpAndSettle();
@@ -551,6 +632,59 @@ void main() {
     expect(provider.queries, calls);
     expect(provider.lookups, lookups);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('album hero plays eligible tracks in native order and artist has no album action', (tester) async {
+    final discovery = model([CountingProvider('SC')]);
+    addTearDown(discovery.dispose);
+    final album = discovery.entryFor(MusicItem(kind: MusicKind.album,
+      name: 'Fixture album', links: {'SC': 'https://soundcloud.com/fixture/sets/album'}));
+    album.snapshot = {'tracks': [
+      {'name': 'Track Z', 'links': {'SC': 'https://soundcloud.com/fixture/track-z'}},
+      {'name': 'Track A', 'links': {'SC': 'https://soundcloud.com/fixture/track-a'}},
+    ]};
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(discovery),
+      navigationProvider.overrideWithValue(const TuneHubRouter()),
+      playbackControllerProvider.overrideWith(_AlbumPlayback.new),
+    ]);
+    addTearDown(container.dispose);
+    Widget harness(DetailEntry entry) => UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: DetailScreen(entry: entry),
+      ),
+    );
+    await tester.pumpWidget(harness(album));
+    await tester.pumpAndSettle();
+    final play = find.byKey(const Key('hero-play-album'));
+    await _revealDetail(tester, play);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    final playback = container.read(playbackControllerProvider.notifier) as _AlbumPlayback;
+    expect(playback.played.map((item) => item.name), ['Track Z', 'Track A']);
+    expect(playback.shuffled, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    final artist = discovery.entryFor(MusicItem(kind: MusicKind.artist,
+      name: 'Fixture artist', links: {'SC': 'https://soundcloud.com/fixture'}));
+    artist.snapshot = {'tracks': [
+      {'name': 'Artist Track Z', 'links': {'SC': 'https://soundcloud.com/fixture/artist-track-z'}},
+      {'name': 'Artist Track A', 'links': {'SC': 'https://soundcloud.com/fixture/artist-track-a'}},
+    ]};
+    await tester.pumpWidget(harness(artist));
+    await tester.pumpAndSettle();
+    expect(play, findsNothing);
+    final artistRow = find.widgetWithText(ItemTile, 'Artist Track A');
+    await _revealDetail(tester, artistRow);
+    expect(find.descendant(of: artistRow, matching: find.byTooltip('Play Artist Track A')), findsNothing);
+    expect(find.descendant(of: artistRow, matching: find.byTooltip('Item actions')), findsOneWidget);
+    await tester.tap(find.descendant(of: artistRow, matching: find.text('Artist Track A')));
+    await tester.pumpAndSettle();
+    expect(playback.played.map((item) => item.name), ['Artist Track Z', 'Artist Track A']);
+    expect(playback.pickedIndex, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('artist local filter composes with sort without provider operations', (tester) async {

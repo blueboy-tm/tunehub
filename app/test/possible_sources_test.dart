@@ -10,6 +10,8 @@ import 'package:tunehub_app/app/router.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/discovery/application/detail_controller.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
+import 'package:tunehub_app/features/library/application/local_track_attachments.dart';
+import 'package:tunehub_app/features/library/domain/local_track_attachment.dart';
 import 'package:tunehub_app/features/playback/application/playback_discovery.dart';
 import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/player_sheets.dart';
@@ -20,6 +22,12 @@ import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 import 'provider_matrix_test.dart' show MatrixProvider, setup;
+
+// These tests are about online sources; do not invoke native path_provider.
+class _EmptyLocalAttachments extends LocalTrackAttachmentController {
+  @override
+  Future<TrackAttachments> build() async => const {};
+}
 
 const _known = {'Spotify', 'SC'};
 
@@ -152,6 +160,7 @@ void main() {
     final calls = <String>[];
     final container = ProviderContainer(overrides: [
       discoveryProvider.overrideWithValue(fixture.session),
+      localTrackAttachmentsProvider.overrideWith(_EmptyLocalAttachments.new),
       playbackDiscoveryEntryProvider.overrideWithValue(fixture.session.entryFor),
       playbackResolverProvider.overrideWithValue((source) async {
         calls.add(source.provider);
@@ -186,6 +195,7 @@ void main() {
     final attempts = <String>[];
     final container = ProviderContainer(overrides: [
       discoveryProvider.overrideWithValue(fixture.session),
+      localTrackAttachmentsProvider.overrideWith(_EmptyLocalAttachments.new),
       playbackDiscoveryEntryProvider.overrideWithValue(fixture.session.entryFor),
       playbackResolverProvider.overrideWithValue((source) async {
         attempts.add(source.provider);
@@ -232,6 +242,7 @@ void main() {
     final attempts = <String>[];
     final container = ProviderContainer(overrides: [
       discoveryProvider.overrideWithValue(fixture.session),
+      localTrackAttachmentsProvider.overrideWith(_EmptyLocalAttachments.new),
       playbackDiscoveryEntryProvider.overrideWithValue(fixture.session.entryFor),
       playbackResolverProvider.overrideWithValue((source) async {
         attempts.add(source.url);

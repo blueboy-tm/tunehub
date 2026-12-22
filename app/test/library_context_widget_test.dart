@@ -10,6 +10,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tunehub_app/app/dependencies.dart';
 import 'package:tunehub_app/core/storage/local_repository.dart';
 import 'package:tunehub_app/features/discovery/application/discovery.dart';
+import 'package:tunehub_app/features/discovery/presentation/detail_page.dart';
+import 'package:tunehub_app/features/history/application/listening_history_controller.dart';
+import 'package:tunehub_app/features/history/domain/listening_event.dart';
+import 'package:tunehub_app/features/history/domain/listening_history_repository.dart';
 import 'package:tunehub_app/features/library/application/playlists_controller.dart';
 import 'package:tunehub_app/features/library/application/local_track_attachments.dart';
 import 'package:tunehub_app/features/library/domain/local_track_attachment.dart';
@@ -90,6 +94,15 @@ class _AttachmentsFixture extends LocalTrackAttachmentController {
   Future<TrackAttachments> build() async => value;
 }
 
+class _EmptyHistory extends Fake implements ListeningHistoryRepository {
+  @override
+  int get revision => 0;
+  @override
+  Future<ListeningHistory> read() async => ListeningHistory([]);
+  @override
+  Stream<ListeningHistory> watch() => Stream.value(ListeningHistory([]));
+}
+
 class _Fixture {
   _Fixture(this.tester);
   final WidgetTester tester;
@@ -113,6 +126,7 @@ class _Fixture {
     double scale = 1,
     Brightness brightness = Brightness.dark,
     Widget body = const LibraryPage(),
+    bool historyEnabled = false,
   }) async {
     const captureFontPath = String.fromEnvironment('TUNEHUB_WIDGET_FONT');
     final theme = Brand.theme(brightness).copyWith(platform: platform);
@@ -149,6 +163,7 @@ class _Fixture {
     container = ProviderContainer(
       overrides: [
         discoveryProvider.overrideWithValue(session),
+        if (historyEnabled) listeningHistoryRepositoryProvider.overrideWithValue(_EmptyHistory()),
         providerPolicyControllerProvider.overrideWith(_Policy.new),
         localTrackAttachmentsProvider.overrideWith(() => _AttachmentsFixture(attachments)),
         librarySnapshotProvider.overrideWith(
@@ -256,12 +271,46 @@ Future<void> _viewport(WidgetTester tester, Size size) async {
 }
 
 void main() {
+  testWidgets('Library uses one Add menu for link, local file and playlist actions', (tester) async {
+    await _viewport(tester, const Size(390, 720));
+    final fixture = _Fixture(tester);
+    await fixture.mount();
+    final menu = find.byKey(const Key('library-add-menu'));
+    expect(menu, findsOneWidget);
+    expect(find.text('Add by link'), findsNothing);
+    expect(find.text('Import audio file'), findsNothing);
+    expect(find.byTooltip('Create playlist'), findsNothing);
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.text('Add by link'), findsOneWidget);
+    expect(find.text('Import audio file'), findsOneWidget);
+    expect(find.text('Create playlist'), findsOneWidget);
+    await tester.tap(find.text('Add by link'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('track-url-resolve')), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Create playlist'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AlertDialog, 'Create playlist'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(menu, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'Library opens on tracks and category switches retain independent viewport state',
     (tester) async {
       await _viewport(tester, const Size(390, 720));
       final fixture = _Fixture(tester);
-      await fixture.mount();
+      await fixture.mount(historyEnabled: true);
+      expect(find.byTooltip('Listening history'), findsNothing);
+      expect(find.byKey(const Key('open-download-manager')), findsOneWidget);
+      expect(find.byTooltip('Offline storage'), findsNothing);
       expect(find.text('Recording 36'), findsOneWidget);
       expect(find.text('Your music, your way'), findsNothing);
       expect(find.text('Fixture release'), findsNothing);
@@ -489,4 +538,26 @@ void main() {
       expect(upcoming.map((entry) => entry.id).toSet(), hasLength(3));
     },
   );
+
+  testWidgets('opened artist with possible profiles retains advanced maintenance', (tester) async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final item = MusicItem(kind: MusicKind.artist, name: 'Artist profile fixture',
+      links: const {'SC': 'https://soundcloud.com/fixture'},
+      matchStatus: 'possible_profiles', source: const {'match_status': 'possible_profiles'});
+    final entry = session.entryFor(item);
+    expect(entry.visibleItem?.matchStatus, 'possible_profiles');
+    final fixture = _Fixture(tester);
+    await fixture.mount(body: DetailScreen(entry: entry));
+    await tester.tap(find.byTooltip('Item actions'));
+    await tester.pumpAndSettle();
+    expect(find.text('More options'), findsOneWidget);
+    expect(find.text('Advanced'), findsOneWidget);
+    await tester.tap(find.text('Advanced'));
+    await tester.pumpAndSettle();
+    expect(find.text('Refresh details'), findsOneWidget);
+    expect(find.text('Resolve missing sources'), findsOneWidget);
+    expect(entry.visibleItem?.matchStatus, 'possible_profiles');
+  });
+
 }

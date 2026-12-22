@@ -275,17 +275,22 @@ void main() {
     addTearDown(tester.view.resetPadding);
     addTearDown(tester.view.resetViewPadding);
     const player = Key('safe-area-player');
+    const content = Key('safe-area-content');
+    final showPlayer = ValueNotifier(true);
+    addTearDown(showPlayer.dispose);
     await tester.pumpWidget(MaterialApp(
       theme: Brand.theme(Brightness.dark).copyWith(platform: TargetPlatform.iOS),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       home: AdaptiveShell(
-        search: (_) => const Scaffold(body: SizedBox()),
+        search: (_) => const Scaffold(body: SafeArea(child: SizedBox.expand(key: content))),
         recent: (_) => const Scaffold(body: SizedBox()),
         settings: (_) => const Scaffold(body: SizedBox()),
-        player: const SafeArea(
-          top: false,
-          child: SizedBox(key: player, height: 80),
+        player: ValueListenableBuilder<bool>(
+          valueListenable: showPlayer,
+          builder: (_, visible, _) => visible
+              ? const SafeArea(top: false, child: SizedBox(key: player, height: 80))
+              : const SizedBox.shrink(),
         ),
       ),
     ));
@@ -298,6 +303,15 @@ void main() {
     expect(tester.getRect(find.byKey(player)).bottom,
         closeTo(tester.getRect(bar).top, .1));
     expect(tester.getRect(bar).bottom, closeTo(844, .1));
+    expect(tester.getRect(find.byKey(content)).top, closeTo(59, .1));
+    expect(tester.getRect(find.byKey(content)).bottom,
+        closeTo(tester.getRect(find.byKey(player)).top, .1));
+    showPlayer.value = false;
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byKey(content)).bottom,
+        closeTo(tester.getRect(bar).top, .1));
+    showPlayer.value = true;
+    await tester.pumpAndSettle();
     // The rail layout still leaves the player responsible for its bottom
     // inset, rather than removing it globally.
     for (final width in [800.0, 1280.0]) {

@@ -70,15 +70,7 @@ class SearchHome extends ConsumerWidget {
           ),
           const SizedBox(height: BrandSpace.xl),
         ],
-        SectionHeading(
-          title: l.recentlyViewed,
-          action: recent.hasValue && recent.requireValue.isNotEmpty
-              ? TextButton(
-                  onPressed: () => openAppPage(context, AppPage.recentlyViewed),
-                  child: Text(l.viewAllRecent),
-                )
-              : null,
-        ),
+        SectionHeading(title: l.recentlyViewed),
         recent.when(
           loading: () => const CatalogSkeleton(rows: 2),
           error: (_, _) => ContentState(

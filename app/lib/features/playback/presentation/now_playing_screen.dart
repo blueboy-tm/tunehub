@@ -80,9 +80,16 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         ),
       );
     }
-    final activeItem = discovery.matches(request) ? discovery.item! : request.item;
+    final activeItem = discovery.matches(request)
+        ? discovery.item!
+        : request.item;
     final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value;
-    final item = attachments == null ? activeItem : withAttachedAudio(activeItem, attachments);
+    final item = attachments == null
+        ? activeItem
+        : withAttachedAudio(activeItem, attachments);
+    final discoveryTarget = discovery.finding || discovery.exhausted
+        ? discovery.item ?? item
+        : item;
     final local = request.source.provider == localTrackProvider;
     final policy = ref.watch(providerPolicyControllerProvider);
     final hasOnlineSource = item.links.keys.any(policy.enabled.contains);
@@ -90,7 +97,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         ? ref.watch(localTrackTagsProvider(request.source.url)).asData?.value
         : null;
     final access = ref.watch(artworkAccessProvider);
-    final status = playbackStatus(context, view);
+    // The fixed-height progress strip already signals transient buffering.
+    // A conditional text row shifts the transport/settings during seeks.
+    final status = playbackStatus(context, view, showBuffering: false);
     final busy =
         view.loading ||
         view.snapshot.buffering ||
@@ -143,6 +152,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               final media = Center(
                 child: SizedBox(
                   width: size,
+                  height: size,
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(BrandRadius.hero),
                     child: video == null
@@ -154,18 +164,20 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             size: size,
                             presentation: ArtworkContext.detail,
                           )
-                        : AspectRatio(
-                            aspectRatio: 16 / 9,
-                            child: Video(
-                              key: ObjectKey(video),
-                              controller: video,
-                              fit: BoxFit.contain,
-                              alignment: Alignment.center,
-                              fill: Colors.black,
-                              controls: _buildVideoSessionControls,
-                              wakelock: false,
-                              pauseUponEnteringBackgroundMode: false,
-                              resumeUponEnteringForegroundMode: false,
+                        : Center(
+                            child: AspectRatio(
+                              aspectRatio: 16 / 9,
+                              child: Video(
+                                key: ObjectKey(video),
+                                controller: video,
+                                fit: BoxFit.contain,
+                                alignment: Alignment.center,
+                                fill: Colors.black,
+                                controls: _buildVideoSessionControls,
+                                wakelock: false,
+                                pauseUponEnteringBackgroundMode: false,
+                                resumeUponEnteringForegroundMode: false,
+                              ),
                             ),
                           ),
                   ),
@@ -202,7 +214,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                           ],
                         ),
                       ),
-                      if (!request.possible && !local)
+                      if (!request.possible && (!local || hasOnlineSource))
                         IconButton(
                           tooltip: l.viewDetails,
                           icon: const Icon(AppIcons.info),
@@ -263,66 +275,87 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         child: Text(l.queueUnverifiedPlayback),
                       ),
                     ),
-                  if (status != null ||
-                      view.switchingQuality ||
-                      view.qualitySwitchFailed)
-                    Padding(
-                      padding: const EdgeInsets.only(top: BrandSpace.sm),
-                      child: Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          [
-                            ?status,
-                            if (view.switchingQuality) l.switchingQuality,
-                            if (view.qualitySwitchFailed)
-                              l.couldNotSwitchQuality,
-                          ].join('\n'),
-                        ),
-                      ),
-                    ),
                   const SizedBox(height: BrandSpace.lg),
-                  if (local && view.qualities.length <= 1 && !view.qualities.any((q) => q.mode == PlaybackMode.video) &&
-                      (attachments == null || request.item.links.length == 1 ||
-                        !view.qualities.any((q) => q.localReference != null &&
-                          qualitySlotsForFile(item, attachments, q.localReference!).isNotEmpty)))
+                  if (local &&
+                      !hasOnlineSource &&
+                      view.qualities.length <= 1 &&
+                      !view.qualities.any(
+                        (q) => q.mode == PlaybackMode.video,
+                      ) &&
+                      (attachments == null ||
+                          request.item.links.length == 1 ||
+                          !view.qualities.any(
+                            (q) =>
+                                q.localReference != null &&
+                                qualitySlotsForFile(
+                                  item,
+                                  attachments,
+                                  q.localReference!,
+                                ).isNotEmpty,
+                          )))
                     _PlayerSettingsSurface(
                       child: ListTile(
                         leading: const Icon(AppIcons.localAudio),
-                        title: Text(l.localAudioSource),
-                        trailing: hasOnlineSource
-                          ? IconButton(tooltip: l.sourceSelection,
-                              icon: const Icon(AppIcons.headphones),
-                              onPressed: () => openSourcePicker(context, item: item))
-                          : null,
-                        onTap: hasOnlineSource ? () => openSourcePicker(context, item: item) : null,
+                        title: Text(
+                          view.rejectedSource != null
+                              ? (view.sourceIssue ==
+                                        SourceSwitchIssue.timelineMismatch
+                                    ? l.sourceTimelineMismatch
+                                    : l.sourceSwitchFailed)
+                              : discovery.exhausted
+                              ? l.sourceDiscoveryExhausted
+                              : discovery.finding
+                              ? l.findingPlaybackSource
+                              : status ?? l.localAudioSource,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing:
+                            hasOnlineSource ||
+                                discovery.finding ||
+                                discovery.exhausted ||
+                                view.rejectedSource != null
+                            ? IconButton(
+                                tooltip: l.sourceSelection,
+                                icon: const Icon(AppIcons.headphones),
+                                onPressed: () => openSourcePicker(
+                                  context,
+                                  item: discoveryTarget,
+                                ),
+                              )
+                            : null,
+                        onTap:
+                            hasOnlineSource ||
+                                discovery.finding ||
+                                discovery.exhausted ||
+                                view.rejectedSource != null
+                            ? () => openSourcePicker(
+                                context,
+                                item: discoveryTarget,
+                              )
+                            : null,
                         subtitle: tags?['album'] is String
-                          ? Text(tags!['album'] as String)
-                          : null,
+                            ? Text(tags!['album'] as String)
+                            : null,
                       ),
                     )
                   else
-                  _StreamOptions(
-                    item: item,
-                    request: request,
-                    view: view,
-                    controller: controller,
-                    canChangeMode: canChangeMode,
-                  ),
-                  if (discovery.finding || discovery.exhausted)
-                    SourceDiscoveryPanel(
-                      discovery: discovery,
-                      playback: view,
+                    _StreamOptions(
+                      item: discoveryTarget,
+                      request: request,
+                      view: view,
                       controller: controller,
-                      compact: true,
-                    ),
-                  if (view.rejectedSource != null)
-                    TextButton(
-                      onPressed: () => openSourcePicker(context, item: item),
-                      child: Text(
-                        view.sourceIssue == SourceSwitchIssue.timelineMismatch
-                            ? l.sourceTimelineMismatch
-                            : l.sourceSwitchFailed,
-                      ),
+                      canChangeMode: canChangeMode,
+                      sourceStatus: view.rejectedSource != null
+                          ? (view.sourceIssue ==
+                                    SourceSwitchIssue.timelineMismatch
+                                ? l.sourceTimelineMismatch
+                                : l.sourceSwitchFailed)
+                          : discovery.exhausted
+                          ? l.sourceDiscoveryExhausted
+                          : discovery.finding
+                          ? l.findingPlaybackSource
+                          : status,
                     ),
                   const SizedBox(height: BrandSpace.sm),
                   _VolumePanel(
@@ -389,6 +422,7 @@ class _StreamOptions extends StatelessWidget {
     required this.view,
     required this.controller,
     required this.canChangeMode,
+    required this.sourceStatus,
   });
 
   final MusicItem item;
@@ -396,13 +430,12 @@ class _StreamOptions extends StatelessWidget {
   final PlaybackView view;
   final PlaybackController controller;
   final bool canChangeMode;
+  final String? sourceStatus;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context)!;
     final quality = view.quality;
-    final hasVideo = view.qualities.any((q) => q.mode == PlaybackMode.video);
-    final theme = Theme.of(context);
     return _PlayerSettingsSurface(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -445,11 +478,20 @@ class _StreamOptions extends StatelessWidget {
                                 : AppIcons.videoCamera,
                             size: 18,
                           ),
-                          label: Text(
-                            mode == PlaybackMode.audio
+                          label: Tooltip(
+                            message:
+                                mode == PlaybackMode.video &&
+                                    !view.qualities.any((q) => q.mode == mode)
+                                ? l.noCompatibleVideo
+                                : mode == PlaybackMode.audio
                                 ? l.qualityMusic
                                 : l.video,
-                            textAlign: TextAlign.center,
+                            child: Text(
+                              mode == PlaybackMode.audio
+                                  ? l.qualityMusic
+                                  : l.video,
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ),
                     ],
@@ -468,33 +510,28 @@ class _StreamOptions extends StatelessWidget {
                 },
               ),
             ),
-            if (!hasVideo)
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(
-                  BrandSpace.md,
-                  0,
-                  BrandSpace.md,
-                  BrandSpace.sm,
-                ),
-                child: Text(
-                  l.noCompatibleVideo,
-                  style: theme.textTheme.bodySmall,
-                ),
-              ),
             const Divider(height: 1),
           ],
           _StreamOptionRow(
             key: const Key('open-source-picker'),
             icon: const Icon(AppIcons.arrowsClockwise),
             label: l.sourceSelection,
+            status: sourceStatus,
             value: Row(
               key: const Key('now-playing-current-source'),
               children: [
                 if (request.source.provider == localTrackProvider)
                   const Icon(AppIcons.localAudio)
-                else ProviderMark(provider: request.source.provider),
+                else
+                  ProviderMark(provider: request.source.provider),
                 const SizedBox(width: BrandSpace.xs),
-                Expanded(child: Text(playbackProvider(context, request))),
+                Expanded(
+                  child: Text(
+                    playbackProvider(context, request),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
               ],
             ),
             onTap: () => openSourcePicker(context, item: item),
@@ -509,14 +546,26 @@ class _StreamOptions extends StatelessWidget {
                     : AppIcons.headphones,
               ),
               label: l.quality,
+              status: view.qualitySwitchFailed
+                  ? l.couldNotSwitchQuality
+                  : view.switchingQuality
+                  ? l.switchingQuality
+                  : null,
               value: Text(
                 view.loading
                     ? l.qualityTarget(playbackQualityLabel(context, quality))
                     : playbackQualityLabel(context, quality),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               trailing: qualityDownloadTargetFor(request) != null
-                  ? Tooltip(message: l.qualityDownload,
-                      child: const Icon(AppIcons.downloadSimple, key: Key('open-download-quality-picker')))
+                  ? Tooltip(
+                      message: l.qualityDownload,
+                      child: const Icon(
+                        AppIcons.downloadSimple,
+                        key: Key('open-download-quality-picker'),
+                      ),
+                    )
                   : null,
               onTap: () => openQualityPicker(context),
             ),
@@ -535,12 +584,14 @@ class _StreamOptionRow extends StatelessWidget {
     required this.value,
     required this.onTap,
     this.trailing,
+    this.status,
   });
   final Icon icon;
   final String label;
   final Widget value;
   final VoidCallback onTap;
   final Widget? trailing;
+  final String? status;
 
   @override
   Widget build(BuildContext context) {
@@ -566,7 +617,15 @@ class _StreamOptionRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(label, style: theme.textTheme.labelLarge),
+                        Tooltip(
+                          message: status == null ? label : '$label\n$status',
+                          child: Text(
+                            status ?? label,
+                            style: theme.textTheme.labelLarge,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                         const SizedBox(height: BrandSpace.xs),
                         DefaultTextStyle(
                           style: theme.textTheme.bodySmall!.copyWith(
@@ -615,9 +674,7 @@ class _VolumePanel extends StatelessWidget {
               children: [
                 ExcludeSemantics(
                   child: Icon(
-                    value == 0
-                        ? AppIcons.volumeMuted
-                        : AppIcons.volume,
+                    value == 0 ? AppIcons.volumeMuted : AppIcons.volume,
                     size: 20,
                   ),
                 ),

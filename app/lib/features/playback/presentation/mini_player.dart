@@ -33,7 +33,11 @@ class MiniPlayer extends ConsumerWidget {
       );
     }
     final displayItem = discovery.matches(request) ? discovery.item! : request.item;
-    final status = playbackStatus(context, view);
+    final l = AppLocalizations.of(context)!;
+    final status = discovery.exhausted ? l.sourceDiscoveryExhausted
+        : discovery.finding ? l.findingPlaybackSource
+        : view.switchingQuality ? l.switchingQuality
+        : playbackStatus(context, view);
     final subtitle = [
       playbackProvider(context, request),
       if (status != null)
@@ -63,16 +67,23 @@ class MiniPlayer extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (discovery.finding || discovery.exhausted)
-                  SourceDiscoveryPanel(discovery: discovery, playback: view,
-                      controller: controller, compact: true),
-                if (view.loading || snapshot.buffering || view.switchingSource || view.recovering || view.switchingQuality)
-                  const CatalogProgress(active: true)
-                else if (progress != null)
-                  Directionality(textDirection: TextDirection.ltr, child: LinearProgressIndicator(
-                    key: const Key('mini-player-progress'), value: progress, minHeight: 2,
-                    semanticsLabel: AppLocalizations.of(context)!.playbackPosition,
-                  )),
+                SizedBox(
+                  height: 4,
+                  child: view.loading || snapshot.buffering || view.switchingSource ||
+                          view.recovering || view.switchingQuality || discovery.finding
+                      ? const CatalogProgress(active: true)
+                      : progress == null
+                          ? null
+                          : Directionality(
+                              textDirection: TextDirection.ltr,
+                              child: LinearProgressIndicator(
+                                key: const Key('mini-player-progress'),
+                                value: progress,
+                                minHeight: 2,
+                                semanticsLabel: l.playbackPosition,
+                              ),
+                            ),
+                ),
                 Row(
                   children: [
                     Expanded(
@@ -104,7 +115,7 @@ class MiniPlayer extends ConsumerWidget {
                           ),
                           subtitle: Text(
                             subtitle,
-                            maxLines: 2,
+                            maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodySmall,
                           ),
@@ -120,8 +131,7 @@ class MiniPlayer extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (duration > 0)
-                  Directionality(textDirection: TextDirection.ltr, child: Align(
+                Directionality(textDirection: TextDirection.ltr, child: Align(
                     alignment: Alignment.centerRight,
                     child: Text(playbackTime(snapshot.position), style: theme.textTheme.labelSmall),
                   )),

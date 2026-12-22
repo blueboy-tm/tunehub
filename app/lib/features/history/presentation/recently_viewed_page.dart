@@ -53,6 +53,10 @@ class _RecentlyViewedState extends ConsumerState<RecentlyViewed> {
         error: (error, _) => Center(child: ContentState(
           kind: ContentStateKind.error,
           message: AppLocalizations.of(context)!.couldNotReadHistory,
+          action: TextButton(
+            onPressed: () => ref.invalidate(recentlyViewedRecordsProvider),
+            child: Text(AppLocalizations.of(context)!.retry),
+          ),
         )),
         data: (rows) => rows.isEmpty
             ? Center(child: ContentState(

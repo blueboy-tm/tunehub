@@ -1640,6 +1640,8 @@
   "@queuePossibleFallbackDescription": {"description":"Queue fallback control and status."},
   "queueUnverifiedPlayback": "Playing an unverified version",
   "@queueUnverifiedPlayback": {"description":"Queue fallback control and status."},
+  "libraryAdd": "Add to library",
+  "@libraryAdd": {"description":"Tooltip for the unified library add menu containing link, local file, and playlist actions."},
   "trackLinkAdd": "Add by link",
   "@trackLinkAdd": {"description": "Action label to add a recording by its provider link."},
   "trackLinkField": "Track link",
@@ -1819,6 +1821,10 @@
   "qualityDownloadSeparateVersion": "This source is not a verified match. The download belongs to this exact version, not the original recording.",
   "@qualityDownloadSeparateVersion": {"description": "Explains independent storage of an unverified playing source."},
   "downloadManagerTitle": "Downloads",
+  "downloadManagerTransfers": "Transfers",
+  "@downloadManagerTransfers": {
+    "description": "Tab for active, queued and completed download transfers in the Downloads page."
+  },
   "@downloadManagerTitle": {
     "description": "Download manager label, status, or user-facing guidance."
   },
@@ -1960,5 +1966,7 @@
     "description": "Explanation and action for safe offline file deletion while playback is active."
   },
   "downloadManagerRetrySave": "Retry saving to Library",
-  "@downloadManagerRetrySave": {"description": "Retry collection publication without downloading the already stored file again."}
+  "@downloadManagerRetrySave": {"description": "Retry collection publication without downloading the already stored file again."},
+  "downloadManagerDiscardRecovery": "Dismiss this job? You will lose the option to retry saving the already downloaded file to your Library. The stored file remains available in Offline storage.",
+  "@downloadManagerDiscardRecovery": {"description": "Confirmation before dismissing a job with recoverable library publication."}
 }

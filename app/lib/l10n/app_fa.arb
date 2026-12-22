@@ -488,6 +488,7 @@
   "queuePossibleFallback": "امتحان منابع احتمالی در صف",
   "queuePossibleFallbackDescription": "پس از ناموفق بودن منابع تأییدشده، نسخه‌ای تأییدنشده امتحان شود. ممکن است ضبط متفاوتی باشد.",
   "queueUnverifiedPlayback": "در حال پخش نسخهٔ تأییدنشده",
+  "libraryAdd": "افزودن به کتابخانه",
   "trackLinkAdd": "افزودن با لینک",
   "trackLinkField": "لینک ترک",
   "trackLinkHint": "لینک یک ترک از یوتیوب، یوتیوب موزیک، اسپاتیفای یا ساندکلاد را وارد کنید.",
@@ -591,6 +592,7 @@
   "offlineStorageLocalOnlyHint": "قبل از پاک‌کردن فایل، ترک مستقل محلی را از ترک‌های ذخیره‌شده و همهٔ پلی‌لیست‌ها حذف کنید.",
   "qualityDownloadSeparateVersion": "تطبیق این منبع تأیید نشده است. دانلود به همین نسخه تعلق دارد، نه به ترک اصلی.",
   "downloadManagerTitle": "دانلودها",
+  "downloadManagerTransfers": "انتقال‌ها",
   "downloadManagerActiveCount": "{count} فعال",
   "downloadManagerWaitingCount": "{count} در صف",
   "downloadManagerCompletedCount": "{count} کامل",
@@ -615,5 +617,7 @@
   "offlineStoragePlaybackBusy": "صبر کنید جابه‌جایی پخش تمام شود و دوباره تلاش کنید.",
   "offlineStorageStopConfirm": "این نسخه متعلق به پخش محلی فعال است. پخش متوقف و نسخه حذف شود؟ فایل‌های مشترک و ترک‌های دیگر حفظ می‌شوند.",
   "offlineStorageStopDelete": "توقف و حذف",
-  "downloadManagerRetrySave": "تلاش دوباره برای ذخیره در لایبرری"
+  "downloadManagerRetrySave": "تلاش دوباره برای ذخیره در لایبرری",
+  "downloadManagerDiscardRecovery": "این کار حذف شود؟ امکان تلاش دوباره برای ذخیرهٔ فایل دانلودشده در کتابخانه را از دست می‌دهید. فایل ذخیره‌شده در فضای ذخیره‌سازی آفلاین باقی می‌ماند.",
+  "@downloadManagerDiscardRecovery": {"description": "Confirmation before dismissing a job with recoverable library publication."}
 }

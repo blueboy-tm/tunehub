@@ -19,7 +19,7 @@ String playbackProvider(BuildContext context, PlaybackRequest request) {
       : provider;
 }
 
-String? playbackStatus(BuildContext context, PlaybackView view) =>
+String? playbackStatus(BuildContext context, PlaybackView view, {bool showBuffering = true}) =>
     view.recovering ? AppLocalizations.of(context)!.sourceRecovering :
     view.switchingSource ? AppLocalizations.of(context)!.sourceSwitching :
     switch (view.phase) {
@@ -30,7 +30,7 @@ String? playbackStatus(BuildContext context, PlaybackView view) =>
         view.error == 'playback_failed'
             ? AppLocalizations.of(context)!.playbackFailed
             : extractionErrorLabel(AppLocalizations.of(context)!, view.error ?? 'unknown'),
-      PlaybackPhase.active when view.snapshot.buffering => AppLocalizations.of(context)!.buffering,
+      PlaybackPhase.active when showBuffering && view.snapshot.buffering => AppLocalizations.of(context)!.buffering,
       _ => null,
     };
 

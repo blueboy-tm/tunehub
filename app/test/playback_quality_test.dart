@@ -191,6 +191,10 @@ class _QualityUiController extends PlaybackController {
   }
 }
 
+class _GeometryQualityController extends _QualityUiController {
+  void publish(PlaybackView view) => state = view;
+}
+
 class _PossibleQualityController extends _QualityUiController {
   @override
   PlaybackView build() => PlaybackView(
@@ -624,6 +628,88 @@ void main() {
       expect(resolutions, 1);
       await controller.stop();
       expect(controller.extractedLinkForQuality(view.request!, high), isNull);
+    },
+  );
+
+  testWidgets(
+    'Now Playing settings and volume stay anchored during staged switches',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final discovery = Discovery(
+        LocalRepository(MemoryIdentityCacheStore()),
+        MemoryIdentityCacheStore(),
+        [],
+      );
+      // MusicApp owns and disposes this Discovery.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            discoveryProvider.overrideWithValue(discovery),
+            playbackControllerProvider.overrideWith(
+              _GeometryQualityController.new,
+            ),
+          ],
+          child: MusicApp(discovery: discovery),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(MiniPlayer)),
+      );
+      final controller =
+          container.read(playbackControllerProvider.notifier)
+              as _GeometryQualityController;
+      final initial = container.read(playbackControllerProvider);
+      await tester.tap(find.byTooltip('Open Now Playing'));
+      await tester.pumpAndSettle();
+      final volume = find.byKey(const Key('now-playing-volume'));
+      final source = find.byKey(const Key('open-source-picker'));
+      final quality = find.byKey(const Key('open-quality-picker'));
+      await tester.ensureVisible(volume);
+      await tester.pumpAndSettle();
+      final rects = [
+        for (final finder in [volume, source, quality]) tester.getRect(finder),
+      ];
+      final scroll = tester
+          .widget<SingleChildScrollView>(
+            find.byKey(const PageStorageKey('now-playing-scroll')),
+          )
+          .controller!
+          .position;
+      final extent = scroll.maxScrollExtent;
+      for (final state in [
+        initial.copyWith(
+          switchingQuality: true,
+          pendingQuality: _QualityUiController.aac,
+        ),
+        initial.copyWith(qualitySwitchFailed: true),
+        initial.copyWith(quality: _QualityUiController.aac),
+        initial.copyWith(
+          pendingSource: const PlaybackSource(
+            'SC',
+            'https://soundcloud.com/fixture/source',
+          ),
+        ),
+        initial.copyWith(
+          rejectedSource: const PlaybackSource(
+            'SC',
+            'https://soundcloud.com/fixture/source',
+          ),
+          sourceIssue: SourceSwitchIssue.unavailable,
+        ),
+        initial,
+      ]) {
+        controller.publish(state);
+        await tester.pump();
+        expect([
+          for (final finder in [volume, source, quality])
+            tester.getRect(finder),
+        ], rects);
+        expect(scroll.maxScrollExtent, extent);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
