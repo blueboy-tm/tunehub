@@ -508,5 +508,112 @@
   "attachedLocalAudio": "فایل محلی پیوست شده",
   "attachLocalAudioConfirm": "این فایل منبع دیگری برای همین ترک می‌شود؛ منبع‌های آنلاین می‌مانند.",
   "attachLocalAudioDone": "فایل محلی به ترک پیوست شد.",
-  "detachLocalAudioDone": "فایل محلی جدا شد. منبع‌های آنلاین تغییر نکردند."
+  "detachLocalAudioDone": "فایل محلی جدا شد. منبع‌های آنلاین تغییر نکردند.",
+  "qualityDownload": "دانلود از لینک",
+  "@qualityDownload": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadHint": "لینک مستقیم فایل صوتی، ویدیوی MP4 یا HLS کامل و بدون رمزگذاری که اجازهٔ دانلود آن را دارید وارد کنید. منبع و کیفیت انتخابی به‌عنوان پیوست ثبت می‌شود؛ کیفیت واقعی فایل ممکن است متفاوت باشد.",
+  "@qualityDownloadHint": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadLink": "لینک مستقیم فایل",
+  "@qualityDownloadLink": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadInvalid": "لینک مستقیم HTTP یا HTTPS معتبر وارد کنید.",
+  "@qualityDownloadInvalid": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadFailed": "دانلود یا بررسی فایل موفق نبود. لینک مستقیم و فرمت فایل را بررسی کنید.",
+  "@qualityDownloadFailed": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadTooLarge": "حجم فایل بیش از حد مجاز است (۲۵۶ مگابایت صوت، ۵۱۲ مگابایت ویدیو).",
+  "@qualityDownloadTooLarge": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadFinishing": "در حال بررسی و ذخیرهٔ فایل…",
+  "@qualityDownloadFinishing": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadBytes": "{mb} مگابایت دانلود شده",
+  "@qualityDownloadBytes": {
+    "description": "Offline media quality attachment.",
+    "placeholders": {
+      "mb": {
+        "type": "String"
+      }
+    }
+  },
+  "qualityDownloadAvailable": "در دسترس آفلاین",
+  "@qualityDownloadAvailable": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadLinked": "متصل به {quality}",
+  "@qualityDownloadLinked": {
+    "description": "Offline media quality attachment.",
+    "placeholders": {
+      "quality": {
+        "type": "String"
+      }
+    }
+  },
+  "qualityDownloadLibraryFailed": "فایل ذخیره شد، اما افزودن ترک به لایبرری ناموفق بود. دوباره تلاش کنید.",
+  "@qualityDownloadLibraryFailed": {
+    "description": "Downloaded file was attached but could not be added to personal library."
+  },
+  "qualityUnknown": "کیفیت نامشخص",
+  "@qualityUnknown": {
+    "description": "Unknown actual media quality."
+  },
+  "qualityRendition": "فرمت {id}",
+  "@qualityRendition": {
+    "description": "Safe provider rendition identifier.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineStorageTitle": "حافظهٔ آفلاین",
+  "offlineStorageSize": "{size} مگابایت",
+  "offlineStorageUsed": "ذخیره‌شده: {size}",
+  "offlineStorageExplanation": "نسخهٔ دانلودشده را بدون حذف ترک پاک کنید. فایل‌های مشترک و ترک‌های مستقل محلی حفظ می‌شوند. قبل از حذف نسخهٔ محلی، پخش آن را متوقف کنید.",
+  "offlineStorageDelete": "حذف فایل آفلاین",
+  "offlineStorageConfirm": "این نسخهٔ آفلاین حذف شود؟ ترک آنلاین در لایبرری باقی می‌ماند. فایل فقط وقتی پاک می‌شود که جای دیگری استفاده نشود.",
+  "offlineStorageRetained": "نسخه جدا شد. فایل هنوز مشترک یا در حال استفاده است.",
+  "offlineStorageFreed": "{size} آزاد شد.",
+  "offlineStorageFailed": "مدیریت فایل ممکن نبود. پخش را متوقف کنید و دوباره تلاش کنید.",
+  "offlineStorageEmpty": "نسخهٔ آفلاین قابل حذف وجود ندارد.",
+  "offlineStorageUnused": "فایل‌های بدون استفاده",
+  "offlineStorageLocalOnly": "ترک‌های مستقل محلی",
+  "offlineStorageLocalOnlyHint": "قبل از پاک‌کردن فایل، ترک مستقل محلی را از ترک‌های ذخیره‌شده و همهٔ پلی‌لیست‌ها حذف کنید.",
+  "qualityDownloadSeparateVersion": "تطبیق این منبع تأیید نشده است. دانلود به همین نسخه تعلق دارد، نه به ترک اصلی.",
+  "downloadManagerTitle": "دانلودها",
+  "downloadManagerActiveCount": "{count} فعال",
+  "downloadManagerWaitingCount": "{count} در صف",
+  "downloadManagerCompletedCount": "{count} کامل",
+  "downloadManagerForegroundHint": "دانلودها هنگام گشتن در برنامه ادامه دارند. سیستم‌عامل ممکن است در پس‌زمینه آن‌ها را متوقف کند.",
+  "downloadManagerEmpty": "هنوز دانلودی نیست. از منوی کیفیت ترک شروع کنید.",
+  "downloadManagerQueued": "در صف",
+  "downloadManagerDownloading": "در حال دانلود",
+  "downloadManagerCancelling": "در حال لغو…",
+  "downloadManagerCompleted": "کامل شد",
+  "downloadManagerFailed": "ناموفق",
+  "downloadManagerDuplicate": "این کیفیت از قبل دانلود فعال یا در صف دارد.",
+  "downloadManagerFull": "صف پر است. منتظر بمانید یک دانلود تمام شود.",
+  "downloadManagerClear": "پاک‌کردن تاریخچهٔ پایان‌یافته",
+  "downloadManagerDismiss": "حذف از تاریخچه",
+  "downloadManagerSizePair": "{received} از {total} مگابایت",
+  "downloadManagerSpeed": "{speed} مگابایت/ثانیه",
+  "downloadManagerChunks": "{done} از {total} بخش",
+  "downloadManagerHttp": "سرور خطای HTTP {status} داد. لینک را بررسی کنید یا لینک مجاز تازه بدهید.",
+  "downloadManagerNetwork": "ارتباط قطع شد یا زمان درخواست تمام شد. دوباره تلاش کنید.",
+  "downloadManagerUnsupported": "پاسخ حاوی صوت یا ویدیوی کامل و بدون محافظتِ پشتیبانی‌شده نیست. فایل یا پلی‌لیست را بررسی کنید.",
+  "downloadManagerFile": "فایل ناقص بود یا ذخیره نشد.",
+  "offlineStoragePlaybackBusy": "صبر کنید جابه‌جایی پخش تمام شود و دوباره تلاش کنید.",
+  "offlineStorageStopConfirm": "این نسخه متعلق به پخش محلی فعال است. پخش متوقف و نسخه حذف شود؟ فایل‌های مشترک و ترک‌های دیگر حفظ می‌شوند.",
+  "offlineStorageStopDelete": "توقف و حذف",
+  "downloadManagerRetrySave": "تلاش دوباره برای ذخیره در لایبرری"
 }

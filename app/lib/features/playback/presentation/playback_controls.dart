@@ -40,7 +40,13 @@ String playbackQualityLabel(BuildContext context, PlaybackQuality quality) {
     ?quality.codec,
     if (quality.bitrate case final bitrate?) '${bitrate.round()} kbps',
   ];
-  return parts.isEmpty ? AppLocalizations.of(context)!.audioStream : parts.join(' · ');
+  final l = AppLocalizations.of(context)!;
+  if (parts.isEmpty) parts.add(quality.hls ? l.qualityUnknown : l.audioStream);
+  if (quality.hls) parts.insert(0, 'HLS');
+  if (quality.renditionId case final id? when quality.hls || quality.distinguishRendition) {
+    parts.add(l.qualityRendition(id.startsWith('direct:') ? id.substring(7) : id));
+  }
+  return parts.join(' · ');
 }
 
 String playbackTime(Duration value) {

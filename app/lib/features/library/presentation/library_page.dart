@@ -36,6 +36,8 @@ import '../domain/library_entry.dart';
 import '../domain/library_repository.dart';
 import 'add_track_by_link.dart';
 import 'add_local_track.dart';
+import 'offline_storage_manager.dart';
+import 'download_manager_page.dart';
 import 'personal_artwork.dart';
 import 'playlist_actions.dart';
 import 'playlists_page.dart';
@@ -349,6 +351,12 @@ class _LibraryPageState extends ConsumerState<LibraryPage> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       actions: [
+                        const DownloadManagerButton(),
+                        IconButton(
+                          tooltip: l.offlineStorageTitle,
+                          icon: const Icon(AppIcons.database),
+                          onPressed: () => openOfflineStorageManager(context),
+                        ),
                         IconButton(
                           tooltip: _searchOpen
                               ? l.clearSearch

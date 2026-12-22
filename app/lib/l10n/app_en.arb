@@ -1681,5 +1681,284 @@
   "attachLocalAudioDone": "Local file attached to the track.",
   "@attachLocalAudioDone": {"description": "Confirmation shown after attaching a local audio file."},
   "detachLocalAudioDone": "Local file detached. Online sources are unchanged.",
-  "@detachLocalAudioDone": {"description": "Confirmation shown after removing a local audio attachment."}
+  "@detachLocalAudioDone": {"description": "Confirmation shown after removing a local audio attachment."},
+  "qualityDownload": "Download from link",
+  "@qualityDownload": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadHint": "Paste a direct audio, MP4 video, or clear on-demand HLS (M3U8) URL you are allowed to download. The selected source and quality are saved as an association; the file itself may have different encoding.",
+  "@qualityDownloadHint": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadLink": "Direct file link",
+  "@qualityDownloadLink": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadInvalid": "Enter a valid HTTP or HTTPS file URL.",
+  "@qualityDownloadInvalid": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadFailed": "Could not download or validate this file. Check the direct link and format.",
+  "@qualityDownloadFailed": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadTooLarge": "File exceeds the download limit (256 MB audio, 512 MB video).",
+  "@qualityDownloadTooLarge": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadFinishing": "Validating and saving file…",
+  "@qualityDownloadFinishing": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadBytes": "{mb} MB downloaded",
+  "@qualityDownloadBytes": {
+    "description": "Offline media quality attachment.",
+    "placeholders": {
+      "mb": {
+        "type": "String"
+      }
+    }
+  },
+  "qualityDownloadAvailable": "Available offline",
+  "@qualityDownloadAvailable": {
+    "description": "Offline media quality attachment."
+  },
+  "qualityDownloadLinked": "Linked to {quality}",
+  "@qualityDownloadLinked": {
+    "description": "Offline media quality attachment.",
+    "placeholders": {
+      "quality": {
+        "type": "String"
+      }
+    }
+  },
+  "qualityDownloadLibraryFailed": "File saved, but adding the track to your library failed. Try again.",
+  "@qualityDownloadLibraryFailed": {
+    "description": "Downloaded file was attached but could not be added to personal library."
+  },
+  "qualityUnknown": "Quality unknown",
+  "@qualityUnknown": {
+    "description": "Unknown actual media quality."
+  },
+  "qualityRendition": "Format {id}",
+  "@qualityRendition": {
+    "description": "Safe provider rendition identifier.",
+    "placeholders": {
+      "id": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineStorageTitle": "Offline storage",
+  "@offlineStorageTitle": {
+    "description": "Title of the local media storage manager."
+  },
+  "offlineStorageSize": "{size} MB",
+  "@offlineStorageSize": {
+    "description": "Formatted size of a local file or total in mebibytes.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineStorageUsed": "Stored: {size}",
+  "@offlineStorageUsed": {
+    "description": "Total size of app-owned local media files.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineStorageExplanation": "Remove a downloaded version without removing the track. Shared files and saved local-only tracks are kept. Stop local playback before deleting a version.",
+  "@offlineStorageExplanation": {
+    "description": "Explanation of file ownership and safe removal."
+  },
+  "offlineStorageDelete": "Delete offline file",
+  "@offlineStorageDelete": {
+    "description": "Action to delete one downloaded quality or unused local file."
+  },
+  "offlineStorageConfirm": "Remove this offline version? The original online track stays in your library. The stored file is deleted only if nothing else uses it.",
+  "@offlineStorageConfirm": {
+    "description": "Confirmation before removing one offline version."
+  },
+  "offlineStorageRetained": "Version removed. The file is still shared or in use.",
+  "@offlineStorageRetained": {
+    "description": "Result when a file remains used by another owner."
+  },
+  "offlineStorageFreed": "Freed {size}.",
+  "@offlineStorageFreed": {
+    "description": "Result after physically reclaiming bytes.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "offlineStorageFailed": "Could not manage this file. Stop playback and try again.",
+  "@offlineStorageFailed": {
+    "description": "Error when a local file cannot be managed or removed."
+  },
+  "offlineStorageEmpty": "No removable offline versions.",
+  "@offlineStorageEmpty": {
+    "description": "Empty state when no removable local files exist."
+  },
+  "offlineStorageUnused": "Unused files",
+  "@offlineStorageUnused": {
+    "description": "Heading for abandoned or detached local media files."
+  },
+  "offlineStorageLocalOnly": "Local-only tracks",
+  "@offlineStorageLocalOnly": {
+    "description": "Heading for standalone local tracks protected from deletion."
+  },
+  "offlineStorageLocalOnlyHint": "Remove a local-only track from Saved Tracks and every playlist before clearing its file here.",
+  "@offlineStorageLocalOnlyHint": {
+    "description": "Explains how to remove the independent collection references before deleting a local-only file."
+  },
+  "qualityDownloadSeparateVersion": "This source is not a verified match. The download belongs to this exact version, not the original recording.",
+  "@qualityDownloadSeparateVersion": {"description": "Explains independent storage of an unverified playing source."},
+  "downloadManagerTitle": "Downloads",
+  "@downloadManagerTitle": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerActiveCount": "{count} active",
+  "@downloadManagerActiveCount": {
+    "description": "Download manager label, status, or user-facing guidance.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadManagerWaitingCount": "{count} queued",
+  "@downloadManagerWaitingCount": {
+    "description": "Download manager label, status, or user-facing guidance.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadManagerCompletedCount": "{count} completed",
+  "@downloadManagerCompletedCount": {
+    "description": "Download manager label, status, or user-facing guidance.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadManagerForegroundHint": "Downloads continue while you browse the app. The operating system may pause them when the app is in the background.",
+  "@downloadManagerForegroundHint": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerEmpty": "No downloads yet. Start from a track’s quality menu.",
+  "@downloadManagerEmpty": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerQueued": "Queued",
+  "@downloadManagerQueued": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerDownloading": "Downloading",
+  "@downloadManagerDownloading": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerCancelling": "Cancelling…",
+  "@downloadManagerCancelling": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerCompleted": "Completed",
+  "@downloadManagerCompleted": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerFailed": "Failed",
+  "@downloadManagerFailed": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerDuplicate": "This quality already has a queued or active download.",
+  "@downloadManagerDuplicate": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerFull": "The queue is full. Wait for a download to finish.",
+  "@downloadManagerFull": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerClear": "Clear finished history",
+  "@downloadManagerClear": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerDismiss": "Remove from history",
+  "@downloadManagerDismiss": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerSizePair": "{received} / {total} MB",
+  "@downloadManagerSizePair": {
+    "description": "Download manager label, status, or user-facing guidance.",
+    "placeholders": {
+      "received": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadManagerSpeed": "{speed} MB/s",
+  "@downloadManagerSpeed": {
+    "description": "Download manager label, status, or user-facing guidance.",
+    "placeholders": {
+      "speed": {
+        "type": "String"
+      }
+    }
+  },
+  "downloadManagerChunks": "{done}/{total} segments",
+  "@downloadManagerChunks": {
+    "description": "Download manager label, status, or user-facing guidance.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadManagerHttp": "The server returned HTTP {status}. Check the link or try a fresh authorized URL.",
+  "@downloadManagerHttp": {
+    "description": "Download manager label, status, or user-facing guidance.",
+    "placeholders": {
+      "status": {
+        "type": "int"
+      }
+    }
+  },
+  "downloadManagerNetwork": "Connection interrupted or timed out. Try again.",
+  "@downloadManagerNetwork": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerUnsupported": "The response is not supported complete, clear audio/video. Check the actual file or playlist.",
+  "@downloadManagerUnsupported": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "downloadManagerFile": "The file was incomplete or could not be stored.",
+  "@downloadManagerFile": {
+    "description": "Download manager label, status, or user-facing guidance."
+  },
+  "offlineStoragePlaybackBusy": "Wait until playback finishes switching, then try again.",
+  "@offlineStoragePlaybackBusy": {
+    "description": "Explanation and action for safe offline file deletion while playback is active."
+  },
+  "offlineStorageStopConfirm": "This version belongs to an active local playback session. Stop playback and remove it? Shared files and other tracks are preserved.",
+  "@offlineStorageStopConfirm": {
+    "description": "Explanation and action for safe offline file deletion while playback is active."
+  },
+  "offlineStorageStopDelete": "Stop and delete",
+  "@offlineStorageStopDelete": {
+    "description": "Explanation and action for safe offline file deletion while playback is active."
+  },
+  "downloadManagerRetrySave": "Retry saving to Library",
+  "@downloadManagerRetrySave": {"description": "Retry collection publication without downloading the already stored file again."}
 }

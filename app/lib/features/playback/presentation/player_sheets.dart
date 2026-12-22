@@ -1,4 +1,5 @@
 import '../../library/application/local_track_attachments.dart';
+import '../../library/presentation/offline_storage_manager.dart';
 import '../../library/domain/local_track_attachment.dart';
 import '../../library/domain/local_track_reference.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,9 @@ import '../application/playback_discovery.dart';
 import '../application/playback_selection.dart';
 import '../domain/playback_backend.dart';
 import 'playback_controls.dart';
+import 'download_quality_dialog.dart';
+import '../../library/domain/library_entry.dart';
+import '../../../core/provider_policy/provider_selection.dart';
 import 'source_discovery_panel.dart';
 
 Future<void> _openPlayerSheet(BuildContext context, Widget child) async {
@@ -173,6 +177,7 @@ class _QualityPicker extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // Playback position and buffering ticks do not change the quality list.
     final view = ref.watch(playbackControllerProvider.select((state) => (
+      request: state.request,
       quality: state.quality,
       qualities: state.qualities,
       pendingQuality: state.pendingQuality,
@@ -183,12 +188,69 @@ class _QualityPicker extends ConsumerWidget {
       switchingSource: state.switchingSource,
       recovering: state.recovering,
       qualitySwitchFailed: state.qualitySwitchFailed,
+      rejectedQuality: state.rejectedQuality,
+      rejectedSource: state.rejectedSource,
+      sourceIssue: state.sourceIssue,
     )));
     final controller = ref.read(playbackControllerProvider.notifier);
     final l = AppLocalizations.of(context)!;
     final current = view.quality;
+    final request = view.request;
+    final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value ?? const <String,String>{};
+    final target = request == null ? null : qualityDownloadTargetFor(request);
+    final anchors = target != null ? attachmentAnchors(target.item)
+        : request == null || request.possible ? const <LibraryReference>[]
+        : attachmentAnchors(request.item);
+    final onlineAnchor = target?.anchor;
+    String linkedLabel(AttachmentQualitySlot slot) => [
+      providerNames[slot.provider] ?? slot.provider,
+      playbackQualityLabel(context, PlaybackQuality(
+        mode: slot.mode == 'video' ? PlaybackMode.video : PlaybackMode.audio,
+        codec: slot.codec, bitrate: slot.bitrate, height: slot.height, hls: slot.isHls, renditionId: slot.renditionId, distinguishRendition: slot.renditionId != null,
+      )),
+    ].join(' · ');
     final enabled = view.phase == PlaybackPhase.active && !view.switchingQuality &&
         !view.switchingSource && !view.recovering;
+    Widget qualityRow(PlaybackQuality quality) {
+      final selected = identical(current, quality) && view.ready &&
+          view.phase == PlaybackPhase.active;
+      final slot = onlineAnchor == null || !quality.downloadEligible ? null : AttachmentQualitySlot(
+        onlineAnchor.provider, onlineAnchor.url, quality.mode.name,
+        quality.codec, quality.bitrate, quality.height, renditionId: quality.renditionId,
+      );
+      final anchor = slot == null ? null :
+          anchors.where((a) => attachments.containsKey(attachmentQualityKey(a.key, slot.id))).firstOrNull ??
+          anchors.where((a) => attachments.containsKey(a.key)).firstOrNull ?? onlineAnchor;
+      final downloaded = slot == null || anchor == null ? null :
+          attachments[attachmentQualityKey(anchor.key, slot.id)];
+      final links = quality.localReference == null || request == null ? const <AttachmentQualitySlot>[] :
+          qualitySlotsForFile(request.item, attachments, quality.localReference!);
+      return ListTile(
+        key: ObjectKey(quality),
+        title: Text(playbackQualityLabel(context, quality)),
+        subtitle: links.isNotEmpty ? Text(links.map((s) => l.qualityDownloadLinked(linkedLabel(s))).join('\n'))
+            : downloaded != null ? Text(l.qualityDownloadAvailable) : null,
+        selected: selected,
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (selected) const Icon(AppIcons.checkCircle),
+          if (downloaded != null && request != null && target?.separate != true)
+            IconButton(icon: const Icon(AppIcons.localAudio),
+              tooltip: l.qualityDownloadAvailable,
+              onPressed: () => controller.switchSource(localTrackProvider, downloaded)),
+          if (slot != null && anchor != null && request != null && target != null)
+            IconButton(key: ValueKey(('download-quality', slot.id)),
+              tooltip: l.qualityDownload,
+              icon: const Icon(AppIcons.downloadSimple),
+              onPressed: () => openQualityDownload(context, item: target.item,
+                anchor: anchor, slot: slot, label: linkedLabel(slot),
+                separateVersion: target.separate,
+                initialLink: controller.extractedLinkForQuality(request, quality)?.toString())),
+        ]),
+        onTap: enabled && !identical(current, quality)
+            ? () => controller.switchQuality(quality) : null,
+      );
+    }
+
     final audio = view.qualities.where((q) => q.mode == PlaybackMode.audio).toList();
     final video = view.qualities.where((q) => q.mode == PlaybackMode.video).toList();
     return _SheetBody(title: l.quality, clampOnIos: true, child: Column(
@@ -200,6 +262,25 @@ class _QualityPicker extends ConsumerWidget {
           Text(l.qualityTarget(playbackQualityLabel(context, target))),
         CatalogProgress(active: view.switchingQuality),
         if (view.qualitySwitchFailed) Text(l.couldNotSwitchQuality),
+        if (view.rejectedQuality case final quality?)
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(l.sourceTimelineMismatch),
+            TextButton(onPressed: enabled ? () => controller.switchQuality(quality, restart: true) : null,
+              child: Text(l.sourceRestart)),
+          ]),
+        if (view.rejectedSource case final source? when source.provider == localTrackProvider &&
+            request != null && view.sourceIssue == SourceSwitchIssue.timelineMismatch &&
+            localQualityReferences(request.item, attachments).contains(source.url))
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(l.sourceTimelineMismatch),
+            TextButton(onPressed: enabled ? () => controller.switchSource(source.provider, source.url, restart: true) : null,
+              child: Text(l.sourceRestart)),
+          ]),
+        if (anchors.any((a) => attachments.containsKey(a.key)))
+          Align(alignment: AlignmentDirectional.centerStart, child: TextButton.icon(
+            onPressed: () => openOfflineStorageManager(context, anchors: anchors.map((a) => a.key).toSet()),
+            icon: const Icon(AppIcons.database), label: Text(l.offlineStorageTitle),
+          )),
         const SizedBox(height: BrandSpace.md),
         for (final (title, icon, choices) in [
           (l.qualityMusic, AppIcons.headphones, audio),
@@ -208,17 +289,7 @@ class _QualityPicker extends ConsumerWidget {
           Row(children: [Icon(icon), const SizedBox(width: BrandSpace.sm),
             Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium))]),
           if (choices.isEmpty && icon == AppIcons.videoCamera) Text(l.noCompatibleVideo),
-          for (final quality in choices)
-            ListTile(
-              key: ObjectKey(quality),
-              title: Text(playbackQualityLabel(context, quality)),
-              selected: identical(current, quality) && view.ready &&
-                  view.phase == PlaybackPhase.active,
-              trailing: identical(current, quality) && view.ready &&
-                  view.phase == PlaybackPhase.active ? const Icon(AppIcons.checkCircle) : null,
-              onTap: enabled && !identical(current, quality)
-                  ? () => controller.switchQuality(quality) : null,
-            ),
+          for (final quality in choices) qualityRow(quality),
           const SizedBox(height: BrandSpace.md),
         ],
       ],

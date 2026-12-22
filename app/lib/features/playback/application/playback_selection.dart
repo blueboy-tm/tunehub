@@ -2,6 +2,9 @@ import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import '../../media_extraction/application/media_extractor.dart';
 import '../../library/domain/local_track_reference.dart';
+import '../../library/domain/library_entry.dart';
+import '../../library/domain/local_track_attachment.dart';
+import '../../library/domain/pasted_track_link.dart';
 import '../../media_extraction/domain/extracted_media.dart';
 import '../domain/playback_backend.dart';
 import '../domain/quality_policy.dart';
@@ -42,13 +45,20 @@ PlaybackSource? selectPlaybackSource(MusicItem item, ProviderSelection policy) {
 
 /// Only primary exact links of the current recording are candidates.
 /// A caller must pass the committed or anchor-compatible projected item.
-List<PlaybackSource> verifiedPlaybackSources(MusicItem item, ProviderSelection policy) =>
-    item.kind != MusicKind.track || item.source['candidate'] == true ||
+List<PlaybackSource> verifiedPlaybackSources(
+  MusicItem item,
+  ProviderSelection policy,
+) =>
+    item.kind != MusicKind.track ||
+        item.source['candidate'] == true ||
         (item.matchStatus?.startsWith('possible') ?? false)
     ? const []
-    : [for (final provider in [localTrackProvider, ...policy.priority])
-        if (item.links[provider] case final String url)
-          if (canPlaySource(provider, url, policy.enabled)) PlaybackSource(provider, url)];
+    : [
+        for (final provider in [localTrackProvider, ...policy.priority])
+          if (item.links[provider] case final String url)
+            if (canPlaySource(provider, url, policy.enabled))
+              PlaybackSource(provider, url),
+      ];
 
 /// The same stored asset may be an attachment for multiple recordings.
 /// Only a standalone local track is identified by its file reference alone.
@@ -56,16 +66,19 @@ bool sharesPlaybackIdentity(MusicItem first, MusicItem second) {
   if (first.kind != MusicKind.track || second.kind != MusicKind.track) {
     return false;
   }
-  final firstLocalOnly = first.links.length == 1 &&
-      first.links.containsKey(localTrackProvider);
-  final secondLocalOnly = second.links.length == 1 &&
-      second.links.containsKey(localTrackProvider);
+  final firstLocalOnly =
+      first.links.length == 1 && first.links.containsKey(localTrackProvider);
+  final secondLocalOnly =
+      second.links.length == 1 && second.links.containsKey(localTrackProvider);
   if (firstLocalOnly || secondLocalOnly) {
-    return firstLocalOnly && secondLocalOnly &&
+    return firstLocalOnly &&
+        secondLocalOnly &&
         first.links[localTrackProvider] == second.links[localTrackProvider];
   }
-  return first.links.entries.any((link) =>
-      link.key != localTrackProvider && second.links[link.key] == link.value);
+  return first.links.entries.any(
+    (link) =>
+        link.key != localTrackProvider && second.links[link.key] == link.value,
+  );
 }
 
 bool matchesPlaybackRow(MusicItem row, PlaybackRequest? request) {
@@ -82,37 +95,101 @@ bool matchesPlaybackRow(MusicItem row, PlaybackRequest? request) {
 
 /// Exact enabled primary URL overlap, not title or artwork. Used by the
 /// source picker to scope a session to a selected item.
-bool samePlaybackRecording(MusicItem first, MusicItem second, ProviderSelection policy) =>
-    first.kind == MusicKind.track && second.kind == MusicKind.track &&
-    first.source['candidate'] != true && second.source['candidate'] != true &&
+bool samePlaybackRecording(
+  MusicItem first,
+  MusicItem second,
+  ProviderSelection policy,
+) =>
+    first.kind == MusicKind.track &&
+    second.kind == MusicKind.track &&
+    first.source['candidate'] != true &&
+    second.source['candidate'] != true &&
     !(first.matchStatus?.startsWith('possible') ?? false) &&
     !(second.matchStatus?.startsWith('possible') ?? false) &&
     sharesPlaybackIdentity(first, second) &&
-    first.links.entries.any((link) => (link.key == localTrackProvider
-            ? first.links.length == 1 && second.links.length == 1
-            : policy.enabled.contains(link.key) ||
-                first.links[localTrackProvider] != null &&
-                    first.links[localTrackProvider] == second.links[localTrackProvider]) &&
-        second.links[link.key] == link.value);
+    first.links.entries.any(
+      (link) =>
+          (link.key == localTrackProvider
+              ? first.links.length == 1 && second.links.length == 1
+              : policy.enabled.contains(link.key) ||
+                    first.links[localTrackProvider] != null &&
+                        first.links[localTrackProvider] ==
+                            second.links[localTrackProvider]) &&
+          second.links[link.key] == link.value,
+    );
 
 /// Duration agreement is necessary, not proof of recording identity.
 /// Unknown or materially different timelines require an explicit restart.
-bool compatiblePlaybackTimeline(PlaybackSnapshot previous, PlaybackSnapshot next) =>
-    previous.duration > Duration.zero && next.duration > Duration.zero &&
+bool compatiblePlaybackTimeline(
+  PlaybackSnapshot previous,
+  PlaybackSnapshot next,
+) =>
+    previous.duration > Duration.zero &&
+    next.duration > Duration.zero &&
     (previous.duration - next.duration).inMilliseconds.abs() <= 1000 &&
     previous.position <= next.duration;
 
 /// A known enabled reference is required; no global name-only search.
 /// Explicit candidates are never resolved into a different recording.
 bool canResolvePlaybackMetadata(MusicItem item, ProviderSelection policy) =>
-    item.kind == MusicKind.track && item.source['candidate'] != true &&
+    item.kind == MusicKind.track &&
+    item.source['candidate'] != true &&
     !(item.matchStatus?.startsWith('possible') ?? false) &&
     item.links.keys.any(policy.enabled.contains) &&
     policy.enabled.any((p) => !item.links.containsKey(p));
 
 bool canDiscoverPlayback(MusicItem item, ProviderSelection policy) =>
     canResolvePlaybackMetadata(item, policy) &&
-    const {'YM', 'Y', 'SC'}.any((p) => policy.enabled.contains(p) && !item.links.containsKey(p));
+    const {
+      'YM',
+      'Y',
+      'SC',
+    }.any((p) => policy.enabled.contains(p) && !item.links.containsKey(p));
+
+/// Downloads from an unverified candidate belong to the exact playing
+/// provider page, not the original queue recording or another candidate.
+typedef QualityDownloadTarget = ({
+  MusicItem item,
+  LibraryReference anchor,
+  bool separate,
+});
+
+QualityDownloadTarget? qualityDownloadTargetFor(PlaybackRequest request) {
+  final source = request.source;
+  final item = request.item;
+  if (item.kind != MusicKind.track ||
+      !const {'YM', 'Y', 'SC'}.contains(source.provider)) {
+    return null;
+  }
+  // The same validated parser used for manual link import canonicalizes
+  // tracking/query variations without following any redirect.
+  final anchor = parsePastedTrackLink(source.url);
+  final itemLink = item.links[source.provider];
+  if (anchor == null ||
+      anchor.provider != source.provider ||
+      itemLink == null ||
+      parsePastedTrackLink(itemLink)?.key != anchor.key) {
+    return null;
+  }
+  if (!request.possible &&
+      attachmentAnchors(item).any((a) => a.key == anchor.key)) {
+    return (item: item, anchor: anchor, separate: false);
+  }
+  final artwork = item.source['artwork'];
+  final exactArtwork = artwork is Map ? artwork[source.provider] : null;
+  // Strip all other links, candidate flags, aliases and any identity evidence.
+  // The exact page can be saved in its own right; no cross-source promotion.
+  final isolated = MusicItem(
+    kind: MusicKind.track,
+    name: item.name,
+    artists: item.artists,
+    links: {anchor.provider: anchor.url},
+    source: {
+      if (exactArtwork != null) 'artwork': {anchor.provider: exactArtwork},
+    },
+  );
+  return (item: isolated, anchor: anchor, separate: true);
+}
 
 /// An eligible rendition and, for a video-only source, its matching audio
 /// from the same extraction. Each stream is relayed independently.
@@ -150,14 +227,22 @@ List<PlaybackVariant> playbackVariants(
   final formats = media.formats.where((f) => _playable(f, now)).toList();
   final audioOnly =
       formats
-          .where((f) => f.kind == MediaFormatKind.audio && _hasAudio(f) &&
-              profile.supportsAudio(_audioCodec(f), hls: f.isHls))
+          .where(
+            (f) =>
+                f.kind == MediaFormatKind.audio &&
+                _hasAudio(f) &&
+                profile.supportsAudio(_audioCodec(f), hls: f.isHls),
+          )
           .toList()
         ..sort(_compareAudio);
   final fallbackAudio =
       formats
-          .where((f) => f.kind == MediaFormatKind.combined && _hasAudio(f) &&
-              profile.supportsAudio(_audioCodec(f), hls: f.isHls))
+          .where(
+            (f) =>
+                f.kind == MediaFormatKind.combined &&
+                _hasAudio(f) &&
+                profile.supportsAudio(_audioCodec(f), hls: f.isHls),
+          )
           .toList()
         ..sort(
           (a, b) => (_bitrate(a, audio: false) ?? double.infinity).compareTo(
@@ -173,26 +258,37 @@ List<PlaybackVariant> playbackVariants(
           mode: PlaybackMode.audio,
           codec: _audioCodec(f),
           bitrate: _bitrate(f, audio: true),
+          hls: f.isHls,
+          renditionId: _stableRenditionId(f),
         ),
         f,
       ),
   ];
-  final preferredAudio = preferQuality(variants, preference);
+  final preferredAudio = preferQuality(
+    _distinguishRenditions(variants),
+    preference,
+  );
   if (!video) return preferredAudio;
 
-  final directAudio = preferredAudio.map((v) => v.format)
-      .where((f) => f.kind == MediaFormatKind.audio && !f.isHls).firstOrNull;
+  final directAudio = preferredAudio
+      .map((v) => v.format)
+      .where((f) => f.kind == MediaFormatKind.audio && !f.isHls)
+      .firstOrNull;
   final videos = <PlaybackVariant>[];
   for (final f in formats) {
     final codec = _videoCodec(f);
     final height = f.raw['height'];
-    if (codec == null || height is! int || !profile.supportsVideo(codec, height)) {
+    if (codec == null ||
+        height is! int ||
+        !profile.supportsVideo(codec, height)) {
       continue;
     }
     final separate =
         f.kind == MediaFormatKind.video && !f.isHls && directAudio != null;
-    if (!separate && !(f.kind == MediaFormatKind.combined && _hasAudio(f) &&
-        profile.supportsAudio(_audioCodec(f), hls: f.isHls))) {
+    if (!separate &&
+        !(f.kind == MediaFormatKind.combined &&
+            _hasAudio(f) &&
+            profile.supportsAudio(_audioCodec(f), hls: f.isHls))) {
       continue;
     }
     videos.add(
@@ -202,6 +298,8 @@ List<PlaybackVariant> playbackVariants(
           codec: codec,
           bitrate: _bitrate(f, audio: false),
           height: height,
+          hls: f.isHls,
+          renditionId: _stableRenditionId(f),
         ),
         f,
         audio: separate ? directAudio : null,
@@ -218,21 +316,82 @@ List<PlaybackVariant> playbackVariants(
     return (b.quality.bitrate ?? 0).compareTo(a.quality.bitrate ?? 0);
   });
   final heights = <int>{};
-  return [...preferredAudio, ...preferQuality(
-      videos.where((v) => heights.add(v.quality.height!)).toList(), preference)];
+  return [
+    ...preferredAudio,
+    ...preferQuality(
+      _distinguishRenditions(
+        videos.where((v) => heights.add(v.quality.height!)).toList(),
+      ),
+      preference,
+    ),
+  ];
+}
+
+String? _stableRenditionId(MediaFormat format) =>
+    RegExp(r'^[A-Za-z0-9_.-]{1,48}$').hasMatch(format.id)
+    ? (format.isHls ? format.id : 'direct:${format.id}')
+    : null;
+
+List<PlaybackVariant> _distinguishRenditions(List<PlaybackVariant> variants) {
+  bool sameLabel(PlaybackQuality a, PlaybackQuality b) =>
+      a.mode == b.mode &&
+      a.codec == b.codec &&
+      a.bitrate?.round() == b.bitrate?.round() &&
+      a.height == b.height &&
+      a.hls == b.hls;
+  return [
+    for (final v in variants)
+      if (variants
+              .where((other) => sameLabel(v.quality, other.quality))
+              .length >
+          1)
+        PlaybackVariant(
+          PlaybackQuality(
+            mode: v.quality.mode,
+            codec: v.quality.codec,
+            bitrate: v.quality.bitrate,
+            height: v.quality.height,
+            hls: v.quality.hls,
+            renditionId: v.quality.renditionId,
+            distinguishRendition: true,
+            downloadEligible:
+                v.quality.renditionId != null &&
+                variants
+                        .where(
+                          (other) =>
+                              sameLabel(v.quality, other.quality) &&
+                              v.quality.renditionId ==
+                                  other.quality.renditionId,
+                        )
+                        .length ==
+                    1,
+          ),
+          v.format,
+          audio: v.audio,
+        )
+      else
+        v,
+  ];
 }
 
 /// Rank only known eligible choices; the preference is not a hard bandwidth
 /// guarantee. If no candidate fits, choose the lowest known eligible cost,
 /// then unknown metadata in its existing deterministic order.
-List<PlaybackVariant> preferQuality(List<PlaybackVariant> variants, QualityPreference preference) {
-  if (preference == QualityPreference.best || variants.length < 2) return variants;
+List<PlaybackVariant> preferQuality(
+  List<PlaybackVariant> variants,
+  QualityPreference preference,
+) {
+  if (preference == QualityPreference.best || variants.length < 2) {
+    return variants;
+  }
   final audio = variants.first.quality.mode == PlaybackMode.audio;
   final cap = audio
       ? (preference == QualityPreference.balanced ? 160 : 96)
       : (preference == QualityPreference.balanced ? 720 : 360);
   num? cost(PlaybackVariant v) => audio ? v.quality.bitrate : v.quality.height;
-  final preferred = variants.where((v) => cost(v) != null && cost(v)! <= cap).firstOrNull;
+  final preferred = variants
+      .where((v) => cost(v) != null && cost(v)! <= cap)
+      .firstOrNull;
   // Stable fallback: ties retain the best-quality ranking.
   PlaybackVariant? lowest;
   for (final variant in variants) {

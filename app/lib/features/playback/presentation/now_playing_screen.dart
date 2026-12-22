@@ -1,4 +1,5 @@
 import '../../library/application/local_track_attachments.dart';
+import '../../library/presentation/download_manager_page.dart';
 import '../../library/domain/local_track_attachment.dart';
 import '../../settings/application/provider_policy_controller.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,7 @@ import 'package:tunehub_app/features/library/presentation/add_to_collection.dart
 import 'package:tunehub_app/shared/navigation/navigation.dart';
 import 'queue_sheet.dart';
 import '../application/playback_controller.dart';
+import '../application/playback_selection.dart';
 import '../application/playback_discovery.dart';
 import '../domain/playback_backend.dart';
 import 'playback_controls.dart';
@@ -104,6 +106,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       appBar: AppBar(
         title: Text(l.nowPlaying),
         actions: [
+          const DownloadManagerButton(),
           AddToCollectionButton(
             item: request.possible ? request.item : item,
             preferredProvider: request.source.provider,
@@ -278,7 +281,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       ),
                     ),
                   const SizedBox(height: BrandSpace.lg),
-                  if (local)
+                  if (local && view.qualities.length <= 1 && !view.qualities.any((q) => q.mode == PlaybackMode.video) &&
+                      (attachments == null || request.item.links.length == 1 ||
+                        !view.qualities.any((q) => q.localReference != null &&
+                          qualitySlotsForFile(item, attachments, q.localReference!).isNotEmpty)))
                     _PlayerSettingsSurface(
                       child: ListTile(
                         leading: const Icon(AppIcons.localAudio),
@@ -484,7 +490,9 @@ class _StreamOptions extends StatelessWidget {
             value: Row(
               key: const Key('now-playing-current-source'),
               children: [
-                ProviderMark(provider: request.source.provider),
+                if (request.source.provider == localTrackProvider)
+                  const Icon(AppIcons.localAudio)
+                else ProviderMark(provider: request.source.provider),
                 const SizedBox(width: BrandSpace.xs),
                 Expanded(child: Text(playbackProvider(context, request))),
               ],
@@ -506,6 +514,10 @@ class _StreamOptions extends StatelessWidget {
                     ? l.qualityTarget(playbackQualityLabel(context, quality))
                     : playbackQualityLabel(context, quality),
               ),
+              trailing: qualityDownloadTargetFor(request) != null
+                  ? Tooltip(message: l.qualityDownload,
+                      child: const Icon(AppIcons.downloadSimple, key: Key('open-download-quality-picker')))
+                  : null,
               onTap: () => openQualityPicker(context),
             ),
           ],
@@ -522,11 +534,13 @@ class _StreamOptionRow extends StatelessWidget {
     required this.label,
     required this.value,
     required this.onTap,
+    this.trailing,
   });
   final Icon icon;
   final String label;
   final Widget value;
   final VoidCallback onTap;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -564,7 +578,7 @@ class _StreamOptionRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: BrandSpace.sm),
-                  Icon(AppIcons.forward(context), size: 16),
+                  trailing ?? Icon(AppIcons.forward(context), size: 16),
                 ],
               ),
             ),

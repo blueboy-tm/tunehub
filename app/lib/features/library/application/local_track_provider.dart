@@ -11,8 +11,21 @@ Future<LocalTrackStore> appLocalTrackStore() async {
   return LocalTrackStore(Directory('${support.path}/imported-audio'));
 }
 
+Future<LocalTrackStore>? _foregroundStore;
+Future<LocalTrackStore> _openForegroundStore() async {
+  final store = await appLocalTrackStore();
+  await store.recoverStaging();
+  return store;
+}
+
 final localTrackStoreProvider = FutureProvider<LocalTrackStore>(
-  (ref) => appLocalTrackStore(),
+  (ref) => _foregroundStore ??= _openForegroundStore().catchError((
+    Object error,
+    StackTrace stack,
+  ) {
+    _foregroundStore = null;
+    Error.throwWithStackTrace(error, stack);
+  }),
 );
 
 final localTrackArtworkProvider = FutureProvider.autoDispose

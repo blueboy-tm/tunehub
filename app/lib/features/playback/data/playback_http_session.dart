@@ -32,15 +32,19 @@ class PlaybackHttpSession {
   bool _closed = false;
   bool _requestedInitialMedia = false;
   bool _initialFormatForbidden = false;
+  bool _upstreamAccessDenied = false;
   DateTime? _transientUpstreamAt;
   bool takeTransientUpstream() {
     final at = _transientUpstreamAt;
     _transientUpstreamAt = null;
-    return at != null && DateTime.now().difference(at) < const Duration(seconds: 3);
+    return at != null &&
+        DateTime.now().difference(at) < const Duration(seconds: 3);
   }
+
   late final Uri playerUrl;
 
   bool get initialFormatForbidden => _initialFormatForbidden;
+  bool get upstreamAccessDenied => _upstreamAccessDenied;
 
   /// The injected client is owned by the session, including on startup failure.
   static Future<PlaybackHttpSession> start(
@@ -223,6 +227,98 @@ class PlaybackHttpSession {
     }
   }
 
+  /// A plain rejection of the very first direct media GET is distinct
+  /// from an authentication or human-verification challenge. Inspect only a
+  /// bounded error prefix in memory; never log or forward the error payload.
+  Future<bool> _isPlainMediaRejection(HttpClientResponse response) async {
+    final stream = StreamIterator<List<int>>(response);
+    const limit = 8 * 1024;
+    try {
+      if (response.headers['www-authenticate']?.isNotEmpty == true ||
+          response.headers['proxy-authenticate']?.isNotEmpty == true ||
+          response.headers['cf-mitigated']?.any(
+                (h) => h.toLowerCase().contains('challenge'),
+              ) ==
+              true ||
+          response.contentLength > limit) {
+        return false;
+      }
+      final data = BytesBuilder(copy: false);
+      final timer = Stopwatch()..start();
+      while (true) {
+        final remaining = const Duration(seconds: 2) - timer.elapsed;
+        if (remaining <= Duration.zero) return false;
+        if (!await stream.moveNext().timeout(remaining)) break;
+        final chunk = stream.current;
+        if (chunk.length + data.length > limit) return false;
+        data.add(chunk);
+      }
+      final value = utf8
+          .decode(data.takeBytes(), allowMalformed: true)
+          .toLowerCase();
+      const challenges = [
+        'captcha',
+        'not a bot',
+        'not a robot',
+        'verify you are human',
+        'bot verification',
+        'confirm your age',
+        'age verification',
+        'authentication required',
+        'sign in to confirm',
+        'sign in to continue',
+        'challenge-platform',
+        'cf-chl-',
+        'account verification',
+        'please log in',
+        'please login',
+        'log in to',
+        'login required',
+        'sign in required',
+        'not authorized',
+        'not authorised',
+        'permission denied',
+        'access restricted',
+        'ip blocked',
+        'rate limit',
+      ];
+      if (challenges.any(value.contains)) return false;
+      // A readable 403 is not proof that media credentials are stale. Only
+      // explicit expiry messages or a bare rejection of an identified signed media URL qualify.
+      const expiration = [
+        'url has expired',
+        'url expired',
+        'signature has expired',
+        'signature expired',
+        'token has expired',
+        'token expired',
+        'request has expired',
+        'request expired',
+        'expired signature',
+        'expired url',
+        'expired token',
+      ];
+      if (expiration.any(value.contains)) return true;
+      final url = _format.url;
+      final host = url.host.toLowerCase();
+      final expires = int.tryParse(url.queryParameters['expire'] ?? '');
+      final signed = url.queryParameters.keys.any(
+        const {'sig', 'lsig', 'signature'}.contains,
+      );
+      return (value.trim().isEmpty || value.trim() == 'forbidden') &&
+          (host == 'googlevideo.com' || host.endsWith('.googlevideo.com')) &&
+          url.path == '/videoplayback' &&
+          signed &&
+          expires != null &&
+          expires > 0;
+    } on Exception {
+      // Do not guess that an uninspectable denial is refreshable.
+      return false;
+    } finally {
+      await stream.cancel();
+    }
+  }
+
   Future<void> _serveMedia(
     HttpRequest incoming,
     Uri target,
@@ -244,15 +340,24 @@ class PlaybackHttpSession {
         return;
       }
       if (initialMedia) {
-        _initialFormatForbidden = response.statusCode == HttpStatus.forbidden;
+        switchTrace(
+          'relay_initial_response',
+          () => 'status=${response.statusCode} hls=${_format.isHls}',
+        );
+        _initialFormatForbidden = false;
       }
       final outgoing = incoming.response;
       // Only explicit temporary server failures qualify for automatic recovery.
       // Never classify authorization, rate limits or access denial as transient.
       _transientUpstreamAt = const {502, 503, 504}.contains(response.statusCode)
-          ? DateTime.now() : null;
+          ? DateTime.now()
+          : null;
       outgoing.statusCode = response.statusCode;
       if (!const {200, 206}.contains(response.statusCode)) {
+        switchTrace(
+          'relay_http_failure',
+          () => 'status=${response.statusCode} initial=$initialMedia',
+        );
         debugDiagnostic(
           'relay.upstream_response',
           () =>
@@ -262,7 +367,21 @@ class PlaybackHttpSession {
         if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
           _copyHeader(response, outgoing, HttpHeaders.contentRangeHeader);
         }
-        await response.listen(null).cancel();
+        if (response.statusCode == HttpStatus.forbidden &&
+            initialMedia &&
+            !_format.isHls) {
+          _initialFormatForbidden = await _isPlainMediaRejection(response);
+          _upstreamAccessDenied = !_initialFormatForbidden;
+          switchTrace(
+            'relay_403_classification',
+            () => 'initial_media=true refreshable=$_initialFormatForbidden',
+          );
+        } else {
+          if (const {401, 403, 407}.contains(response.statusCode)) {
+            _upstreamAccessDenied = true;
+          }
+          await response.listen(null).cancel();
+        }
         return;
       }
       final contentType =

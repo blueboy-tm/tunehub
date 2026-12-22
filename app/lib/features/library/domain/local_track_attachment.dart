@@ -1,9 +1,173 @@
+import 'dart:convert';
+
 import 'package:tunehub_core/tunehub_core.dart';
 
 import 'library_entry.dart';
 import 'local_track_reference.dart';
 
 typedef TrackAttachments = Map<String, String>;
+
+/// A quality slot belongs to the user's chosen exact track anchor, not a URL
+/// supplied by the downloader. The URL is never persisted.
+String attachmentQualityPrefix(String anchorKey) =>
+    'quality:${base64Url.encode(utf8.encode(anchorKey))}:';
+
+String attachmentQualityKey(String anchorKey, String slot) =>
+    '${attachmentQualityPrefix(anchorKey)}${base64Url.encode(utf8.encode(slot))}';
+
+String attachmentManualKey(String anchorKey) =>
+    'manual:${base64Url.encode(utf8.encode(anchorKey))}';
+
+class OfflineAttachmentVersion {
+  const OfflineAttachmentVersion(this.anchorKey, this.reference, this.slot);
+  final String anchorKey, reference;
+  final AttachmentQualitySlot? slot;
+  String get key => slot == null
+      ? attachmentManualKey(anchorKey)
+      : attachmentQualityKey(anchorKey, slot!.id);
+}
+
+/// Expose each actual slot, not the synthetic primary alias used for playback.
+List<OfflineAttachmentVersion> offlineAttachmentVersions(TrackAttachments map) {
+  final result = <OfflineAttachmentVersion>[];
+  for (final entry in map.entries.where((e) => e.key.startsWith('quality:'))) {
+    final parts = entry.key.split(':');
+    if (parts.length != 3) continue;
+    try {
+      final anchor = utf8.decode(base64Url.decode(parts[1]));
+      final slot = AttachmentQualitySlot.parse(
+        utf8.decode(base64Url.decode(parts[2])),
+      );
+      if (slot != null) {
+        result.add(OfflineAttachmentVersion(anchor, entry.value, slot));
+      }
+    } on FormatException {
+      // Invalid metadata isn't deletable via this projection.
+    }
+  }
+  for (final entry in map.entries.where((e) => e.key.startsWith('track:'))) {
+    final manual = map[attachmentManualKey(entry.key)];
+    if (manual != null ||
+        !result.any(
+          (v) => v.anchorKey == entry.key && v.reference == entry.value,
+        )) {
+      result.add(
+        OfflineAttachmentVersion(entry.key, manual ?? entry.value, null),
+      );
+    }
+  }
+  return result;
+}
+
+/// Metadata describes the selected online row, not the proven origin or
+/// measured bitrate of the user-supplied file.
+class AttachmentQualitySlot {
+  const AttachmentQualitySlot(
+    this.provider,
+    this.page,
+    this.mode,
+    this.codec,
+    this.bitrate,
+    this.height, {
+    this.renditionId,
+  });
+  final String provider, page, mode;
+  final String? codec;
+  final num? bitrate;
+  final int? height;
+  final String? renditionId;
+  // Legacy HLS identifiers never contain a colon. Direct IDs are namespaced.
+  bool get isHls => renditionId != null && !renditionId!.startsWith('direct:');
+
+  String get id => jsonEncode([
+    provider,
+    page,
+    mode,
+    codec,
+    bitrate?.round(),
+    height,
+    if (renditionId != null) renditionId,
+  ]);
+
+  static AttachmentQualitySlot? parse(String value) {
+    try {
+      final parts = jsonDecode(value);
+      if (parts is! List ||
+          (parts.length != 6 && parts.length != 7) ||
+          (parts.length == 7 && parts[6] is! String) ||
+          parts[0] is! String ||
+          parts[1] is! String ||
+          !const {'audio', 'video'}.contains(parts[2]) ||
+          (parts[3] != null && parts[3] is! String) ||
+          (parts[4] != null && parts[4] is! num) ||
+          (parts[5] != null && parts[5] is! int)) {
+        return null;
+      }
+      return AttachmentQualitySlot(
+        parts[0] as String,
+        parts[1] as String,
+        parts[2] as String,
+        parts[3] as String?,
+        parts[4] as num?,
+        parts[5] as int?,
+        renditionId: parts.length == 7 ? parts[6] as String : null,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+List<AttachmentQualitySlot> qualitySlotsForFile(
+  MusicItem item,
+  TrackAttachments map,
+  String file,
+) {
+  final prefixes = attachmentAnchors(
+    item,
+  ).map((a) => attachmentQualityPrefix(a.key)).toList();
+  final result = <String, AttachmentQualitySlot>{};
+  for (final entry in map.entries) {
+    if (entry.value != file) continue;
+    for (final prefix in prefixes) {
+      if (!entry.key.startsWith(prefix)) continue;
+      try {
+        final slot = AttachmentQualitySlot.parse(
+          utf8.decode(base64Url.decode(entry.key.substring(prefix.length))),
+        );
+        if (slot != null) result[slot.id] = slot;
+      } on FormatException {
+        // Ignore malformed slot metadata.
+      }
+    }
+  }
+  return result.values.toList(growable: false);
+}
+
+List<String> attachmentQualityFiles(
+  Iterable<String> keys,
+  TrackAttachments map,
+) {
+  final prefixes = keys.map(attachmentQualityPrefix).toList();
+  return {
+    for (final e in map.entries)
+      if (prefixes.any(e.key.startsWith) && localTrackKey(e.value) != null)
+        e.value,
+  }.toList(growable: false);
+}
+
+List<String> localQualityReferences(
+  MusicItem item,
+  TrackAttachments attachments,
+) {
+  final anchors = attachmentAnchors(item).map((a) => a.key).toList();
+  final primary = _unambiguousLocal(anchors, attachments);
+  if (primary == null) return const [];
+  return [
+    primary,
+    ...attachmentQualityFiles(anchors, attachments).where((f) => f != primary),
+  ];
+}
 
 /// Local associations are explicit personal choices, not evidence supplied
 /// to the service matcher. Never resolve a possible result by title.
@@ -112,7 +276,10 @@ MusicItem withoutAttachedAudio(MusicItem item) {
 
 /// A proven enrichment adds sources without replacing the user's original
 /// references or discarding artwork which is absent from the new response.
-MusicItem mergeAttachedTrackDiscovery(MusicItem attached, MusicItem discovered) {
+MusicItem mergeAttachedTrackDiscovery(
+  MusicItem attached,
+  MusicItem discovered,
+) {
   final links = {...discovered.links, ...attached.links};
   final previous = attached.source['artwork'];
   final incoming = discovered.source['artwork'];

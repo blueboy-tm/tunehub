@@ -1,9 +1,12 @@
 import '../../library/domain/local_track_reference.dart';
+import '../../library/domain/local_track_attachment.dart';
+import '../../library/application/local_track_attachments.dart';
 import 'package:flutter/material.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 import 'package:tunehub_app/features/artwork/application/artwork_access.dart';
 import 'package:tunehub_app/features/artwork/presentation/artwork_view.dart';
 import 'playback_controls.dart';
+import 'playback_error_labels.dart';
 import 'package:tunehub_app/core/provider_policy/provider_selection.dart';
 import 'package:tunehub_app/l10n/generated/app_localizations.dart';
 import 'package:tunehub_app/shared/widgets/brand_assets.dart';
@@ -34,6 +37,8 @@ class SourceDiscoveryPanel extends ConsumerWidget {
     if (item == null) return const SizedBox.shrink();
     final l = AppLocalizations.of(context)!;
     final request = playback.request;
+    final attachments = ref.watch(localTrackAttachmentsProvider).asData?.value ?? const <String,String>{};
+    final attachedFiles = localQualityReferences(item,attachments);
     final current = request?.source;
     final matches = matchesPlaybackRow(item, request);
     final candidateCurrent = request?.possible == true &&
@@ -151,10 +156,20 @@ class SourceDiscoveryPanel extends ConsumerWidget {
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(playback.sourceIssue == SourceSwitchIssue.timelineMismatch
                   ? l.sourceTimelineMismatch : l.sourceSwitchFailed),
-              if (canSelect && request?.source.provider != rejected.provider && verified.any((s) => s.provider == rejected.provider && s.url == rejected.url))
+              if (playback.sourceFailureCode case final code?)
+                Text(extractionErrorLabel(l, code)),
+              if (canSelect &&
+                  (request?.source.provider != rejected.provider || request?.source.url != rejected.url) &&
+                  (verified.any((s) => s.provider == rejected.provider && s.url == rejected.url) ||
+                   rejected.provider == localTrackProvider && attachedFiles.contains(rejected.url))) ...[
                 TextButton(onPressed: () => controller.switchSource(rejected.provider, rejected.url,
                     restart: playback.sourceIssue == SourceSwitchIssue.timelineMismatch),
                     child: Text(playback.sourceIssue == SourceSwitchIssue.timelineMismatch ? l.sourceRestart : l.retry)),
+                if (playback.sourceIssue == SourceSwitchIssue.unavailable &&
+                    request?.source.provider == localTrackProvider && rejected.provider != localTrackProvider)
+                  TextButton(onPressed: () => controller.switchSource(rejected.provider, rejected.url, restart: true),
+                      child: Text(l.sourceRestart)),
+              ],
             ]),
         ],
         if (standalone != null) sourceRow(standalone),

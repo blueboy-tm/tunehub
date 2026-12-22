@@ -28,6 +28,11 @@ class ExtractedMedia {
         extractedAt = DateTime.now().toUtc(),
         formats = List.unmodifiable([MediaFormat.localAudio(file, extension)]);
 
+  ExtractedMedia.localFormats(Iterable<MediaFormat> local)
+      : raw = const {}, warnings = const [], cookieFile = null,
+        extractedAt = DateTime.now().toUtc(),
+        formats = List.unmodifiable(local.where((f) => f.appOwnedFile != null));
+
   String? get title => raw['title'] as String?;
   String? get id => raw['id'] as String?;
   bool get previewOnly => formats.isNotEmpty && formats.every((f) => f.isPreview);
@@ -95,12 +100,22 @@ class MediaFormat {
       expiresAt = mediaUrlExpiry(url);
 
   // Extractor JSON cannot construct this format.
-  MediaFormat.localAudio(File file, String extension)
+  MediaFormat.localAudio(File file, String extension, {num? bitrate, String? reference, int? durationMs})
       : appOwnedFile = file, url = file.uri, expiresAt = null,
         httpHeaders = const {}, cookies = const [],
         raw = Map.unmodifiable({
           'format_id': 'local-audio', 'protocol': 'file', 'ext': extension,
-          'acodec': extension, 'vcodec': 'none',
+          'acodec': extension, 'vcodec': 'none', 'abr': ?bitrate,
+          'local_reference': ?reference, 'duration_ms': ?durationMs,
+        });
+
+  MediaFormat.localVideo(File file, String extension, int? height, {String? reference, bool hasAudio = true, int? durationMs})
+      : appOwnedFile = file, url = file.uri, expiresAt = null,
+        httpHeaders = const {}, cookies = const [],
+        raw = Map.unmodifiable({
+          'format_id': 'local-video', 'protocol': 'file', 'ext': extension,
+          'acodec': hasAudio ? 'unknown' : 'none', 'vcodec': 'unknown', 'height': ?height,
+          'local_reference': ?reference, 'duration_ms': ?durationMs,
         });
 
   String get id => raw['format_id']?.toString() ?? '';

@@ -12,6 +12,7 @@ enum AppPage {
   listeningHistory,
   diagnostics,
   nowPlaying,
+  downloads,
 }
 
 /// Routing contract. The composition root supplies page builders; shared

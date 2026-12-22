@@ -384,6 +384,34 @@ void main() {
   }
 
 
+  test('automatic queue bot confirmation moves to the next verified source without retrying the challenge', () async {
+    final attempts = <String>[];
+    final container = ProviderContainer(overrides: [
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+      playbackDiscoveryEntryProvider.overrideWithValue(null),
+      playbackResolverProvider.overrideWithValue((source) async {
+        attempts.add(source.provider);
+        if (source.provider == 'YM') throw const ExtractionException('bot_confirmation');
+        return media([format('251')]);
+      }),
+      playbackBackendFactoryProvider.overrideWithValue(FakeBackend.new),
+    ]);
+    addTearDown(container.dispose);
+    final controller = container.read(playbackControllerProvider.notifier);
+    final ready = Completer<PlaybackRequest>();
+    final listener = container.listen(playbackControllerProvider, (_, view) {
+      if (view.phase == PlaybackPhase.active && !ready.isCompleted) ready.complete(view.request!);
+    });
+    addTearDown(listener.close);
+    await controller.playCollection([track('Original', {'YM': ym, 'SC': sc}),
+      track('Next', {'SC': 'https://soundcloud.com/fixture/next'})], 0);
+    final request = await ready.future.timeout(const Duration(seconds: 3));
+    expect(request.source.provider, 'SC');
+    expect(attempts, ['YM', 'SC']);
+    await controller.stop();
+  });
+
+
   test('Next during extraction still skips an exhausted queue occurrence', () async {
     final session = Discovery(LocalRepository(MemoryIdentityCacheStore()),
         MemoryIdentityCacheStore(), []);

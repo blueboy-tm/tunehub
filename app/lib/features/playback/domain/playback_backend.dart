@@ -83,17 +83,32 @@ class PlaybackQuality {
     this.codec,
     this.bitrate,
     this.height,
+    this.localReference,
+    this.hls = false,
+    this.renditionId,
+    this.distinguishRendition = false,
+    this.downloadEligible = true,
   });
 
   final PlaybackMode mode;
   final String? codec;
   final num? bitrate;
   final int? height;
+  final String? localReference;
+  final bool hls;
+  final String? renditionId;
+  final bool distinguishRendition, downloadEligible;
 }
 
-enum PlaybackFailure { playerError, initialFormatForbidden, transientUpstream }
+enum PlaybackFailure {
+  playerError,
+  initialFormatForbidden,
+  accessDenied,
+  transientUpstream,
+}
 
 enum SourceSelectionMode { automatic, manual }
+
 enum SourceSwitchIssue { unavailable, timelineMismatch }
 
 enum PlaybackPhase { idle, extracting, opening, active, completed, failed }
@@ -107,10 +122,11 @@ class PlaybackView {
   final List<PlaybackQuality> qualities;
   final PlaybackQuality? quality;
   final bool switchingQuality, qualitySwitchFailed;
-  final PlaybackQuality? pendingQuality;
+  final PlaybackQuality? pendingQuality, rejectedQuality;
   final SourceSelectionMode sourceMode;
   final PlaybackSource? pendingSource, rejectedSource;
   final SourceSwitchIssue? sourceIssue;
+  final String? sourceFailureCode;
   final bool recovering;
   bool get switchingSource => pendingSource != null;
   const PlaybackView({
@@ -124,15 +140,19 @@ class PlaybackView {
     this.switchingQuality = false,
     this.qualitySwitchFailed = false,
     this.pendingQuality,
+    this.rejectedQuality,
     this.sourceMode = SourceSelectionMode.automatic,
     this.pendingSource,
     this.rejectedSource,
     this.sourceIssue,
+    this.sourceFailureCode,
     this.recovering = false,
   });
 
   bool get canSeek =>
-      !switchingQuality && !switchingSource && !recovering &&
+      !switchingQuality &&
+      !switchingSource &&
+      !recovering &&
       (phase == PlaybackPhase.active || phase == PlaybackPhase.completed) &&
       snapshot.duration > Duration.zero;
 
@@ -148,10 +168,12 @@ class PlaybackView {
     bool? switchingQuality,
     bool? qualitySwitchFailed,
     PlaybackQuality? pendingQuality,
+    PlaybackQuality? rejectedQuality,
     SourceSelectionMode? sourceMode,
     PlaybackSource? pendingSource,
     PlaybackSource? rejectedSource,
     SourceSwitchIssue? sourceIssue,
+    String? sourceFailureCode,
     bool clearSourceTransition = false,
     bool? recovering,
   }) => PlaybackView(
@@ -164,11 +186,23 @@ class PlaybackView {
     quality: quality ?? this.quality,
     switchingQuality: switchingQuality ?? this.switchingQuality,
     qualitySwitchFailed: qualitySwitchFailed ?? this.qualitySwitchFailed,
-    pendingQuality: switchingQuality == false ? null : pendingQuality ?? this.pendingQuality,
+    pendingQuality: switchingQuality == false
+        ? null
+        : pendingQuality ?? this.pendingQuality,
+    rejectedQuality: qualitySwitchFailed == false
+        ? null
+        : rejectedQuality ?? this.rejectedQuality,
     sourceMode: sourceMode ?? this.sourceMode,
-    pendingSource: clearSourceTransition ? null : pendingSource ?? this.pendingSource,
-    rejectedSource: clearSourceTransition ? null : rejectedSource ?? this.rejectedSource,
+    pendingSource: clearSourceTransition
+        ? null
+        : pendingSource ?? this.pendingSource,
+    rejectedSource: clearSourceTransition
+        ? null
+        : rejectedSource ?? this.rejectedSource,
     sourceIssue: clearSourceTransition ? null : sourceIssue ?? this.sourceIssue,
+    sourceFailureCode: clearSourceTransition
+        ? null
+        : sourceFailureCode ?? this.sourceFailureCode,
     recovering: recovering ?? this.recovering,
   );
 }

@@ -34,11 +34,19 @@ final playbackResolverProvider = Provider<ResolvePlayback>((ref) {
     if (source.provider != localTrackProvider) {
       return ref.read(mediaExtractorProvider).extractUrl(source.url, provider: source.provider);
     }
-    final file = await (await ref.read(localTrackStoreProvider.future)).mediaFor(source.url);
+    final store = await ref.read(localTrackStoreProvider.future);
+    final file = await store.mediaFor(source.url);
     if (file == null) throw const ExtractionException('local_file_missing');
-    return ExtractedMedia.localAudio(
-      file, extension: file.uri.pathSegments.last.split('.').last,
-    );
+    final tags = await store.tagsFor(source.url);
+    final durationMs = tags?['duration_ms'];
+    final duration = durationMs is int && durationMs > 0 ? durationMs : null;
+    final ext = file.uri.pathSegments.last.split('.').last;
+    if (tags?['video'] == true) {
+      return ExtractedMedia.localFormats([MediaFormat.localVideo(file, ext, tags!['height'] as int?, reference: source.url, hasAudio: tags['has_audio'] != false, durationMs: duration)]);
+    }
+    final bitrate = tags?['bitrate'];
+    return ExtractedMedia.localFormats([MediaFormat.localAudio(file, ext,
+        reference: source.url, durationMs: duration, bitrate: bitrate is num && bitrate > 0 ? bitrate / 1000 : null)]);
   };
 });
 final playbackBackendFactoryProvider = Provider<PlaybackBackend Function()>(
@@ -48,10 +56,12 @@ final playbackControllerProvider =
     NotifierProvider<PlaybackController, PlaybackView>(PlaybackController.new);
 
 final playbackVideoControllerProvider = Provider<VideoController?>((ref) {
-  final quality = ref.watch(
-    playbackControllerProvider.select((view) => view.quality),
+  // Local video can be the first rendition, before a native backend exists.
+  // Observe the phase as well so the surface resolves after initial open.
+  final display = ref.watch(
+    playbackControllerProvider.select((view) => (view.quality, view.phase)),
   );
-  if (quality?.mode != PlaybackMode.video) return null;
+  if (display.$1?.mode != PlaybackMode.video) return null;
   final backend = ref.read(playbackControllerProvider.notifier)._backend;
   return backend is MediaKitPlayback ? backend.videoController : null;
 });
@@ -87,6 +97,29 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
   PlaybackBackend? _backend;
+  final _backendLocalAssets = <PlaybackBackend, Set<String>>{};
+
+  bool localAssetInUse(String reference) =>
+      _backendLocalAssets.values.any((assets) => assets.contains(reference));
+
+  void _reserveLocalAssets(PlaybackBackend backend, PlaybackVariant variant) {
+    final references = {
+      for (final format in [variant.format, variant.audio])
+        if (format?.appOwnedFile != null)
+          if (format?.raw['local_reference'] case final String reference) reference,
+    };
+    if (references.isNotEmpty) _backendLocalAssets[backend] = references;
+  }
+
+  Future<void> _disposeBackend(PlaybackBackend? backend) async {
+    if (backend == null) return;
+    try {
+      await backend.dispose();
+    } finally {
+      _backendLocalAssets.remove(backend);
+    }
+  }
+
   BackgroundPlayback? _background;
   PlaybackStartupProtection? _startupProtection;
   PlaybackStartupWindow? _startupWindow;
@@ -183,6 +216,33 @@ class PlaybackController extends Notifier<PlaybackView> {
     );
   }
 
+  Future<ExtractedMedia> _resolveRequest(PlaybackRequest request, {bool requireSelected = false}) async {
+    final resolve = ref.read(playbackResolverProvider);
+    if (request.source.provider != localTrackProvider) return resolve(request.source);
+    final attachments = ref.read(localTrackAttachmentsProvider).asData?.value;
+    final refs = attachments == null ? const <String>[] :
+        localQualityReferences(request.item, attachments);
+    final formats = <MediaFormat>[];
+    final ordered = {request.source.url, ...refs};
+    for (final reference in ordered) {
+      try {
+        final media = await resolve(PlaybackSource(localTrackProvider, reference));
+        formats.addAll(media.formats.where((f) => f.appOwnedFile != null));
+      } catch (_) {
+        if (requireSelected && reference == request.source.url) rethrow;
+        // A missing variant must not make the other local copies unplayable.
+      }
+    }
+    if (formats.isEmpty) throw const ExtractionException('local_file_missing');
+    return ExtractedMedia.localFormats(formats);
+  }
+
+  bool _hasLocalQuality(MusicItem item, PlaybackSource source) {
+    if (source.provider != localTrackProvider) return false;
+    final map = ref.read(localTrackAttachmentsProvider).asData?.value;
+    return map != null && localQualityReferences(item, map).contains(source.url);
+  }
+
   bool _sameSource(PlaybackSource a, PlaybackSource b) =>
       a.provider == b.provider && a.url == b.url;
 
@@ -195,7 +255,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     final item = _switchItem(request);
     final choices = verifiedPlaybackSources(item, ref.read(providerPolicyControllerProvider));
-    final source = choices.where((s) => s.provider == provider && s.url == url).firstOrNull;
+    final requested = PlaybackSource(provider, url);
+    final source = choices.where((s) => _sameSource(s, requested)).firstOrNull ??
+        (_hasLocalQuality(item, requested) ? requested : null);
     if (source == null) return;
     if (_sameSource(source, request.source)) {
       if (view.switchingSource || view.recovering) cancelSourceSwitch();
@@ -211,15 +273,50 @@ class PlaybackController extends Notifier<PlaybackView> {
       return;
     }
     if (_backend == null) return;
-    if (restart && (view.sourceIssue != SourceSwitchIssue.timelineMismatch ||
-        view.rejectedSource == null || !_sameSource(view.rejectedSource!, source))) {
-      return;
+    if (restart) {
+      if (view.rejectedSource == null || !_sameSource(view.rejectedSource!, source)) return;
+      // A failed staged online open may require releasing the local native
+      // backend first. Only do that when the user expressly chooses to restart.
+      if (view.sourceIssue == SourceSwitchIssue.unavailable &&
+          request.source.provider == localTrackProvider &&
+          source.provider != localTrackProvider) {
+        _detachDiscovery();
+        final start = _start(PlaybackRequest(item, source), sourceMode: SourceSelectionMode.manual);
+        unawaited(_discover(item, finding: false, retry: false));
+        await start;
+        return;
+      }
+      if (view.sourceIssue != SourceSwitchIssue.timelineMismatch) return;
     }
     if (ref.read(playbackDiscoveryProvider).finding) {
       _detachDiscovery();
     }
     _pauseRequested = false;
-    await _stageSource(request, item, source, restart: restart, recovery: false);
+    final beforeSwitch = _sourceEpoch;
+    final generation = _generation;
+    final committed = await _stageSource(request, item, source,
+        restart: restart, recovery: false);
+    final issue = state.sourceIssue;
+    final code = state.sourceFailureCode;
+    // An explicit local-to-online selection may encounter a transient
+    // upstream or staged-player startup failure. Try one fresh preparation,
+    // retaining the old local session. Never retry a timeline mismatch,
+    // access restriction, changed selection or cancelled request.
+    if (!committed && !restart &&
+        request.source.provider == localTrackProvider &&
+        source.provider != localTrackProvider &&
+        _current(generation) && _sourceEpoch == beforeSwitch + 1 &&
+        identical(state.request, request) && !_pauseRequested &&
+        state.phase == PlaybackPhase.active &&
+        issue == SourceSwitchIssue.unavailable &&
+        state.rejectedSource != null &&
+        _sameSource(state.rejectedSource!, source) &&
+        _enabled(request) && _enabled(PlaybackRequest(item, source)) &&
+        (code == null || const {'network_error', 'network_timeout', 'timeout', 'service_unavailable'}.contains(code))) {
+      switchTrace('stage_retry', () => 'reason=${code ?? 'prepare_failed'}');
+      await _stageSource(request, _switchItem(request), source,
+          restart: false, recovery: false);
+    }
   }
 
   Future<bool> _stageSource(PlaybackRequest original, MusicItem item, PlaybackSource source,
@@ -235,8 +332,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       return false;
     }
     final nextRequest = PlaybackRequest(item, source);
-    final oldMode = source.provider == localTrackProvider
-        ? PlaybackMode.audio : state.quality?.mode ?? PlaybackMode.audio;
+    final oldMode = state.quality?.mode ?? PlaybackMode.audio;
     if (recovery) {
       _recoveryMayFallback = false;
     }
@@ -244,6 +340,10 @@ class PlaybackController extends Notifier<PlaybackView> {
     state = state.copyWith(pendingSource: source,
         sourceMode: recovery ? state.sourceMode : SourceSelectionMode.manual);
     var committed = false;
+    var step = 'validate';
+    final traceClock = Stopwatch()..start();
+    switchTrace('stage_start', () => 'from_local=${original.source.provider == localTrackProvider} to_local=${source.provider == localTrackProvider} provider=${playbackProviderLabel(source.provider)} restart=$restart');
+
     await _enqueue(() async {
       bool owned() => _current(generation) && epoch == _sourceEpoch &&
           !cancel.isCompleted && identical(previous, _backend) &&
@@ -252,57 +352,129 @@ class PlaybackController extends Notifier<PlaybackView> {
           identical(policy, ref.read(providerPolicyControllerProvider)) &&
           _enabled(original) && _enabled(nextRequest);
       bool sameRecording() => _sameSource(original.source, source) ||
-          verifiedPlaybackSources(_switchItem(original), policy).any((s) => _sameSource(s, source));
+          verifiedPlaybackSources(_switchItem(original), policy).any((s) => _sameSource(s, source)) ||
+          _hasLocalQuality(_switchItem(original), source);
       PlaybackBackend? staged;
       StreamSubscription<PlaybackFailure>? errors;
-      final rejected = Completer<void>();
+      var rejected = Completer<void>();
+      Future<void> interrupted = Future.any([cancel.future, rejected.future]);
       final wasPlaying = previous.snapshot.playing || (recovery && state.snapshot.playing);
       PlaybackFailure? failureKind;
       var paused = false;
       var issue = SourceSwitchIssue.unavailable;
+      String? failureCode;
       try {
         if (!current() || !sameRecording()) return;
         // Fresh resolve only for the selected candidate; never test all options.
-        final media = await ref.read(playbackResolverProvider)(source);
+        step = 'resolve';
+        final media = await _resolveRequest(nextRequest, requireSelected: true);
+        switchTrace('stage_resolved', () => 'formats=${media.formats.length} ms=${traceClock.elapsedMilliseconds}');
         if (!current() || !sameRecording()) return;
-        final variants = _eligibleVariants(media, nextRequest, DateTime.now().toUtc());
-        final selected = variants.where((v) => v.quality.mode == oldMode).firstOrNull;
-        if (selected == null) return;
-        staged = ref.read(playbackBackendFactoryProvider)();
-        final candidate = staged;
-        errors = candidate.errors.listen((failure) {
-          failureKind = failure;
-          if (!rejected.isCompleted) rejected.complete();
-        });
-        final interrupted = Future.any([cancel.future, rejected.future]);
-        // Native open stays serialized until it settles; never abandon a live
-        // native call and start another extraction/player concurrently.
-        if (selected.quality.mode == PlaybackMode.video) {
-          if (candidate is! VideoPlaybackBackend) return;
-          await candidate.openVideo(selected.format, audio: selected.audio, volume: 0);
-        } else {
-          await candidate.open(selected.format, volume: 0);
-        }
-        if (!current() || rejected.isCompleted ||
-            !await _awaitSnapshot(candidate, (s) => s.ready, interrupted)) {
+        var variants = _eligibleVariants(media, nextRequest, DateTime.now().toUtc());
+        final initial = source.provider == localTrackProvider
+            ? variants.firstOrNull
+            : variants.where((v) => v.quality.mode == oldMode).firstOrNull ??
+                (!recovery && original.source.provider == localTrackProvider
+                    ? variants.firstOrNull : null);
+        if (initial == null) {
+          failureCode = 'no_formats';
           return;
         }
+        var selected = initial;
+        // One fresh extraction on an initial signed-media URL rejection.
+        // This is not an extraction-level access denial; never repeat the
+        // rejected URL, add credentials, or request a different recording.
+        var refreshedAfterForbidden = false;
+        while (true) {
+          if (!current() || !sameRecording()) return;
+          step = 'backend_create';
+          switchTrace('stage_format', () => 'mode=${selected.quality.mode.name} hls=${selected.format.isHls} app_file=${selected.format.appOwnedFile != null}');
+          final attempt = staged = ref.read(playbackBackendFactoryProvider)();
+          final signal = rejected = Completer<void>();
+          interrupted = Future.any([cancel.future, signal.future]);
+          errors = attempt.errors.listen((failure) {
+            failureKind = failure;
+            if (failure == PlaybackFailure.initialFormatForbidden || failure == PlaybackFailure.accessDenied) {
+              failureCode = 'access_denied';
+            } else if (failure == PlaybackFailure.transientUpstream) {
+              failureCode = 'service_unavailable';
+            }
+            switchTrace('candidate_error', () => 'kind=${failure.name} step=$step ms=${traceClock.elapsedMilliseconds}');
+            if (!signal.isCompleted) signal.complete();
+          });
+          // Native open stays serialized until it settles. At most one staged
+          // backend exists, and the audible previous session stays untouched.
+          var ready = false;
+          try {
+            step = 'candidate_open';
+            _reserveLocalAssets(attempt, selected);
+            if (selected.quality.mode == PlaybackMode.video) {
+              if (attempt is! VideoPlaybackBackend) return;
+              await attempt.openVideo(selected.format, audio: selected.audio, volume: 0);
+            } else {
+              await attempt.open(selected.format, volume: 0);
+            }
+            step = 'candidate_ready';
+            ready = current() && !signal.isCompleted &&
+                await _awaitSnapshot(attempt, (s) => s.ready, interrupted);
+          } catch (_) {
+            if (failureKind != PlaybackFailure.initialFormatForbidden) rethrow;
+          }
+          if (ready && current() && !signal.isCompleted) break;
+          if (!current() || !sameRecording() || recovery ||
+              original.source.provider != localTrackProvider ||
+              !_isYouTube(nextRequest) || selected.quality.mode != PlaybackMode.audio ||
+              selected.format.isHls ||
+              failureKind != PlaybackFailure.initialFormatForbidden ||
+              refreshedAfterForbidden) { return; }
+          refreshedAfterForbidden = true;
+          final refused = selected.format.url;
+          await errors.cancel();
+          errors = null;
+          await _disposeBackend(attempt);
+          staged = null;
+          if (!current() || !sameRecording()) return;
+          step = 'fresh_resolve';
+          switchTrace('stage_reextract', () => 'reason=initial_media_403');
+          final fresh = await _resolveRequest(nextRequest, requireSelected: true);
+          if (!current() || !sameRecording()) return;
+          final now = DateTime.now().toUtc();
+          variants = _eligibleVariants(fresh, nextRequest, now);
+          final eligible = variants.where((v) =>
+              v.quality.mode == PlaybackMode.audio && v.format.url != refused &&
+              !v.needsRefresh(now)).toList();
+          final replacement = eligible.where((v) => !v.format.isHls &&
+              v.format.id == selected.format.id).firstOrNull ??
+              eligible.where((v) => v.format.isHls).firstOrNull ??
+              eligible.firstOrNull;
+          if (replacement == null) return;
+          switchTrace('stage_fresh_format', () => 'link_changed=true hls=${replacement.format.isHls}');
+          failureKind = null;
+          failureCode = null;
+          selected = replacement;
+        }
+        final candidate = staged;
+        switchTrace('candidate_ready', () => 'duration_ms=${candidate.snapshot.duration.inMilliseconds} previous_duration_ms=${previous.snapshot.duration.inMilliseconds}');
+        step = 'candidate_pause';
         await candidate.pause();
         if (!current() || rejected.isCompleted ||
             !await _awaitSnapshot(candidate, (s) => !s.playing, interrupted)) {
           return;
         }
+        step = 'timeline';
         final oldSnapshot = previous.snapshot;
         if (!restart && !compatiblePlaybackTimeline(oldSnapshot, candidate.snapshot)) {
           issue = SourceSwitchIssue.timelineMismatch;
           return;
         }
+        step = 'previous_pause';
         if (previous.snapshot.playing) {
           paused = true;
           await previous.pause();
           if (!await _awaitSnapshot(previous, (s) => !s.playing, interrupted)) return;
         }
         if (!current() || rejected.isCompleted) return;
+        step = 'candidate_seek';
         final target = restart ? Duration.zero : previous.snapshot.position;
         if (target > Duration.zero) {
           if (candidate.snapshot.duration < target) {
@@ -327,11 +499,13 @@ class PlaybackController extends Notifier<PlaybackView> {
             selected.needsRefresh(DateTime.now().toUtc())) {
           return;
         }
+        step = 'audio_focus';
         final resume = wasPlaying && !_pauseRequested;
         if (resume && await _background?.activate() == false) return;
         if (!current() || rejected.isCompleted) return;
         await _syncVideoRendering(candidate, selected.quality.mode);
         if (!current() || rejected.isCompleted) return;
+        step = 'resume';
         await candidate.setVolume(state.volume);
         if (!current() || rejected.isCompleted) return;
         if (resume) {
@@ -350,23 +524,27 @@ class PlaybackController extends Notifier<PlaybackView> {
             snapshot: candidate.snapshot, volume: state.volume,
             quality: selected.quality, qualities: _qualityChoices(variants), sourceMode: mode);
         committed = true;
+        step = 'committed';
         try {
           await oldUpdates?.cancel();
           await oldErrors?.cancel();
         } finally {
-          await previous.dispose();
+          await _disposeBackend(previous);
         }
         debugDiagnostic('playback.source_switch', () => 'committed provider=${playbackProviderLabel(source.provider)}');
       } catch (error, stack) {
+        if (error is ExtractionException) failureCode = error.code;
+        switchTrace('stage_exception', () => 'step=$step type=${error.runtimeType}');
         if (recovery && current() && error is ExtractionException &&
             const {'network_timeout', 'timeout', 'network_error', 'service_unavailable'}.contains(error.code)) {
           _recoveryMayFallback = true;
         }
         debugDiagnosticError('playback.source_switch', error, stack, category: 'player_error');
       } finally {
+        switchTrace('stage_end', () => 'step=$step committed=$committed issue=${issue.name} failure=${failureKind?.name ?? 'none'} ms=${traceClock.elapsedMilliseconds} cancelled=${cancel.isCompleted}');
         try {
           await errors?.cancel();
-          await staged?.dispose();
+          await _disposeBackend(staged);
         } finally {
           // Roll back a paused old backend only if still the same session and
           // the user did not request pause/stop. Latest switch may be queued.
@@ -381,7 +559,8 @@ class PlaybackController extends Notifier<PlaybackView> {
             if (owned()) {
               state = state.copyWith(clearSourceTransition: true, recovering: false);
               if (state.phase == PlaybackPhase.active) {
-                state = state.copyWith(rejectedSource: source, sourceIssue: issue);
+                state = state.copyWith(rejectedSource: source, sourceIssue: issue,
+                      sourceFailureCode: failureCode);
               }
             }
           }
@@ -677,7 +856,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     final backend = _backend;
     _backend = null;
     try {
-      await backend?.dispose();
+      await _disposeBackend(backend);
     } finally {
       if (deactivate) await _background?.deactivate();
     }
@@ -1138,7 +1317,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           final recent = _recentMedia;
           final time = DateTime.now().toUtc();
           final reuse =
-              recent != null &&
+              request.source.provider != localTrackProvider && recent != null &&
               source == _recentSource &&
               time.difference(recent.extractedAt) <
                   const Duration(minutes: 1) &&
@@ -1150,7 +1329,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           );
           final media = reuse
               ? recent
-              : await ref.read(playbackResolverProvider)(request.source);
+              : await _resolveRequest(request);
           if (!_current(generation)) return;
           stage = 'playback.source_policy';
           if (!_enabled(request)) {
@@ -1241,7 +1420,14 @@ class PlaybackController extends Notifier<PlaybackView> {
         }
         if (!_current(generation)) return;
         stage = 'playback.backend_open';
-        await backend.open(format, volume: state.volume);
+        _reserveLocalAssets(backend, variant);
+        if (variant.quality.mode == PlaybackMode.video) {
+          if (backend is! VideoPlaybackBackend) throw StateError('Video playback unavailable');
+          await backend.openVideo(format, audio: variant.audio, volume: state.volume);
+          await _syncVideoRendering(backend, PlaybackMode.video);
+        } else {
+          await backend.open(format, volume: state.volume);
+        }
         if (!_current(generation)) {
           stage = 'playback.release_obsolete';
           await _release();
@@ -1309,7 +1495,7 @@ class PlaybackController extends Notifier<PlaybackView> {
         // A failed, disabled or superseded extraction never promotes its
         // staged backend. Dispose it before the serialized queue advances.
         try {
-          await staged?.dispose();
+          await _disposeBackend(staged);
         } catch (error, stack) {
           debugDiagnosticError(
             'player.dispose_staged',
@@ -1367,14 +1553,75 @@ class PlaybackController extends Notifier<PlaybackView> {
         for (final format in media.formats)
           if (format.appOwnedFile != null)
             PlaybackVariant(
-              PlaybackQuality(mode: PlaybackMode.audio, codec: format.extension),
+              PlaybackQuality(
+                mode: format.kind == MediaFormatKind.audio ? PlaybackMode.audio : PlaybackMode.video,
+                codec: format.isHls ? null : format.extension,
+                hls: format.isHls,
+                bitrate: format.audioBitrate,
+                height: format.raw['height'] as int?,
+                localReference: format.raw['local_reference'] as String?,
+              ),
               format,
+              audio: _offlineCompanion(media, request, format),
             ),
       ];
     }
     return playbackVariants(media, now, video: _isYouTube(request),
         profile: ref.read(devicePlaybackProfileProvider),
         preference: ref.read(qualityPreferenceProvider).value ?? QualityPreference.best);
+  }
+
+  MediaFormat? _offlineCompanion(
+    ExtractedMedia media, PlaybackRequest request, MediaFormat video,
+  ) {
+    if (video.kind != MediaFormatKind.video) return null;
+    final map = ref.read(localTrackAttachmentsProvider).asData?.value;
+    final reference = video.raw['local_reference'];
+    final duration = video.raw['duration_ms'];
+    if (map == null || reference is! String || duration is! int || duration <= 0) {
+      return null;
+    }
+    final versions = offlineAttachmentVersions(map);
+    final itemAnchors = attachmentAnchors(request.item);
+    final anchors = itemAnchors.map((a) => a.key).toSet();
+    final videoSlots = versions.where((v) =>
+        anchors.contains(v.anchorKey) && v.reference == reference &&
+        v.slot?.mode == 'video');
+    bool samePage(AttachmentQualitySlot a, AttachmentQualitySlot b) =>
+        a.provider == b.provider && a.page == b.page;
+    bool exactItemPage(AttachmentQualitySlot slot) =>
+        itemAnchors.any((anchor) =>
+            anchor.provider == slot.provider && anchor.url == slot.page);
+    final candidates = <(MediaFormat, bool, num)>[];
+    for (final audio in media.formats) {
+      final audioDuration = audio.raw['duration_ms'];
+      if (audio.kind != MediaFormatKind.audio || audio.appOwnedFile == null ||
+          audioDuration is! int || audioDuration <= 0 ||
+          (audioDuration - duration).abs() > 1000) {
+        continue;
+      }
+      final slots = versions.where((v) =>
+          v.reference == audio.raw['local_reference'] && v.slot?.mode == 'audio' &&
+          videoSlots.any((picture) =>
+              picture.anchorKey == v.anchorKey &&
+              (samePage(picture.slot!, v.slot!) ||
+                  (picture.slot!.provider != v.slot!.provider &&
+                      exactItemPage(picture.slot!) && exactItemPage(v.slot!)))));
+      if (slots.isEmpty) continue;
+      final sameProvider = slots.any((sound) =>
+          videoSlots.any((picture) => picture.anchorKey == sound.anchorKey &&
+              samePage(picture.slot!, sound.slot!)));
+      // Rank actual measured audio bitrate before the selected slot hint.
+      final rate = audio.audioBitrate ?? slots.map((v) => v.slot!.bitrate ?? 0)
+          .reduce((a, b) => a > b ? a : b);
+      candidates.add((audio, sameProvider, rate));
+    }
+    candidates.sort((a, b) {
+      if (a.$2 != b.$2) return a.$2 ? -1 : 1;
+      final rate = b.$3.compareTo(a.$3);
+      return rate != 0 ? rate : a.$1.url.path.compareTo(b.$1.url.path);
+    });
+    return candidates.firstOrNull?.$1;
   }
 
   List<PlaybackQuality> _qualityChoices(List<PlaybackVariant> variants) =>
@@ -1411,6 +1658,10 @@ class PlaybackController extends Notifier<PlaybackView> {
         );
         return;
       }
+      if (failure == PlaybackFailure.accessDenied) {
+        _fail(generation, request, 'access_denied');
+        return;
+      }
       if (failure == PlaybackFailure.transientUpstream) {
         if (state.recovering) return;
         _recoverTransient(generation, request);
@@ -1441,7 +1692,30 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
   }
 
-  Future<void> switchQuality(PlaybackQuality quality) {
+  /// Only an already-resolved, exact current rendition may prefill the
+  /// editable download field. No extraction, refresh, headers or persistence.
+  Uri? extractedLinkForQuality(PlaybackRequest request, PlaybackQuality quality) {
+    if (!identical(state.request, request) || qualityDownloadTargetFor(request) == null ||
+        !_enabled(request) ||
+        state.phase != PlaybackPhase.active || state.switchingSource ||
+        state.switchingQuality || state.recovering) {
+      return null;
+    }
+    final format = _variants.where((v) => identical(v.quality, quality))
+        .firstOrNull?.format;
+    if (format == null || format.appOwnedFile != null || format.hasDrm ||
+        format.isPreview) {
+      return null;
+    }
+    final url = format.url;
+    if (url.scheme != 'https' || url.host.isEmpty || url.userInfo.isNotEmpty ||
+        url.hasFragment) {
+      return null;
+    }
+    return url;
+  }
+
+  Future<void> switchQuality(PlaybackQuality quality, {bool restart = false}) {
     final view = state;
     final playing = _backend;
     final variant = _variants
@@ -1450,6 +1724,7 @@ class PlaybackController extends Notifier<PlaybackView> {
     if (view.phase != PlaybackPhase.active ||
         view.switchingQuality || view.switchingSource || view.recovering ||
         view.quality == quality ||
+        (restart && !identical(view.rejectedQuality, quality)) ||
         variant == null ||
         playing == null) {
       return Future.value();
@@ -1467,15 +1742,14 @@ class PlaybackController extends Notifier<PlaybackView> {
       PlaybackBackend? candidate;
       StreamSubscription<PlaybackFailure>? failure;
       var pausedPrevious = false;
+      var timelineMismatch = false;
       try {
         if (!current() || !_enabled(request)) return;
         var selected = variant;
         var variants = _variants;
         final now = DateTime.now().toUtc();
         if (selected.needsRefresh(now)) {
-          final media = await ref.read(playbackResolverProvider)(
-            request.source,
-          );
+          final media = await _resolveRequest(request);
           if (!current() || !_enabled(request)) return;
           variants = _eligibleVariants(media, request, DateTime.now().toUtc());
           final refreshed = variants.where(selected.matches).firstOrNull;
@@ -1489,6 +1763,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           if (!rejected.isCompleted) rejected.complete();
         });
         final interrupted = Future.any([cancel.future, rejected.future]);
+        _reserveLocalAssets(prospective, selected);
         if (selected.quality.mode == PlaybackMode.video) {
           if (prospective is! VideoPlaybackBackend) return;
           await prospective.openVideo(
@@ -1511,6 +1786,10 @@ class PlaybackController extends Notifier<PlaybackView> {
             !await _awaitSnapshot(prospective, (s) => !s.playing, interrupted)) {
           return;
         }
+        if (!restart && !compatiblePlaybackTimeline(playing.snapshot, prospective.snapshot)) {
+          timelineMismatch = true;
+          return;
+        }
         final wasPlaying = playing.snapshot.playing;
         if (wasPlaying) {
           pausedPrevious = true;
@@ -1518,12 +1797,8 @@ class PlaybackController extends Notifier<PlaybackView> {
           if (!await _awaitSnapshot(playing, (s) => !s.playing, interrupted)) return;
         }
         if (!current() || rejected.isCompleted) return;
-        final position = playing.snapshot.position;
-        if (!compatiblePlaybackTimeline(playing.snapshot, prospective.snapshot)) {
-          return;
-        }
-        final target = position;
-        if (target > Duration.zero) {
+        final target = restart ? Duration.zero : playing.snapshot.position;
+        if (target > Duration.zero || (restart && prospective.snapshot.position > const Duration(milliseconds: 250))) {
           await prospective.seek(target);
           if (!await _awaitSnapshot(
             prospective,
@@ -1564,7 +1839,7 @@ class PlaybackController extends Notifier<PlaybackView> {
           await previousUpdates?.cancel();
           await previousErrors?.cancel();
         } finally {
-          await playing.dispose();
+          await _disposeBackend(playing);
         }
       } catch (error, stack) {
         debugDiagnosticError(
@@ -1576,7 +1851,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       } finally {
         try {
           await failure?.cancel();
-          await candidate?.dispose();
+          await _disposeBackend(candidate);
         } finally {
           try {
             if (_current(generation) && identical(playing, _backend) && state.switchingQuality) {
@@ -1591,6 +1866,7 @@ class PlaybackController extends Notifier<PlaybackView> {
                 state = state.copyWith(
                   switchingQuality: false,
                   qualitySwitchFailed: !cancel.isCompleted,
+                  rejectedQuality: timelineMismatch && !cancel.isCompleted ? quality : null,
                 );
               }
             }

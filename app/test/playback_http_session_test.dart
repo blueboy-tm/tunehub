@@ -89,21 +89,27 @@ void main() {
     return request.close();
   }
 
-  test('temporary upstream errors are consumable and access errors are not retry hints', () async {
-    var status = 503;
-    respond = (request) async {
-      request.response.statusCode = status;
-    };
-    final session = await start(_format('$_origin/media/song.aac'));
-    for (final code in [502, 503, 504, 401, 403, 429, 404]) {
-      status = code;
-      final response = await get(session.playerUrl);
-      expect(response.statusCode, code);
-      await response.drain<void>();
-      expect(session.takeTransientUpstream(), const {502, 503, 504}.contains(code));
-      expect(session.takeTransientUpstream(), isFalse);
-    }
-  });
+  test(
+    'temporary upstream errors are consumable and access errors are not retry hints',
+    () async {
+      var status = 503;
+      respond = (request) async {
+        request.response.statusCode = status;
+      };
+      final session = await start(_format('$_origin/media/song.aac'));
+      for (final code in [502, 503, 504, 401, 403, 429, 404]) {
+        status = code;
+        final response = await get(session.playerUrl);
+        expect(response.statusCode, code);
+        await response.drain<void>();
+        expect(
+          session.takeTransientUpstream(),
+          const {502, 503, 504}.contains(code),
+        );
+        expect(session.takeTransientUpstream(), isFalse);
+      }
+    },
+  );
 
   test('streams a signed direct file with merged headers and ranges', () async {
     final continueBody = Completer<void>();
@@ -407,10 +413,13 @@ void main() {
   });
 
   test(
-    'only a 403 opening the primary stream marks the initial format forbidden',
+    'only an explicitly expired primary media 403 marks the initial format forbidden',
     () async {
       respond = (request) async {
         request.response.statusCode = HttpStatus.forbidden;
+        if (request.method == 'GET') {
+          request.response.write('The signed URL has expired');
+        }
       };
       final session = await start(_format('$_origin/media/song.aac'));
       final request = await player.headUrl(session.playerUrl);
@@ -420,6 +429,63 @@ void main() {
       expect(session.initialFormatForbidden, isFalse);
       final response = await get(session.playerUrl, range: 'bytes=0-');
       expect(response.statusCode, HttpStatus.forbidden);
+      await response.drain<void>();
+      expect(session.initialFormatForbidden, isTrue);
+    },
+  );
+
+  for (final challenge in [
+    'header',
+    'body',
+    'hls',
+    'login',
+    'unknown',
+    'blank',
+  ]) {
+    test(
+      '403 challenge or HLS denial is not classified as refreshable ($challenge)',
+      () async {
+        respond = (request) async {
+          request.response.statusCode = HttpStatus.forbidden;
+          if (challenge == 'header') {
+            request.response.headers.set('cf-mitigated', 'challenge');
+          } else if (challenge == 'body') {
+            request.response.headers.contentType = ContentType.html;
+            request.response.write(
+              '<html>Sign in to confirm you are not a bot</html>',
+            );
+          } else if (challenge == 'login') {
+            request.response.write('Access denied. Please log in.');
+          } else if (challenge == 'unknown') {
+            request.response.write('Unexpected denial');
+          } else if (challenge == 'hls') {
+            request.response.write('The signed URL has expired');
+          }
+        };
+        final session = await start(
+          _format('$_origin/media/song.aac', hls: challenge == 'hls'),
+        );
+        final response = await get(session.playerUrl, range: 'bytes=0-');
+        await response.drain<void>();
+        expect(response.statusCode, HttpStatus.forbidden);
+        expect(session.initialFormatForbidden, isFalse);
+        expect(session.upstreamAccessDenied, isTrue);
+      },
+    );
+  }
+
+  test(
+    'bare rejection on an identified signed Google media endpoint permits one refresh',
+    () async {
+      respond = (request) async {
+        request.response.statusCode = HttpStatus.forbidden;
+      };
+      final session = await start(
+        _format(
+          'https://rr1.googlevideo.com/videoplayback?expire=2000000000&sig=synthetic',
+        ),
+      );
+      final response = await get(session.playerUrl);
       await response.drain<void>();
       expect(session.initialFormatForbidden, isTrue);
     },
@@ -510,21 +576,65 @@ authorityKeyIdentifier = keyid,issuer
         final result = await Process.run('openssl', args);
         expect(result.exitCode, 0, reason: result.stderr.toString());
       }
+
       await openssl([
-        'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256',
-        '-days', '2', '-config', caConfig, '-out', ca, '-keyout', caKey,
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-sha256',
+        '-days',
+        '2',
+        '-config',
+        caConfig,
+        '-out',
+        ca,
+        '-keyout',
+        caKey,
       ]);
       await openssl([
-        'req', '-new', '-newkey', 'rsa:2048', '-nodes', '-sha256',
-        '-subj', '/CN=localhost', '-out', csr, '-keyout', key,
+        'req',
+        '-new',
+        '-newkey',
+        'rsa:2048',
+        '-nodes',
+        '-sha256',
+        '-subj',
+        '/CN=localhost',
+        '-out',
+        csr,
+        '-keyout',
+        key,
       ]);
       await openssl([
-        'x509', '-req', '-in', csr, '-CA', ca, '-CAkey', caKey,
-        '-set_serial', '1', '-days', '2', '-sha256',
-        '-extfile', extensions, '-extensions', 'server', '-out', certificate,
+        'x509',
+        '-req',
+        '-in',
+        csr,
+        '-CA',
+        ca,
+        '-CAkey',
+        caKey,
+        '-set_serial',
+        '1',
+        '-days',
+        '2',
+        '-sha256',
+        '-extfile',
+        extensions,
+        '-extensions',
+        'server',
+        '-out',
+        certificate,
       ]);
       await openssl([
-        'verify', '-CAfile', ca, '-purpose', 'sslserver', certificate,
+        'verify',
+        '-CAfile',
+        ca,
+        '-purpose',
+        'sslserver',
+        certificate,
       ]);
       final server = await HttpServer.bindSecure(
         InternetAddress.loopbackIPv4,
@@ -567,10 +677,7 @@ authorityKeyIdentifier = keyid,issuer
         server.port,
         context: SecurityContext(withTrustedRoots: false),
       );
-      await expectLater(
-        untrusted.socket,
-        throwsA(isA<HandshakeException>()),
-      );
+      await expectLater(untrusted.socket, throwsA(isA<HandshakeException>()));
 
       // Same IP, same trusted certificate, but the certificate has no IP SAN.
       final wrongHostname = await PlaybackHttpSession.connectUpstreamTls(

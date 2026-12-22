@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import '../../../core/storage/offline_hls_manifest.dart';
 
 /// Keep native playback on loopback: no file protocol for network playlists.
 class LocalPlaybackHttpSession {
@@ -17,6 +18,20 @@ class LocalPlaybackHttpSession {
     );
     final ext = file.uri.pathSegments.last.split('.').last;
     final path = '/$token/audio.$ext';
+    final resources = <String, File>{path: file};
+    if (ext == 'm3u8') {
+      if (length > maxOfflineHlsManifestBytes) {
+        throw const FormatException('Offline HLS manifest too large');
+      }
+      for (final name in await offlineHlsBundleFiles(file)) {
+        final chunk = File('${file.parent.path}/$name');
+        if (await FileSystemEntity.type(chunk.path, followLinks: false) !=
+            FileSystemEntityType.file) {
+          throw const FileSystemException('Offline HLS chunk missing');
+        }
+        resources['/$token/$name'] = chunk;
+      }
+    }
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final session = LocalPlaybackHttpSession._(
       server,
@@ -25,15 +40,21 @@ class LocalPlaybackHttpSession {
     server.listen((request) async {
       final response = request.response;
       try {
-        if (request.uri.path != path ||
+        final media = resources[request.uri.path];
+        if (media == null ||
             request.uri.hasQuery ||
+            request.headers.value(HttpHeaders.hostHeader) !=
+                session.playerUrl.authority ||
             (request.method != 'GET' && request.method != 'HEAD')) {
           response.statusCode = HttpStatus.notFound;
           return;
         }
+        final size = await media.length();
         response.headers.set(HttpHeaders.acceptRangesHeader, 'bytes');
-        response.headers.contentType = ContentType.binary;
-        var from = 0, to = length - 1;
+        response.headers.contentType = media.path.endsWith('.m3u8')
+            ? ContentType('application', 'vnd.apple.mpegurl')
+            : ContentType.binary;
+        var from = 0, to = size - 1;
         final range = request.headers.value(HttpHeaders.rangeHeader);
         if (range != null) {
           final match = RegExp(
@@ -44,25 +65,25 @@ class LocalPlaybackHttpSession {
           if (match == null ||
               (first == null && (last == null || last <= 0)) ||
               (first != null &&
-                  (first >= length || (last != null && last < first)))) {
+                  (first >= size || (last != null && last < first)))) {
             response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
             response.headers.set(
               HttpHeaders.contentRangeHeader,
-              'bytes */$length',
+              'bytes */$size',
             );
             return;
           }
-          from = first ?? max(0, length - last!);
-          to = first == null ? length - 1 : min(last ?? length - 1, length - 1);
+          from = first ?? max(0, size - last!);
+          to = first == null ? size - 1 : min(last ?? size - 1, size - 1);
           response.statusCode = HttpStatus.partialContent;
           response.headers.set(
             HttpHeaders.contentRangeHeader,
-            'bytes $from-$to/$length',
+            'bytes $from-$to/$size',
           );
         }
         response.contentLength = to - from + 1;
         if (request.method == 'GET') {
-          await response.addStream(file.openRead(from, to + 1));
+          await response.addStream(media.openRead(from, to + 1));
         }
       } on Object {
         // A seek or session change can close the reader mid-transfer.

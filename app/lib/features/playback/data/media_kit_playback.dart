@@ -16,7 +16,8 @@ class MediaKitPlayback implements VideoRenderingBackend {
   final _updates = StreamController<PlaybackSnapshot>.broadcast();
   final _errors = StreamController<PlaybackFailure>.broadcast();
   PlaybackHttpSession? _session;
-  LocalPlaybackHttpSession? _localSession;
+  LocalPlaybackHttpSession? _localSession, _localAudioSession;
+  bool _silentVideo = false;
   PlaybackHttpSession? _audioSession;
   VideoController? videoController;
   bool _videoSuppressed = false;
@@ -91,7 +92,10 @@ class MediaKitPlayback implements VideoRenderingBackend {
       _player.stream.error.listen((message) {
         if (kDebugMode) logMpvMessage('cplayer', 'event', message);
         _errors.add(
-          _session?.initialFormatForbidden == true ||
+          _session?.upstreamAccessDenied == true ||
+                  _audioSession?.upstreamAccessDenied == true
+              ? PlaybackFailure.accessDenied
+              : _session?.initialFormatForbidden == true ||
                   _audioSession?.initialFormatForbidden == true
               ? PlaybackFailure.initialFormatForbidden
               : _audioSession == null && _session?.takeTransientUpstream() == true
@@ -115,7 +119,7 @@ class MediaKitPlayback implements VideoRenderingBackend {
           ? (s.audioParams.sampleRate ?? 0) > 0 || s.position > Duration.zero
           : (s.videoParams.w ?? 0) > 0 &&
                 (s.videoParams.h ?? 0) > 0 &&
-                (s.audioParams.sampleRate ?? 0) > 0,
+                (_silentVideo || (s.audioParams.sampleRate ?? 0) > 0),
       completed: s.completed,
     );
   }
@@ -151,7 +155,8 @@ class MediaKitPlayback implements VideoRenderingBackend {
       );
       throw StateError('Native audio backend required');
     }
-    final hadExternalAudio = _audioSession != null;
+    final hadExternalAudio = _audioSession != null || _localAudioSession != null;
+    _silentVideo = video && format.kind == MediaFormatKind.video && audio == null;
     await _closeSessions();
     try {
       await native.future;
@@ -178,8 +183,17 @@ class MediaKitPlayback implements VideoRenderingBackend {
       rethrow;
     }
     try {
-      if (format.appOwnedFile case final file? when !video && audio == null) {
+      if (format.appOwnedFile case final file?) {
         final session = _localSession = await LocalPlaybackHttpSession.start(file);
+        if (audio != null) {
+          final audioFile = audio.appOwnedFile;
+          if (audioFile == null) throw StateError('Local audio required');
+          final companion = _localAudioSession =
+              await LocalPlaybackHttpSession.start(audioFile);
+          await native.command([
+            'change-list', 'audio-files', 'append', companion.playerUrl.toString(),
+          ]);
+        }
         await _player.open(Media(session.playerUrl.toString()), play: true);
         return;
       }
@@ -212,7 +226,9 @@ class MediaKitPlayback implements VideoRenderingBackend {
 
   @override
   Future<void> setVideoRendering(bool visible) async {
-    if (videoController == null || _videoSuppressed == !visible) return;
+    // A silent video needs its only playback track even when its surface
+    // is hidden. Disabling it would leave mpv with no playable tracks.
+    if (_silentVideo || videoController == null || _videoSuppressed == !visible) return;
     final native = _player.platform;
     if (native is! NativePlayer) return;
     // mpv's video track selection does not change the audio track, relay,
@@ -255,6 +271,8 @@ class MediaKitPlayback implements VideoRenderingBackend {
     final session = _session;
     final audio = _audioSession;
     final local = _localSession;
+    final localAudio = _localAudioSession;
+    _localAudioSession = null;
     _localSession = null;
     _session = null;
     _audioSession = null;
@@ -262,6 +280,7 @@ class MediaKitPlayback implements VideoRenderingBackend {
       if (session != null) session.close(),
       if (audio != null) audio.close(),
       if (local != null) local.close(),
+      if (localAudio != null) localAudio.close(),
     ]);
   }
 }

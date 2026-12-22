@@ -12,6 +12,7 @@ import '../../features/library/application/local_track_attachments.dart';
 import '../../features/library/domain/local_track_attachment.dart';
 import '../../features/library/domain/library_entry.dart';
 import '../../features/library/presentation/manage_local_attachment.dart';
+import '../../features/library/presentation/offline_storage_manager.dart';
 import '../../features/library/application/library_dependencies.dart';
 import '../../features/library/application/library_editor.dart';
 import '../../features/library/application/playlists_controller.dart';
@@ -148,8 +149,8 @@ class ItemActions extends ConsumerWidget {
               replacing: existingAttachment != null),
         ),
       if (existingAttachment != null && !queue)
-        ItemMenuAction(l.detachLocalAudio, AppIcons.minusCircle,
-          () => removeLocalAttachment(context, ref, existingAttachment)),
+        ItemMenuAction(l.offlineStorageTitle, AppIcons.database,
+          () => openOfflineStorageManager(context, anchors: anchors.map((a) => a.key).toSet())),
 
       if (sourcePicker != null && !detail && !player)
         ItemMenuAction(

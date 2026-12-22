@@ -175,26 +175,114 @@ class _QualityUiController extends PlaybackController {
   );
 
   @override
-  Future<void> switchQuality(PlaybackQuality quality) async {
+  Uri? extractedLinkForQuality(
+    PlaybackRequest request,
+    PlaybackQuality quality,
+  ) => Uri.https('media.example.test', '/${quality.codec}', {
+    'signature': 'fixture',
+  });
+
+  @override
+  Future<void> switchQuality(
+    PlaybackQuality quality, {
+    bool restart = false,
+  }) async {
     state = state.copyWith(quality: quality);
+  }
+}
+
+class _PossibleQualityController extends _QualityUiController {
+  @override
+  PlaybackView build() => PlaybackView(
+    phase: PlaybackPhase.active,
+    request: PlaybackRequest(
+      MusicItem(
+        kind: MusicKind.track,
+        name: 'Possible version',
+        links: {
+          'YM': 'https://music.youtube.com/watch?v=abcdefghijk',
+          'Y': 'https://www.youtube.com/watch?v=abcdefghijz',
+        },
+        source: const {'candidate': true},
+      ),
+      const PlaybackSource(
+        'YM',
+        'https://music.youtube.com/watch?v=abcdefghijk',
+      ),
+      possible: true,
+    ),
+    snapshot: const PlaybackSnapshot(
+      ready: true,
+      duration: Duration(minutes: 3),
+    ),
+    qualities: const [_QualityUiController.opus, _QualityUiController.aac],
+    quality: _QualityUiController.opus,
+  );
+}
+
+class _RejectedQualityController extends _QualityUiController {
+  bool restarted = false;
+  @override
+  PlaybackView build() => super.build().copyWith(
+    qualitySwitchFailed: true,
+    rejectedQuality: _QualityUiController.aac,
+  );
+  @override
+  Future<void> switchQuality(
+    PlaybackQuality quality, {
+    bool restart = false,
+  }) async {
+    restarted = restart;
+    state = state.copyWith(quality: quality, qualitySwitchFailed: false);
   }
 }
 
 class _ScrollableQualityController extends _QualityUiController {
   @override
-  PlaybackView build() => super.build().copyWith(qualities: [
-    _QualityUiController.opus,
-    for (var i = 0; i < 18; i++)
-      PlaybackQuality(mode: PlaybackMode.audio, codec: 'AAC', bitrate: 80 + i),
-    _QualityUiController.video,
-  ]);
+  PlaybackView build() => super.build().copyWith(
+    qualities: [
+      _QualityUiController.opus,
+      for (var i = 0; i < 18; i++)
+        PlaybackQuality(
+          mode: PlaybackMode.audio,
+          codec: 'AAC',
+          bitrate: 80 + i,
+        ),
+      _QualityUiController.video,
+    ],
+  );
 
   void tick() => state = state.copyWith(
-    snapshot: const PlaybackSnapshot(ready: true, position: Duration(seconds: 10)),
+    snapshot: const PlaybackSnapshot(
+      ready: true,
+      position: Duration(seconds: 10),
+    ),
   );
 }
 
 void main() {
+  test(
+    'direct qualities with identical rounded metadata retain distinct stable rendition IDs',
+    () {
+      final options = playbackVariants(
+        _media([_format('140a', rate: 128), _format('140b', rate: 128)]),
+        _now,
+        video: false,
+      );
+      expect(options, hasLength(2));
+      expect(options.map((v) => v.quality.renditionId).toSet(), {
+        'direct:140a',
+        'direct:140b',
+      });
+      expect(
+        options.every(
+          (v) => v.quality.distinguishRendition && v.quality.downloadEligible,
+        ),
+        isTrue,
+      );
+    },
+  );
+
   test(
     'device profiles exclude unsupported or excessive video and audio codecs',
     () {
@@ -496,6 +584,49 @@ void main() {
     },
   );
 
+  test(
+    'download prefill returns only the exact resolved quality and never re-extracts',
+    () async {
+      var resolutions = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(_Policy.new),
+          playbackResolverProvider.overrideWithValue((_) async {
+            resolutions++;
+            return ExtractedMedia.fromJson({
+              'formats': [_format('140', rate: 128), _format('251', rate: 160)],
+            }, extractedAt: DateTime.now().toUtc());
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(_Player.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playTrack(_track());
+      final view = container.read(playbackControllerProvider);
+      final high = view.qualities.singleWhere((q) => q.bitrate == 160);
+      final low = view.qualities.singleWhere((q) => q.bitrate == 128);
+      expect(
+        controller.extractedLinkForQuality(view.request!, high)?.path,
+        '/251',
+      );
+      expect(
+        controller.extractedLinkForQuality(view.request!, low)?.path,
+        '/140',
+      );
+      expect(
+        controller.extractedLinkForQuality(
+          view.request!,
+          const PlaybackQuality(mode: PlaybackMode.audio),
+        ),
+        isNull,
+      );
+      expect(resolutions, 1);
+      await controller.stop();
+      expect(controller.extractedLinkForQuality(view.request!, high), isNull);
+    },
+  );
+
   testWidgets('Now Playing exposes audio metadata and video resolutions', (
     tester,
   ) async {
@@ -522,7 +653,36 @@ void main() {
     await tester.pumpAndSettle();
     final picker = find.byKey(const Key('open-quality-picker'));
     await tester.ensureVisible(picker);
-    await tester.tap(picker);
+    final shortcut = find.byKey(const Key('open-download-quality-picker'));
+    expect(shortcut, findsOneWidget);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    final downloads = find.descendant(
+      of: find.byType(ListTile),
+      matching: find.byTooltip('Download from link'),
+    );
+    expect(downloads, findsNWidgets(3));
+    await tester.tap(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Opus · 160 kbps'),
+        matching: downloads,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Direct file link'), findsOneWidget);
+    expect(find.text('YouTube · Opus · 160 kbps'), findsOneWidget);
+    final input = find.byType(TextField);
+    expect(
+      tester.widget<TextField>(input).controller!.text,
+      'https://media.example.test/Opus?signature=fixture',
+    );
+    await tester.enterText(input, 'https://other.example.test/audio.mp3');
+    expect(
+      tester.widget<TextField>(input).controller!.text,
+      'https://other.example.test/audio.mp3',
+    );
+
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     final opus = find.widgetWithText(ListTile, 'Opus · 160 kbps');
     expect(tester.widget<ListTile>(opus).selected, isTrue);
@@ -559,67 +719,220 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('quality sheet on iOS stays put at scroll boundaries and during playback', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(390, 680));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final container = ProviderContainer(overrides: [
-      playbackControllerProvider.overrideWith(_ScrollableQualityController.new),
-    ]);
-    addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-        theme: ThemeData(platform: TargetPlatform.iOS),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Builder(builder: (context) => Scaffold(
-          body: TextButton(
-            onPressed: () => openQualityPicker(context),
-            child: const Text('Open picker'),
+  testWidgets(
+    'unverified playing source shows the download shortcut and each exact quality row',
+    (tester) async {
+      final discovery = Discovery(
+        LocalRepository(MemoryIdentityCacheStore()),
+        MemoryIdentityCacheStore(),
+        [],
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            discoveryProvider.overrideWithValue(discovery),
+            playbackControllerProvider.overrideWith(
+              _PossibleQualityController.new,
+            ),
+          ],
+          child: MusicApp(discovery: discovery),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open Now Playing'));
+      await tester.pumpAndSettle();
+      final shortcut = find.byKey(const Key('open-download-quality-picker'));
+      await tester.ensureVisible(shortcut);
+      expect(shortcut, findsOneWidget);
+      await tester.tap(shortcut);
+      await tester.pumpAndSettle();
+      final downloads = find.descendant(
+        of: find.byType(ListTile),
+        matching: find.byTooltip('Download from link'),
+      );
+      expect(downloads, findsNWidgets(2));
+      await tester.tap(
+        find.descendant(
+          of: find.widgetWithText(ListTile, 'Opus · 160 kbps'),
+          matching: downloads,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('YouTube Music · Opus · 160 kbps'), findsOneWidget);
+      expect(find.textContaining('not a verified match'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'https://media.example.test/Opus?signature=fixture',
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test(
+    'prefill for an explicitly played unverified source uses its resolved quality only',
+    () async {
+      var extractions = 0;
+      final container = ProviderContainer(
+        overrides: [
+          providerPolicyControllerProvider.overrideWith(_Policy.new),
+          playbackResolverProvider.overrideWithValue((_) async {
+            extractions++;
+            return ExtractedMedia.fromJson({
+              'formats': [_format('140', rate: 128)],
+            }, extractedAt: DateTime.now().toUtc());
+          }),
+          playbackBackendFactoryProvider.overrideWithValue(_Player.new),
+        ],
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(playbackControllerProvider.notifier);
+      await controller.playPossible(
+        provider: 'Y',
+        id: 'abcdefghijk',
+        url: 'https://www.youtube.com/watch?v=abcdefghijk',
+        title: 'Candidate',
+        artists: const [],
+      );
+      final view = container.read(playbackControllerProvider);
+      expect(view.request!.possible, isTrue);
+      expect(
+        controller
+            .extractedLinkForQuality(view.request!, view.qualities.single)
+            ?.path,
+        '/140',
+      );
+      expect(extractions, 1);
+    },
+  );
+
+  testWidgets(
+    'quality mismatch offers an explicit restart without changing source automatically',
+    (tester) async {
+      final container = ProviderContainer(
+        overrides: [
+          playbackControllerProvider.overrideWith(
+            _RejectedQualityController.new,
           ),
-        )),
-      ),
-    ));
-    await tester.tap(find.text('Open picker'));
-    await tester.pumpAndSettle();
-    final scroll = find.byType(SingleChildScrollView);
-    final state = tester.state<ScrollableState>(find.descendant(
-      of: scroll, matching: find.byType(Scrollable),
-    ));
-    final title = find.byKey(const Key('close-player-sheet'));
-    final titleY = tester.getTopLeft(title).dy;
-    final position = state.position;
-    expect(position.maxScrollExtent, greaterThan(300));
-    final origin = tester.getTopLeft(scroll) + const Offset(110, 150);
-    final pullDown = await tester.startGesture(origin);
-    await pullDown.moveBy(const Offset(0, 35));
-    await pullDown.moveBy(const Offset(0, 110));
-    await tester.pump();
-    expect(position.pixels, closeTo(position.minScrollExtent, 0.1),
-      reason: 'pulling past the top must not stretch the list');
-    expect(tester.getTopLeft(title).dy, closeTo(titleY, 0.1));
-    await pullDown.up();
-    await tester.pumpAndSettle();
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => openQualityPicker(context),
+                  child: const Text('Open picker'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+      final restart = find.text('Restart from beginning');
+      expect(restart, findsOneWidget);
+      await tester.tap(restart);
+      await tester.pumpAndSettle();
+      expect(
+        (container.read(playbackControllerProvider.notifier)
+                as _RejectedQualityController)
+            .restarted,
+        isTrue,
+      );
+      expect(
+        container.read(playbackControllerProvider).quality,
+        same(_QualityUiController.aac),
+      );
+      expect(restart, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
-    position.jumpTo(280);
-    await tester.pumpAndSettle();
-    (container.read(playbackControllerProvider.notifier) as _ScrollableQualityController).tick();
-    await tester.pump();
-    expect(state.position, same(position));
-    expect(position.pixels, closeTo(280, 0.1));
+  testWidgets(
+    'quality sheet on iOS stays put at scroll boundaries and during playback',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 680));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final container = ProviderContainer(
+        overrides: [
+          playbackControllerProvider.overrideWith(
+            _ScrollableQualityController.new,
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.iOS),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () => openQualityPicker(context),
+                  child: const Text('Open picker'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open picker'));
+      await tester.pumpAndSettle();
+      final scroll = find.byType(SingleChildScrollView);
+      final state = tester.state<ScrollableState>(
+        find.descendant(of: scroll, matching: find.byType(Scrollable)),
+      );
+      final title = find.byKey(const Key('close-player-sheet'));
+      final titleY = tester.getTopLeft(title).dy;
+      final position = state.position;
+      expect(position.maxScrollExtent, greaterThan(300));
+      final origin = tester.getTopLeft(scroll) + const Offset(110, 150);
+      final pullDown = await tester.startGesture(origin);
+      await pullDown.moveBy(const Offset(0, 35));
+      await pullDown.moveBy(const Offset(0, 110));
+      await tester.pump();
+      expect(
+        position.pixels,
+        closeTo(position.minScrollExtent, 0.1),
+        reason: 'pulling past the top must not stretch the list',
+      );
+      expect(tester.getTopLeft(title).dy, closeTo(titleY, 0.1));
+      await pullDown.up();
+      await tester.pumpAndSettle();
 
-    position.jumpTo(position.maxScrollExtent);
-    await tester.pumpAndSettle();
-    final pullUp = await tester.startGesture(origin);
-    await pullUp.moveBy(const Offset(0, -35));
-    await pullUp.moveBy(const Offset(0, -100));
-    await tester.pump();
-    expect(position.pixels, closeTo(position.maxScrollExtent, 0.1));
-    await pullUp.up();
-    await tester.pumpAndSettle();
-    expect(title, findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
+      position.jumpTo(280);
+      await tester.pumpAndSettle();
+      (container.read(playbackControllerProvider.notifier)
+              as _ScrollableQualityController)
+          .tick();
+      await tester.pump();
+      expect(state.position, same(position));
+      expect(position.pixels, closeTo(280, 0.1));
+
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pumpAndSettle();
+      final pullUp = await tester.startGesture(origin);
+      await pullUp.moveBy(const Offset(0, -35));
+      await pullUp.moveBy(const Offset(0, -100));
+      await tester.pump();
+      expect(position.pixels, closeTo(position.maxScrollExtent, 0.1));
+      await pullUp.up();
+      await tester.pumpAndSettle();
+      expect(title, findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   test('ranks playable audio and pairs only eligible video renditions', () {
     final media = _media([
