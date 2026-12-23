@@ -14,6 +14,9 @@
     <img alt="Status" src="https://img.shields.io/badge/status-pre--release-orange">
   </p>
 
+  <p><a href="https://github.com/blueboy-tm/tunehub/releases/tag/v1.0.0"><img alt="Download TuneHub 1.0.0 Preview" src="https://img.shields.io/badge/Download-TuneHub%201.0.0%20Preview-5965E0?style=for-the-badge&logo=github&logoColor=white"></a></p>
+  <p>Windows · macOS · Android · iOS · Linux<br>Choose the appropriate asset and read the installation instructions on the <a href="https://github.com/blueboy-tm/tunehub/releases/tag/v1.0.0"><strong>application release page</strong></a>.</p>
+
   <p><a href="#features">Features</a> · <a href="#music-sources">Music sources</a> · <a href="#architecture">Architecture</a> · <a href="#getting-started">Getting started</a> · <a href="#testing">Testing</a> · <a href="#release-status">Release status</a></p>
 </div>
 
@@ -214,6 +217,8 @@ bash app/tool/check_web_contracts.sh --live-recommendations
 The live extraction check requires the verified bundled runtime; see [Web contract diagnostics](docs/goals/09/web-contracts.md) for configuration, limitations and actual results. No personal API keys, downloads or bypasses are required by the live diagnostics. A successful sample is not proof of permanent upstream availability or native device compatibility.
 
 ## Release status
+
+**Application preview:** [TuneHub v1.0.0 — downloads and installation guide](https://github.com/blueboy-tm/tunehub/releases/tag/v1.0.0). This pre-release is separate from the automated engine feeds; production release approval remains pending.
 
 | Milestone | Status |
 | --- | --- |
