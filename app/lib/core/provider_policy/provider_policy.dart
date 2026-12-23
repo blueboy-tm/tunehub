@@ -83,6 +83,16 @@ class PolicyProvider
     return (adapter as VideoOwnerProvider).lookupVideo(videoId);
   });
 
+  Future<List<RelatedRecording>> relatedRadio(
+    MusicItem seed, {
+    required bool Function() cancelled,
+  }) => _run(() {
+    final adapter = delegate;
+    return adapter is YouTubeMusicProvider
+        ? adapter.relatedRadio(seed, cancelled: cancelled)
+        : Future.value(const <RelatedRecording>[]);
+  });
+
   // Adapter ownership belongs to the app session across policy generations.
   @override
   void close() {}

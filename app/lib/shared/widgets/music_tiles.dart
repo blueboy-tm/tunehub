@@ -100,6 +100,7 @@ class ItemTile extends ConsumerStatefulWidget {
   final int? position;
   final bool compact;
   final bool showInlinePlay;
+  final bool relatedPlayback;
   final List<MusicItem>? playbackContext;
   final int? playbackIndex;
   final String? playbackLabel;
@@ -109,6 +110,7 @@ class ItemTile extends ConsumerStatefulWidget {
     this.position,
     this.compact = false,
     this.showInlinePlay = true,
+    this.relatedPlayback = false,
     this.playbackContext,
     this.playbackIndex,
     this.playbackLabel,
@@ -149,7 +151,8 @@ class _ItemTileState extends ConsumerState<ItemTile> {
     void play() {
       final controller = ref.read(playbackControllerProvider.notifier);
       final items = widget.playbackContext, index = widget.playbackIndex;
-      if (items != null && index != null) { controller.playCollection(items, index, context: widget.playbackLabel); }
+      if (widget.relatedPlayback) { controller.playRelatedTrack(item); }
+      else if (items != null && index != null) { controller.playCollection(items, index, context: widget.playbackLabel); }
       else { controller.playTrack(item); }
     }
     final actions = ItemActions(item: item, menuKey: _menuKey, onPlay: play);

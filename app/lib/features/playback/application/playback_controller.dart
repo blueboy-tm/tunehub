@@ -26,6 +26,8 @@ import '../../library/application/local_track_attachments.dart';
 import '../../library/domain/local_track_attachment.dart';
 import '../../library/domain/local_track_reference.dart';
 import 'music_queue.dart';
+import '../../recommendations/application/related_tracks.dart';
+import '../../../core/provider_policy/provider_selection.dart';
 
 typedef ResolvePlayback =
     Future<ExtractedMedia> Function(PlaybackSource source);
@@ -218,7 +220,9 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<ExtractedMedia> _resolveRequest(PlaybackRequest request, {bool requireSelected = false}) async {
     final resolve = ref.read(playbackResolverProvider);
-    if (request.source.provider != localTrackProvider) return resolve(request.source);
+    if (request.source.provider != localTrackProvider) {
+      return resolve(request.source);
+    }
     final attachments = ref.read(localTrackAttachmentsProvider).asData?.value;
     final refs = attachments == null ? const <String>[] :
         localQualityReferences(request.item, attachments);
@@ -274,7 +278,10 @@ class PlaybackController extends Notifier<PlaybackView> {
     }
     if (_backend == null) return;
     if (restart) {
-      if (view.rejectedSource == null || !_sameSource(view.rejectedSource!, source)) return;
+      if (view.rejectedSource == null ||
+          !_sameSource(view.rejectedSource!, source)) {
+        return;
+      }
       // A failed staged online open may require releasing the local native
       // backend first. Only do that when the user expressly chooses to restart.
       if (view.sourceIssue == SourceSwitchIssue.unavailable &&
@@ -471,7 +478,9 @@ class PlaybackController extends Notifier<PlaybackView> {
         if (previous.snapshot.playing) {
           paused = true;
           await previous.pause();
-          if (!await _awaitSnapshot(previous, (s) => !s.playing, interrupted)) return;
+          if (!await _awaitSnapshot(previous, (s) => !s.playing, interrupted)) {
+            return;
+          }
         }
         if (!current() || rejected.isCompleted) return;
         step = 'candidate_seek';
@@ -511,7 +520,12 @@ class PlaybackController extends Notifier<PlaybackView> {
         if (resume) {
           await candidate.play();
         }
-        if (!current() || rejected.isCompleted || !sameRecording() || (_pauseRequested && resume)) return;
+        if (!current() ||
+            rejected.isCompleted ||
+            !sameRecording() ||
+            (_pauseRequested && resume)) {
+          return;
+        }
         final oldUpdates = _updates;
         final oldErrors = _errors;
         _backend = candidate;
@@ -606,9 +620,16 @@ class PlaybackController extends Notifier<PlaybackView> {
           if (await next) return;
         }
       }
-      if (epoch == _sourceEpoch && _current(generation) && identical(state.request, request) &&
-          state.phase == PlaybackPhase.active && !state.switchingSource && !_pauseRequested) {
-        if (_backend?.snapshot.ready == true && _backend?.snapshot.playing == true) return;
+      if (epoch == _sourceEpoch &&
+          _current(generation) &&
+          identical(state.request, request) &&
+          state.phase == PlaybackPhase.active &&
+          !state.switchingSource &&
+          !_pauseRequested) {
+        if (_backend?.snapshot.ready == true &&
+            _backend?.snapshot.playing == true) {
+          return;
+        }
         _fail(generation, request, 'playback_failed');
       }
     }());
@@ -625,7 +646,9 @@ class PlaybackController extends Notifier<PlaybackView> {
     final entry = _discoveryEntry;
     final listener = _discoveryListener;
     final work = _discoveryWork;
-    if (entry != null && listener != null) entry.removePlaybackListener(listener);
+    if (entry != null && listener != null) {
+      entry.removePlaybackListener(listener);
+    }
     if (entry != null && work != null && _ownsDiscovery) {
       entry.cancelPlaybackDiscovery(work);
     }
@@ -710,7 +733,23 @@ class PlaybackController extends Notifier<PlaybackView> {
           !(candidate.matchStatus?.startsWith('possible') ?? false) &&
           seed.links.entries.any((link) => policy.enabled.contains(link.key) &&
               candidate.links[link.key] == link.value)) {
-        return hybrid ? mergeAttachedTrackDiscovery(selected, candidate) : candidate;
+        if (hybrid) return mergeAttachedTrackDiscovery(selected, candidate);
+        // Keep already observed artwork for exact pages when discovery returns
+        // a sparse representation. Discovery still owns identity and links.
+        final artwork = Map<String, dynamic>.from(candidate.source['artwork'] as Map? ?? {});
+        final previous = seed.source['artwork'] as Map? ?? {};
+        for (final provider in candidate.links.keys) {
+          if (candidate.links[provider] != seed.links[provider]) continue;
+          final images = mergeArtwork([
+            ...artworkList(artwork[provider]),
+            ...artworkList(previous[provider]),
+          ]);
+          if (images.isNotEmpty) artwork[provider] = images;
+        }
+        return MusicItem(kind: candidate.kind, name: candidate.name,
+            artists: candidate.artists, links: candidate.links,
+            matchStatus: candidate.matchStatus,
+            source: {...candidate.source, if (artwork.isNotEmpty) 'artwork': artwork});
       }
       return selected;
     }
@@ -776,12 +815,188 @@ class PlaybackController extends Notifier<PlaybackView> {
   StreamSubscription<PlaybackSnapshot>? _updates;
   StreamSubscription<PlaybackFailure>? _errors;
 
+  bool _autoplayScheduled = false;
+  bool _autoplayBusy = false;
+  int _autoplayCancellation = 0;
+  (int, int, ProviderSelection)? _autoplayAttempt;
+  MusicItem? _autoplaySeed;
+
+  void _cancelAutoplayWork() {
+    _autoplayCancellation++;
+    _autoplayAttempt = null;
+    _autoplaySeed = null;
+  }
+
+  void _scheduleAutoplay() {
+    if (_disposed || _autoplayScheduled) return;
+    final queue = ref.read(musicQueueProvider);
+    if (!queue.mayRecommend || _autoplayBusy) return;
+    _autoplayScheduled = true;
+    scheduleMicrotask(() {
+      _autoplayScheduled = false;
+      if (!_disposed) unawaited(_fillAutoplay());
+    });
+  }
+
+  Future<void> _fillAutoplay() async {
+    if (_disposed || _autoplayBusy || _pauseRequested) return;
+    final queue = ref.read(musicQueueProvider);
+    final view = state;
+    final request = view.request;
+    if (!queue.mayRecommend ||
+        request == null ||
+        view.phase != PlaybackPhase.active ||
+        !view.snapshot.ready ||
+        !view.snapshot.playing ||
+        view.snapshot.buffering ||
+        view.switchingSource ||
+        view.switchingQuality ||
+        view.recovering ||
+        !_queueMatches(request)) {
+      return;
+    }
+    if (queue.upcoming.where((e) => _automaticQueueEligible(e.item)).length >=
+        2) {
+      _autoplayAttempt = null;
+      return;
+    }
+    final current = queue.current!;
+    final policy = ref.read(providerPolicyControllerProvider);
+    final key = (queue.autoplayEpoch, current.id, policy);
+    final seed = request.item;
+    if (_autoplayAttempt == key &&
+        _autoplaySeed != null &&
+        sharesPlaybackIdentity(_autoplaySeed!, seed)) {
+      return;
+    }
+    _autoplayAttempt = key;
+    _autoplaySeed = seed;
+    _autoplayBusy = true;
+    final queueController = ref.read(musicQueueProvider.notifier);
+    queueController.setRecommendationStatus(
+      QueueRecommendationStatus.loading,
+      epoch: key.$1,
+      currentId: key.$2,
+    );
+    final cancellation = _autoplayCancellation;
+    bool cancelled() {
+      if (_disposed ||
+          _pauseRequested ||
+          cancellation != _autoplayCancellation) {
+        return true;
+      }
+      final now = ref.read(musicQueueProvider);
+      final currentRequest = state.request;
+      return !now.mayRecommend ||
+          now.autoplayEpoch != key.$1 ||
+          now.current?.id != key.$2 ||
+          !identical(policy, ref.read(providerPolicyControllerProvider)) ||
+          currentRequest == null ||
+          !sharesPlaybackIdentity(seed, currentRequest.item);
+    }
+
+    final watch = Stopwatch()..start();
+    recommendationTrace(
+      'autoplay.request',
+      () =>
+          'local_source=${request.source.provider == localTrackProvider} '
+          'possible=${request.possible} links=${seed.links.length} '
+          'anchors=${attachmentAnchors(seed).length} '
+          'queue_anchors=${attachmentAnchors(current.item).length} '
+          'duration_known=${view.snapshot.duration.inMilliseconds > 0} '
+          'excluded=${1 + queue.previous.length + queue.upcoming.length + queue.dismissed.length}',
+    );
+    try {
+      final candidates = await ref.read(relatedTracksLoaderProvider)(
+        seed,
+        view.snapshot.duration.inMilliseconds,
+        policy,
+        [
+          current.item,
+          ...queue.previous.map((e) => e.item),
+          ...queue.upcoming.map((e) => e.item),
+          ...queue.dismissed,
+        ],
+        cancelled,
+      );
+      recommendationTrace(
+        'autoplay.loaded',
+        () =>
+            'rows=${candidates.length} cancelled=${cancelled()} '
+            'active=${state.phase == PlaybackPhase.active} playing=${state.snapshot.playing} '
+            'elapsed_ms=${watch.elapsedMilliseconds}',
+      );
+      if (cancelled() ||
+          state.phase != PlaybackPhase.active ||
+          !state.snapshot.playing) {
+        return;
+      }
+      final latest = ref.read(musicQueueProvider);
+      if (latest.upcoming.where((e) => _automaticQueueEligible(e.item)).length <
+          2) {
+        queueController.appendRecommended(
+          candidates.where(_automaticQueueEligible),
+          epoch: key.$1,
+          currentId: key.$2,
+        );
+      }
+      final count = ref
+          .read(musicQueueProvider)
+          .upcoming
+          .where((e) => e.recommended)
+          .length;
+      recommendationTrace(
+        'autoplay.admission',
+        () =>
+            'eligible=${candidates.where(_automaticQueueEligible).length} recommended=$count',
+      );
+      queueController.setRecommendationStatus(
+        candidates is RelatedTracksResult &&
+                candidates.status == RelatedRecordingStatus.unavailable &&
+                count < 2
+            ? QueueRecommendationStatus.unavailable
+            : count == 0
+            ? QueueRecommendationStatus.empty
+            : count < 5
+            ? QueueRecommendationStatus.limited
+            : QueueRecommendationStatus.ready,
+        epoch: key.$1,
+        currentId: key.$2,
+      );
+    } catch (error) {
+      recommendationTrace(
+        'autoplay.error',
+        () =>
+            'type=${error.runtimeType} elapsed_ms=${watch.elapsedMilliseconds}',
+      );
+      if (!cancelled()) {
+        queueController.setRecommendationStatus(
+          QueueRecommendationStatus.unavailable,
+          epoch: key.$1,
+          currentId: key.$2,
+        );
+      }
+    } finally {
+      if (!_disposed && cancelled()) {
+        queueController.setRecommendationStatus(
+          QueueRecommendationStatus.idle,
+          epoch: key.$1,
+          currentId: key.$2,
+        );
+      }
+      _autoplayBusy = false;
+      if (!_disposed) _scheduleAutoplay();
+    }
+  }
+
   @override
   PlaybackView build() {
     ref.read(possibleQueueFallbackProvider);
     _listening = ref.read(listeningRecorderProvider);
     _startupProtection = ref.read(playbackStartupProtectionProvider);
     final background = _background = ref.read(backgroundPlaybackProvider);
+    listenSelf((_, _) => _scheduleAutoplay());
+    ref.listen(musicQueueProvider, (_, _) => _scheduleAutoplay());
     if (background != null) {
       background.bind(play: play, pause: pause, stop: stop, seek: seek);
       listenSelf((_, next) {
@@ -804,6 +1019,7 @@ class PlaybackController extends Notifier<PlaybackView> {
       });
     }
     ref.listen(providerPolicyControllerProvider, (_, next) {
+      _cancelAutoplayWork();
       _forgetResolution();
       cancelSourceSwitch();
       _detachDiscovery();
@@ -911,8 +1127,33 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<void> playTrack(MusicItem item) => playCollection([item], 0);
 
-  Future<void> playAll(List<MusicItem> items, {
-    String? context, bool shuffle = false, int? playlistId, List<int>? slotIds,
+  Future<void> playRelatedTrack(MusicItem item) =>
+      playCollection([item], 0, radio: true);
+
+  /// Explicit Radio entry point for a selected recording. Preserve existing
+  /// manual additions, replace automatic context through the normal play path.
+  Future<void> startTrackRadio(MusicItem item) async {
+    if (_disposed || !_automaticQueueEligible(item)) return;
+    final queue = ref.read(musicQueueProvider.notifier);
+    queue.setRepeat(QueueRepeat.off);
+    if (state.phase == PlaybackPhase.active &&
+        matchesPlaybackRow(item, state.request)) {
+      if (_queueMatches(state.request)) {
+        queue.startCurrentRadio();
+      } else {
+        queue.start([item], 0, radio: true);
+      }
+      return; // Never restart the recording already playing.
+    }
+    await playRelatedTrack(item);
+  }
+
+  Future<void> playAll(
+    List<MusicItem> items, {
+    String? context,
+    bool shuffle = false,
+    int? playlistId,
+    List<int>? slotIds,
   }) async {
     final order = List<int>.generate(items.length, (index) => index);
     if (shuffle) order.shuffle();
@@ -924,11 +1165,14 @@ class PlaybackController extends Notifier<PlaybackView> {
 
   Future<void> playCollection(List<MusicItem> items, int index, {
     String? context, bool shuffle = false, int? playlistId, List<int>? slotIds,
+    bool radio = false,
   }) async {
-    if (index < 0 || index >= items.length || !_queueEligible(items[index])) return;
+    if (index < 0 || index >= items.length || !_queueEligible(items[index])) {
+      return;
+    }
     _resetQueueRecovery();
     ref.read(musicQueueProvider.notifier).start(items, index, context: context, shuffle: shuffle,
-      playlistId: playlistId, slotIds: slotIds);
+      playlistId: playlistId, slotIds: slotIds, radio: radio);
     final queue = ref.read(musicQueueProvider);
     if (queue.previous.isNotEmpty || queue.upcoming.isNotEmpty) {
       _recoveringQueueEntry = queue.current?.id;
@@ -1422,8 +1666,14 @@ class PlaybackController extends Notifier<PlaybackView> {
         stage = 'playback.backend_open';
         _reserveLocalAssets(backend, variant);
         if (variant.quality.mode == PlaybackMode.video) {
-          if (backend is! VideoPlaybackBackend) throw StateError('Video playback unavailable');
-          await backend.openVideo(format, audio: variant.audio, volume: state.volume);
+          if (backend is! VideoPlaybackBackend) {
+            throw StateError('Video playback unavailable');
+          }
+          await backend.openVideo(
+            format,
+            audio: variant.audio,
+            volume: state.volume,
+          );
           await _syncVideoRendering(backend, PlaybackMode.video);
         } else {
           await backend.open(format, volume: state.volume);
@@ -1794,7 +2044,9 @@ class PlaybackController extends Notifier<PlaybackView> {
         if (wasPlaying) {
           pausedPrevious = true;
           await playing.pause();
-          if (!await _awaitSnapshot(playing, (s) => !s.playing, interrupted)) return;
+          if (!await _awaitSnapshot(playing, (s) => !s.playing, interrupted)) {
+            return;
+          }
         }
         if (!current() || rejected.isCompleted) return;
         final target = restart ? Duration.zero : playing.snapshot.position;
@@ -2013,6 +2265,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<void> stop({bool clearQueue = true}) {
+    _cancelAutoplayWork();
     _resetQueueRecovery();
     if (clearQueue) ref.read(musicQueueProvider.notifier).clear();
     _pauseRequested = true;
@@ -2055,6 +2308,7 @@ class PlaybackController extends Notifier<PlaybackView> {
   });
 
   Future<void> pause() {
+    _cancelAutoplayWork();
     _pauseRequested = true;
     _endAbandonedStartup();
     if (ref.read(playbackDiscoveryProvider).finding) {
@@ -2093,7 +2347,9 @@ class PlaybackController extends Notifier<PlaybackView> {
   }
 
   Future<void> seek(Duration position) => _control((backend) async {
-    if (state.switchingQuality || state.switchingSource || state.recovering) return;
+    if (state.switchingQuality || state.switchingSource || state.recovering) {
+      return;
+    }
     final duration = backend.snapshot.duration;
     if (duration > Duration.zero &&
         position >= Duration.zero &&

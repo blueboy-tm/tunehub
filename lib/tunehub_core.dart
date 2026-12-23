@@ -9,3 +9,7 @@ export 'src/infrastructure/cache/catalog_cache.dart';
 export 'src/infrastructure/network/request_telemetry.dart' show ProviderRequestPolicy;
 
 export 'src/domain/artwork.dart';
+
+export 'src/application/keyless_recommendations.dart';
+export 'src/application/recommendation_ranker.dart';
+export 'src/application/public_charts.dart';

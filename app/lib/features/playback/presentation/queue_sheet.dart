@@ -205,6 +205,30 @@ class _QueueSheet extends ConsumerWidget {
                           }
                         },
                 ),
+                if (q.autoplay && !q.autoplaySuppressed)
+                  Text(l.queueRelatedContinuation, style: theme.textTheme.titleSmall),
+                if (q.mayRecommend)
+                  Text(switch (q.recommendationStatus) {
+                    QueueRecommendationStatus.loading =>
+                      l.queueRecommendationLoading,
+                    QueueRecommendationStatus.unavailable =>
+                      l.queueRecommendationUnavailable,
+                    QueueRecommendationStatus.empty =>
+                      l.queueRecommendationEmpty,
+                    QueueRecommendationStatus.limited =>
+                      l.queueRecommendationLimited,
+                    _ => '',
+                  }, style: theme.textTheme.bodySmall),
+                if (q.mayRecommend &&
+                    q.recommendationStatus ==
+                        QueueRecommendationStatus.unavailable)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: TextButton(
+                      onPressed: controller.retryRecommendations,
+                      child: Text(l.retry),
+                    ),
+                  ),
                 if (q.context != null)
                   Text(
                     l.queuePlayingFrom(q.context!),
@@ -280,6 +304,17 @@ class _QueueSheet extends ConsumerWidget {
                     subtitle: [
                       item.artists.join(', '),
                       if (entry.manual) l.queueManual,
+                      if (entry.recommended)
+                        switch (item.source['recommendation_evidence']) {
+                          'localLibraryHistory' => l.queueRecommendationLocal,
+                          'recordingAssociation' =>
+                            l.queueRecommendationRecording,
+                          'artistRadio' ||
+                          'sharedArtist' ||
+                          'artistCatalog' => l.queueRecommendationArtist,
+                          'genreRadio' => l.queueRecommendationGenre,
+                          _ => l.queueRecommended,
+                        },
                       if (!eligible) l.noPlayableSource,
                     ].where((s) => s.isNotEmpty).join(' · '),
                     onMenu: () => menu.currentState?.open(),

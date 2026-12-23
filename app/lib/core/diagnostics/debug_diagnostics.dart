@@ -52,3 +52,10 @@ void switchTrace(String stage, String Function() message) {
     }
   }
 }
+
+/// Opt-in stdout trace. Callers supply only fixed stages and safe scalar fields.
+void recommendationTrace(String stage, String Function() message) {
+  if (const bool.fromEnvironment('TUNEHUB_RECOMMENDATION_TRACE')) {
+    debugPrint('[TuneHubRecommendation] $stage ${message()}');
+  }
+}

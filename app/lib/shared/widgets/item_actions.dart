@@ -155,6 +155,9 @@ class ItemActions extends ConsumerWidget {
             ),
     ];
     final more = <ItemMenuAction>[
+      if (playable && !possible && !queue)
+        ItemMenuAction(l.recommendationsStartRadio, AppIcons.musicNote,
+          () => ref.read(playbackControllerProvider.notifier).startTrackRadio(playableItem)),
       if (target != null && !queue)
         ItemMenuAction(
           existingAttachment == null ? l.attachLocalAudio : l.replaceLocalAudio,

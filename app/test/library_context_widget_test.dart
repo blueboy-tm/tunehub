@@ -24,6 +24,11 @@ import 'package:tunehub_app/features/library/domain/library_entry.dart';
 import 'package:tunehub_app/features/library/domain/personal_playlist.dart';
 import 'package:tunehub_app/features/library/domain/playlist_repository.dart';
 import 'package:tunehub_app/features/library/presentation/library_page.dart';
+import 'package:tunehub_app/features/library/presentation/playlists_page.dart';
+import 'package:tunehub_app/features/recommendations/application/related_tracks.dart';
+import 'package:tunehub_app/features/search/presentation/search_result_sections.dart';
+import 'package:tunehub_app/shared/domain/catalog_sort.dart';
+import 'package:tunehub_app/shared/widgets/catalog_anchor.dart';
 import 'package:tunehub_app/features/playback/application/music_queue.dart';
 import 'package:tunehub_app/features/playback/application/playback_controller.dart';
 import 'package:tunehub_app/features/settings/application/provider_policy_controller.dart';
@@ -109,6 +114,7 @@ class _Fixture {
   final observer = _Observer();
   final screenshot = GlobalKey();
   final backends = <FakeBackend>[];
+  int relatedCalls = 0;
   late ProviderContainer container;
   bool _disposed = false;
 
@@ -127,6 +133,7 @@ class _Fixture {
     Brightness brightness = Brightness.dark,
     Widget body = const LibraryPage(),
     bool historyEnabled = false,
+    List<PlaylistTrack> playlistTracks = const [],
   }) async {
     const captureFontPath = String.fromEnvironment('TUNEHUB_WIDGET_FONT');
     final theme = Brand.theme(brightness).copyWith(platform: platform);
@@ -178,17 +185,22 @@ class _Fixture {
         playlistsProvider.overrideWith(
           (_) => Stream.value(
             PlaylistSnapshot(
-              nextId: 2,
+              nextId: 200,
               playlists: [
                 PersonalPlaylist(
                   id: 1,
                   name: 'Offline mix',
+                  tracks: playlistTracks,
                   createdAt: DateTime.utc(2026),
                 ),
               ],
             ),
           ),
         ),
+        relatedTracksLoaderProvider.overrideWithValue((_, _, _, _, _) async {
+          relatedCalls++;
+          return [];
+        }),
         playbackResolverProvider.overrideWithValue(
           (source) async => source.provider == localTrackProvider
               ? ExtractedMedia.localAudio(File('/unused/fixture.mp3'), extension: 'mp3')
@@ -344,6 +356,54 @@ void main() {
     },
   );
 
+  testWidgets('search result starts a single-track radio context', (tester) async {
+    final fixture = _Fixture(tester);
+    final anchor = CatalogAnchor();
+    addTearDown(anchor.dispose);
+    final items = _tracks.take(3).map((entry) => entry.project({'SC'})!).toList();
+    await fixture.mount(body: Scaffold(body: CustomScrollView(slivers: [
+      SearchResultSection(kind: MusicKind.track,
+        rows: [for (final (index, item) in items.indexed) CatalogSortRow(item, index, index)],
+        width: 600, anchor: anchor, onViewMore: () {}),
+    ])));
+    await tester.tap(find.text(items[1].name));
+    await tester.pumpAndSettle();
+    final q = fixture.container.read(musicQueueProvider);
+    expect(q.current!.item.name, items[1].name);
+    expect(q.previous, isEmpty);
+    expect(q.upcoming, isEmpty);
+    expect(q.autoplay, isTrue);
+    expect(fixture.relatedCalls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    fixture.disposeContainer();
+  });
+
+  testWidgets('playlist tap replaces radio with a closed slot queue', (tester) async {
+    final fixture = _Fixture(tester);
+    final tracks = _tracks.skip(3).take(3).toList();
+    await fixture.mount(body: const PlaylistPage(id: 1),
+      playlistTracks: [
+        for (final entry in tracks)
+          PlaylistTrack(LibrarySnapshot(nextId: 200, entries: [entry])),
+      ]);
+    final playback = fixture.container.read(playbackControllerProvider.notifier);
+    await playback.playRelatedTrack(_tracks.last.project({'SC'})!);
+    await tester.pumpAndSettle();
+    expect(fixture.relatedCalls, 1);
+    await tester.scrollUntilVisible(find.text(tracks[1].name), 120);
+    await tester.tap(find.text(tracks[1].name));
+    await tester.pumpAndSettle();
+    final q = fixture.container.read(musicQueueProvider);
+    expect(q.current!.item.name, tracks[1].name);
+    expect(q.previous.single.item.name, tracks.first.name);
+    expect(q.upcoming.single.item.name, tracks.last.name);
+    expect(q.current!.playlistSlot?.playlistId, 1);
+    expect(q.autoplay, isFalse);
+    expect(fixture.relatedCalls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    fixture.disposeContainer();
+  });
+
   testWidgets('only the chosen library row plays when three rows share a file', (tester) async {
     final local = 'tunehub-local:///${List.filled(64, '3').join()}';
     final standalone = _saved(101, MusicKind.track, 'Standalone copy', local,
@@ -382,6 +442,8 @@ void main() {
       await tester.pumpAndSettle();
       final q = fixture.container.read(musicQueueProvider);
       expect(q.current!.item.name, 'Recording 08');
+      expect(q.mayRecommend, isFalse);
+      expect(q.autoplay, isFalse);
       expect(q.previous.map((entry) => entry.item.name), [
         'Recording 10',
         'Recording 09',
@@ -395,6 +457,7 @@ void main() {
       await tester.pumpAndSettle();
       final next = fixture.container.read(musicQueueProvider);
       expect(next.current!.item.name, 'Recording 09');
+      expect(next.autoplay, isFalse);
       expect(next.upcoming.first.id, q.upcoming.first.id);
       expect(next.upcoming[1].item.name, 'Recording 08');
 
