@@ -9,7 +9,8 @@ or phase-specific version examples.
 ## Core and playback
 
 - [Architecture overview](OVERVIEW.md)
-- [Playback](PLAYBACK-V1.md)
+- [Current playback, queue and offline media](PLAYBACK.md)
+- [Goal 5 playback baseline (historical)](PLAYBACK-V1.md)
 - [Mobile background audio](MOBILE-BACKGROUND-AUDIO.md)
 - [Extraction error contract](EXTRACTION-ERRORS.md)
 

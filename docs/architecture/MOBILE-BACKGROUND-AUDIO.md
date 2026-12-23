@@ -27,9 +27,13 @@ Pause and stop cancel an unfinished open.
 On iOS, natural queue handoff requests a bounded UIKit background task
 and preserves the active audio session while preparing the next item. The
 window ends on playback readiness, cancellation, exhaustion or expiration.
-No silent audio is used. Starting a fresh source immediately before the
-device locks is separate and remains unresolved: the iPhone 11 test reproduced
-extraction timeout even with an experimental startup task, which is not shipped.
+No silent audio is used. The current implementation also includes a best-effort
+bounded startup assertion for an initial selected source, through
+`playback_startup_protection.dart` and `AppDelegate.swift`. Attempt IDs prevent
+stale completion from releasing or expiring a newer assertion. iOS may still
+suspend an unfinished extraction; immediate Play + lock must be revalidated
+on physical release devices. Earlier iPhone 11 experiments reproduced the
+timeout; they are historical evidence, not the current implementation.
 
 Scope: continuing an already playing audio track when pressing Home,
 switching apps or locking the screen, plus play/pause/seek/stop controls.
@@ -39,8 +43,9 @@ existing serialized playback controller requests mpv vid=no; resumed requests
 vid=auto, without calling play/pause or changing the logical session. This is
 best-effort and must be verified on real Release devices (including separate
 video/audio streams); suppressing decode does not guarantee lower network
-usage or native resource cost. No PiP, next/previous queue or automatic
-playback after process death.
+usage or native resource cost. The in-app queue is implemented; the system
+handler currently exposes play/pause/seek/stop, not native next/previous
+commands. No PiP or automatic playback after process death.
 Android task-removal survival depends on OS/OEM behavior. Force stop and
 iOS force quit are not supported.
 
@@ -55,9 +60,9 @@ test/playback_quality_test.dart. Then install Release on each device.
 - On an iPhone Release build, lock once audio is audible and let a playlist
   cross two track boundaries. Confirm cancellation and session cleanup on Stop
   and on exhaustion. Repeat with YouTube/YouTube Music and SoundCloud. A related
-  Release build passed next-track handoff on iPhone 11; the trimmed build still
-  needs its own physical smoke test. Immediate lock during cold extraction is
-  a separate unresolved case.
+  Release build passed next-track handoff on iPhone 11; the current candidate
+  still needs its own physical smoke test. Also test immediate lock during
+  cold extraction as a separate scenario.
 - On Android, press Home while a selected source is still being prepared.
   Verify the foreground service stays active and audio starts when ready.
 - Confirm playback position advances and returning to app uses the same track.

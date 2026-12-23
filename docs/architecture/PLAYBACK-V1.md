@@ -1,4 +1,8 @@
-# Playback — current Goal 5 contract
+# Playback — historical Goal 5 baseline
+
+> Historical record preserved for regression context. The current contract is
+> [Playback, queue and offline media](PLAYBACK.md). The statements about no
+> queue, source switching, history or offline downloads applied to Goal 5 only.
 
 Later queue recovery is specified in [collection queue recovery](../goals/07/7.5B-collection-queue.md).
 

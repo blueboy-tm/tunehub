@@ -223,7 +223,7 @@ The live extraction check requires the verified bundled runtime; see [Web contra
 
 Native application targets exist for **Android, iOS, macOS, Linux and Windows**. iOS and macOS development builds have been exercised; earlier native checks cover portions of Android and Linux. The whole current feature set and all supported configurations have not yet completed release-device verification. No browser build or universally verified codec/platform support is claimed.
 
-See the [roadmap](docs/ROADMAP.md) and [Goal 9 release gate](docs/goals/07-09.md#goal-9--production-release).
+See the [roadmap](docs/ROADMAP.md) and [Goal 9 release gate](docs/goals/09/README.md).
 
 ## Documentation
 
@@ -235,6 +235,7 @@ See the [roadmap](docs/ROADMAP.md) and [Goal 9 release gate](docs/goals/07-09.md
 | [Music library and offline qualities](docs/goals/07/README.md) | Local storage, identity, history, playlists and media attachments |
 | [Recommendation & autoplay](docs/goals/08/README.md) | Candidate sources, ranking, queue rules, home shelves and validation |
 | [Web contract diagnostics](docs/goals/09/web-contracts.md) | Regression and opt-in live provider tests |
+| [Release checklist](docs/goals/09/README.md) | Production validation gates, existing evidence and remaining work |
 
 ## Responsible use & distribution
 

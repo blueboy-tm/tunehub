@@ -5,6 +5,8 @@ application builds and approved engine updates. The current scripts and
 [architecture contracts](README.md) are authoritative. Commands assume Bash
 on Linux for Android, or the native host for desktop/iOS. Run commands from
 the repository root unless a step explicitly changes directories.
+Current production acceptance criteria are in the [Goal 9 release checklist](goals/09/README.md);
+[web contract checks](goals/09/web-contracts.md) cover fragile public interfaces.
 
 ## 1. Understand the three separate update paths
 

@@ -1,8 +1,11 @@
 # Goal 6 — Production UI, UX & Intelligent Playback
 
-Status: **in development**; verification and merge gates remain explicit. Read AGENTS.md
-and the architecture index first. UX decisions consolidate the owner's
-requirements and agreed design direction. The owner supplied and approved the visual mood; see [visual direction](../../design/visual-direction.md) and [assets](../../design/assets.md). The image is not a UX layout specification; actual UI remains to be implemented.
+Status: **integrated and owner-accepted** (December 16, 2026). Native release
+verification and additional localization remain Goal 9. The specifications and
+original checkpoint ledger below are retained as historical acceptance records.
+The owner-supplied visual mood is documented in [visual direction](../../design/visual-direction.md)
+and [assets](../../design/assets.md); the current UI also includes subsequent
+[Goal 7](../07/README.md) and [Goal 8](../08/README.md) refinements.
 
 ## Product principles
 
@@ -20,7 +23,7 @@ requirements and agreed design direction. The owner supplied and approved the vi
 - Performance by design: bounded concurrency/caches, no unnecessary native
   player creation, no expensive animation/decoder activity in background.
 
-## Task order and completion ledger
+## Historical task order and completion ledger
 
 Implementation rows start Planned. Update evidence and status only after completing
 that task; a prepared patch is not a verified result. Subtasks may have
@@ -44,7 +47,7 @@ merely to make a mockup look complete.
 | 6.11 | [Polish, accessibility and native verification](6.11-verification.md) | 6.1A.1–2, 6.2–6.10 | Polished and reviewed locally. Dart 165 passed. Flutter 310 passed, 2 skipped. macOS fixture smoke passed and unsigned iOS Debug built. Physical-device and owner visual acceptance pending. |
 
 Rows 6.1A–6.9 record the original branch checkpoints. The 6.11 result covers
-the integrated candidate, including English/Persian resource generation,
+the integrated candidate at that time, including English/Persian resource generation,
 analysis and regression tests across the stack.
 
 Owner decision (December 15, 2026): do not add additional ARB locale files

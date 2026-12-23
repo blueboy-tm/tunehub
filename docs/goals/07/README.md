@@ -1,7 +1,25 @@
 # Goal 7 — Music Library
 
-Owner accepted Goal 6 on December 16, 2026. Remaining release/device checks
-belong to the release gate; do not claim native verification without evidence.
+Status: **integrated in master**. Owner tested the local media and library
+features on iPhone and the UI on macOS; detailed per-scenario native evidence
+remains a Goal 9 release gate. The feature commits include `c1e7cd8`
+(offline qualities/download/storage) and `7dfe243` (UI cleanup).
+The ledger below preserves original development checkpoints, not current
+pending implementation tasks.
+
+## Current scope
+
+- Saved tracks, albums, followed artists, personal playlists and covers; local
+  query/sort, real listening history and independent durable data.
+- Supported links, local audio import, multiple exact-recording attachments,
+  authorized direct and finite clear HLS downloads, concurrent transfers,
+  companion audio/video and reference-safe physical deletion.
+- Unified Transfers/Offline storage, consolidated history navigation and Add
+  menu, accessible row layouts and stable player geometry.
+- Collection playback is closed; individual discovery picks start contextual
+  radio under [Goal 8](../08/README.md).
+- [Current playback and offline contracts](../../architecture/PLAYBACK.md)
+  supersede the original Goal 7 candidate restrictions.
 
 Follow the existing [outline](../07-09.md#goal-7--music-library). Reuse the
 Goal 6 design system, generated en/fa resources and strict identity contracts.
@@ -16,7 +34,9 @@ Goal 6 design system, generated en/fa resources and strict identity contracts.
 | 7.5 | [Library UI, search/filter/sort and custom track/album covers](7.5-library-ui.md) | Candidate; verification pending |
 | 7.5B | [Collection-aware queue](7.5B-collection-queue.md) | Owner-approved scope, refined in 7.5C |
 | 7.5C | [Music-first Library and contextual actions](7.5C-music-first-library.md) | Implemented candidate, owner and native checks pending |
-| 7.6 | Verification and owner acceptance | Planned |
+| 7.5D | [Offline quality attachments and download manager](7.5D-offline-quality-attachments.md) | Integrated; owner-tested on iPhone, full device matrix remains Gate 9 |
+| 7.5E | [UI/UX audit](7.5E-uiux-audit.md) | Findings addressed in integrated UI cleanup; historical report retained |
+| 7.6 | Verification and owner acceptance | Feature integrated; release device matrix pending Goal 9 |
 
 7.5B brings basic contextual queue playback into Goal 7 with owner approval.
-Recommendation, radio, prefetch and new system media queue commands remain in Goal 8.
+Recommendation and contextual radio were subsequently integrated in Goal 8. Native remote next/previous commands and a complete native lifecycle audit remain separate release checks.

@@ -4,7 +4,10 @@ Owner decision 2026-12-23: all **new recommendation data services must be free,
 public, without an API key or account**. No workaround for authentication,
 access refusal, TLS failures or rate limits. Baseline master 7dfe243 (offline
 quality and UI commits merged; owner macOS smoke), implementation branch
-`feat/recommendation-autoplay`. The owner accepted the macOS queue and Home behavior on 2026-12-23. This closes the feature scope, not production release or cross-platform verification.
+`feat/recommendation-autoplay` (merged in master `344dacd`, now deleted).
+The owner accepted the macOS queue and Home behavior on 2026-12-23. This
+closes the feature scope, not production release or cross-platform verification.
+Historical probe entries retain their original test and commit/push status.
 
 ## Current radio quality decision (2026-12-23)
 
