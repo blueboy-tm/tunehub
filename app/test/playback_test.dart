@@ -33,6 +33,7 @@ import 'package:tunehub_app/features/playback/domain/playback_backend.dart';
 import 'package:tunehub_app/features/playback/presentation/mini_player.dart';
 import 'package:tunehub_app/features/playback/presentation/now_playing_screen.dart';
 import 'package:tunehub_app/features/playback/presentation/player_sheets.dart';
+import 'package:tunehub_app/features/playback/presentation/queue_sheet.dart';
 import 'package:tunehub_core/tunehub_core.dart';
 
 MusicItem track(
@@ -254,6 +255,49 @@ class FakeStartupProtection implements PlaybackStartupProtection {
 }
 
 void main() {
+  testWidgets('queue displays recommendation loading, limited and empty status', (tester) async {
+    final session = Discovery(LocalRepository(MemoryIdentityCacheStore()), MemoryIdentityCacheStore(), []);
+    addTearDown(session.dispose);
+    final container = ProviderContainer(overrides: [
+      discoveryProvider.overrideWithValue(session),
+      providerPolicyControllerProvider.overrideWith(FakePolicy.new),
+    ]);
+    addTearDown(container.dispose);
+    final queue = container.read(musicQueueProvider.notifier);
+    queue.start([track('Fixture seed', {'SC': sc})], 0, radio: true);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: Scaffold(body: Builder(builder: (context) => TextButton(
+          onPressed: () => showMusicQueue(context), child: const Text('Open queue'),
+        ))),
+      ),
+    ));
+    await tester.tap(find.text('Open queue'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('queue-autoplay')), findsNothing);
+    expect(find.text('Continue with related tracks'), findsOneWidget);
+    final q = container.read(musicQueueProvider);
+    for (final (status, label) in [
+      (QueueRecommendationStatus.loading, 'Finding related tracks…'),
+      (QueueRecommendationStatus.limited, 'Limited related tracks available.'),
+      (QueueRecommendationStatus.empty, 'No additional eligible recommendations found.'),
+      (QueueRecommendationStatus.unavailable, 'Online recommendations temporarily unavailable.'),
+    ]) {
+      queue.setRecommendationStatus(status, epoch: q.autoplayEpoch, currentId: q.current!.id);
+      await tester.pump();
+      expect(find.text(label), findsOneWidget);
+    }
+    await tester.tap(find.text('Retry'));
+    await tester.pump();
+    expect(container.read(musicQueueProvider).autoplayEpoch, q.autoplayEpoch + 1);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+
   test('iOS cold Play does not acquire a queue-handoff task', () async {
     final startup = FakeStartupProtection();
     final container = ProviderContainer(overrides: [

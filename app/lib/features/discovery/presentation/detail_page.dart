@@ -459,6 +459,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       selected,
     );
     final tracks = kind == MusicKind.track ? sorted.map((row) => row.item).toList(growable: false) : null;
+    final artistTracks = entry.item.kind == MusicKind.artist && tracks != null;
+    final policy = ref.watch(providerPolicyControllerProvider);
+    final canDiscover = ref.watch(playbackDiscoveryEntryProvider) != null;
+    final playableTracks = artistTracks ? tracks.where((track) =>
+        track.source['candidate'] != true &&
+        !(track.matchStatus?.startsWith('possible') ?? false) &&
+        (selectPlaybackSource(track, policy) != null ||
+          (canDiscover && canDiscoverPlayback(track, policy)))).toList() : <MusicItem>[];
     final keys = [for (final row in sorted) ValueKey(row.id)];
     final indexes = <Key, int>{
       for (final (index, key) in keys.indexed) key: index + heading,
@@ -545,6 +553,15 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                   children: [
                     if (showHeading)
                       SectionHeading(title: title ?? kindName(context, kind)),
+                    if (artistTracks)
+                      FilledButton.icon(
+                        key: const Key('artist-play-all'),
+                        onPressed: playableTracks.isEmpty ? null : () => ref
+                            .read(playbackControllerProvider.notifier)
+                            .playAll(playableTracks, context: entry.item.name),
+                        icon: const Icon(AppIcons.play),
+                        label: Text(AppLocalizations.of(context)!.artistPlayAll),
+                      ),
                     Align(alignment: AlignmentDirectional.centerEnd, child: menu),
                     if (selected != MusicSort.original && showHeading)
                       Text(AppLocalizations.of(context)!.sortLoadedOnly,
@@ -561,7 +578,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
                     item: sorted[index - heading].item,
                     position: orderedTracks ? sorted[index - heading].nativeIndex + 1 : null,
                     compact: kind == MusicKind.track,
-                    showInlinePlay: entry.item.kind != MusicKind.artist,
+                    showInlinePlay: true,
+                    relatedPlayback: artistTracks,
                     playbackContext: tracks,
                     playbackIndex: kind == MusicKind.track ? index - heading : null,
                     playbackLabel: title ?? kindName(context, kind),

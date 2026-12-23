@@ -8,6 +8,7 @@ import 'package:ytmusicapi_dart/ytmusicapi_dart.dart' as ym;
 import 'package:ytmusicapi_dart/enums.dart' as ym_enums;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yt;
 import '../../domain/model.dart';
+import '../../application/keyless_recommendations.dart';
 import '../../domain/artwork.dart';
 import '../../domain/catalog_paging.dart';
 import '../../domain/matching.dart';
@@ -17,6 +18,7 @@ import '../../common/provider_errors.dart';
 export '../../common/provider_errors.dart' show safeError;
 part 'provider_details.dart';
 part 'ym_discography.dart';
+part 'ym_radio.dart';
 
 Json map(dynamic x)=>x is Map?Map<String,dynamic>.from(x):{};
 List<dynamic> list(dynamic x)=>x is List?x:[];
@@ -183,6 +185,26 @@ class YouTubeMusicProvider implements IncrementalDetailProvider, TrackSearchProv
       : _clientFactory = clientFactory ?? _youtubeMusicClient;
 
   final Future<ym.YTMusic> Function() _clientFactory;
+  bool _radioBusy = false;
+  DateTime? _radioBlockedUntil;
+  Future<List<RelatedRecording>> relatedRadio(
+    MusicItem seed, {
+    required bool Function() cancelled,
+  }) async {
+    var finished = false;
+    try {
+      return await ProviderRequestPolicy.run(
+        () => !finished && !cancelled(),
+        () => _ymRadio(this, seed, cancelled),
+        maxRequests: 6,
+      );
+    } on StateError {
+      return [];
+    } finally {
+      finished = true;
+    }
+  }
+
 
   @override
   Future<SourceDetail> fetchArtistEvidence(MusicItem item, String url, DetailOptions options) =>

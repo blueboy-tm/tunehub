@@ -73,7 +73,6 @@ class SearchResultSection extends StatelessWidget {
     final showMore = rows.length > limit ||
         (rail && rows.length * (tileWidth + BrandSpace.md) - BrandSpace.md > width);
 
-    final tracks = kind == MusicKind.track ? rows.map((row) => row.item).toList(growable: false) : null;
     Widget rowAt(int index) {
       final row = preview[index];
       return CatalogAnchorRow(
@@ -83,8 +82,7 @@ class SearchResultSection extends StatelessWidget {
         identity: row.id,
         aliases: row.item.links.values.toSet(),
         child: ItemTile(item: row.item, compact: true,
-          playbackContext: tracks,
-          playbackIndex: kind == MusicKind.track ? index : null, playbackLabel: title),
+          relatedPlayback: true),
       );
     }
 
