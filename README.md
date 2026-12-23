@@ -158,6 +158,8 @@ flutter run -d macos       # macOS / Xcode
 # flutter run -d windows   # Windows, with Visual Studio C++ tooling
 ```
 
+For normal macOS development runs and signed builds, use the [owner-provided desktop updater public key](docs/BUILD-AND-UPDATE.md#owner-provided-desktop-public-verification-key).
+
 For Android, prepare the embedded runtime and build the native bridge according to the [Android build guide](docs/BUILD-AND-UPDATE.md#3-android-prepare-python-and-build-the-native-bridge). The configured ABI targets are arm64-v8a and x86_64, Android API 29+.
 
 For a signed iOS physical-device build, prepare the three pinned runtime components from the repository root:

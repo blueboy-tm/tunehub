@@ -141,12 +141,13 @@ standalone engines. The default output for the command above is
 
 Use the trusted production Android Ed25519 public key configured by the
 release owner (`TUNEHUB_ANDROID_PUBLIC_KEY` in GitHub repository variables).
-It is Base64 DER SPKI, not the desktop raw key or a private key. Substitute
-the placeholder below before running from `app/`:
+It is Base64 DER SPKI, not the desktop raw key or a private key. The owner
+provided the following current public verification key on 2026-12-23.
+Run from `app/` after preparing the runtime:
 
 ```sh
 env TUNEHUB_ENGINE_CHANNEL=standalone \
-  TUNEHUB_ENGINE_PUBLIC_KEYS='<ANDROID_PUBLIC_KEY_BASE64_DER_SPKI>' \
+  TUNEHUB_ENGINE_PUBLIC_KEYS='MCowBQYDK2VwAyEAlLoe4tOZBINA69FtKMqHUbmwYwBDk+CCCUNyCgoFOoQ=' \
   flutter build apk --release --target-platform android-arm64
 ```
 
@@ -217,6 +218,32 @@ Linux and Windows in-app engine updates require the trusted raw Ed25519 public k
 [desktop trust](architecture/DESKTOP-SIGNED-RUNTIME.md)). Desktop and Android
 keys are separate trust domains. Distribution signing/notarization and native
 tests remain platform-specific requirements.
+
+#### Owner-provided desktop public verification key
+
+For consistent updater trust, pin the owner's current desktop public key in
+development runs and release builds. Run from `app/`:
+
+```sh
+flutter run -d macos \
+  --dart-define=TUNEHUB_DESKTOP_ENGINE_KEYS=jxTwVU9b093SRw3kDB+9g+sMZmgrv1aKCrqjTYpFwbE=
+
+flutter build macos --release \
+  --dart-define=TUNEHUB_DESKTOP_ENGINE_KEYS=jxTwVU9b093SRw3kDB+9g+sMZmgrv1aKCrqjTYpFwbE=
+```
+
+Use the same desktop key definition for the appropriate Linux or Windows
+build when targeting the corresponding signed desktop engine feed. macOS
+still receives runtime changes through signed application builds, not
+downloadable executable engine updates.
+
+Both documented keys are **public Ed25519 verification keys**, not signing
+secrets. The Android key is DER SPKI and the desktop key is raw 32-byte
+Base64; they cannot be interchanged. Verify that these match the active
+production repository variables before a production release. If the release
+owner rotates either key, update this runbook and the explicit build trust
+configuration together, using the [engine trust policy](architecture/ENGINE-UPDATES.md).
+Do not put signing private keys in source, docs, build arguments or logs.
 
 ## 6. Update yt-dlp via GitHub Actions (recommended publication path)
 

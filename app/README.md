@@ -26,7 +26,10 @@ Desktop: install the host toolchain and follow
 Linux video builds require libmpv and libepoxy development libraries.
 `flutter run -d linux`, `flutter run -d macos` or `flutter run -d windows`
 on their respective hosts. Runtime download and signing configuration are
-described in [engine updates](../docs/architecture/ENGINE-UPDATES.md).
+described in [engine updates](../docs/architecture/ENGINE-UPDATES.md). Use the
+[owner-provided desktop key](../docs/BUILD-AND-UPDATE.md#owner-provided-desktop-public-verification-key)
+for normal desktop builds and the [standalone command](../docs/BUILD-AND-UPDATE.md#standalone-apk-with-signed-engine-updates)
+for Android engine update builds.
 
 Android (API 29+, arm64-v8a and x86_64 targets): from repository root,
 ```sh
