@@ -2,7 +2,8 @@
 
 Owner decision after Goal 5: production UX and intelligent playback precede
 personal library and recommendations. This replaces the old ordering.
-Development baseline: master c3985a1 (PR #11). Goal numbers are stable;
+Historical baseline: master c3985a1 (PR #11). Goals 1–8 are now integrated.
+Goal numbers are stable;
 do not renumber completed work or reinterpret historical phase reports.
 
 | Goal | Scope | Status |
@@ -10,11 +11,11 @@ do not renumber completed work or reinterpret historical phase reports.
 | 1–4 | Core, discovery/provider integration, identity/catalog/artwork and architecture | Merged |
 | 5 | Extraction, managed runtimes, secure native audio/video, mobile background audio | Merged (development milestone) |
 | 6 | [Production UI, UX & Intelligent Playback](goals/06/README.md) | Integrated 6.11 candidate. Dart 165 passed. Flutter 310 passed and 2 skipped. Native macOS fixture passed and unsigned iOS Debug built. Owner accepted Goal 6 on December 16, 2026; outstanding device/release evidence remains pending for Goal 9. |
-| 7 | [Music Library](goals/07/README.md) | 7.5C candidate — Flutter 391 passed and 2 skipped, root Dart 167 passed. Owner review and native smoke pending |
-| 8 | [Recommendation & Queue](goals/07-09.md#goal-8--recommendation--queue) | Planned |
-| 9 | [Production Release](goals/07-09.md#goal-9--production-release) | Planned |
+| 7 | [Music Library](goals/07/README.md) | Integrated, including local audio, offline quality attachments, downloads and UI refinements. Full release-device verification remains Goal 9. |
+| 8 | [Recommendation & Queue](goals/08/README.md) | Integrated and owner-accepted on macOS (2026-12-23); live provider diagnostics documented, cross-platform validation pending. |
+| 9 | [Production Release](goals/07-09.md#goal-9--production-release) | Pending; [web contract checks](goals/09/web-contracts.md) ready. |
 
-## Implementation workflow
+## Historical implementation workflow
 
 1. Follow the supplied mood reference and [visual-direction specification](design/visual-direction.md), with [asset provenance](design/assets.md). Do not copy the reference layout or invent unsupported UI data. Review token/typography refinements during 6.2.
 2. Start feature/production-ui from the accepted documentation/master baseline.
@@ -29,6 +30,8 @@ do not renumber completed work or reinterpret historical phase reports.
 5. Goal 6 is owner accepted. Follow the numbered [Goal 7 specifications](goals/07/README.md)
    for library development, one bounded task at a time. Goals 8–9 remain outlines;
    do not implement their features in Goal 7.
+
+The implementation workflow above records the earlier milestone sequence. Goal 9 is the next gate.
 
 Required throughout: root Dart/Flutter regressions for affected layers,
 sanitized fixtures, no disabled-provider traffic, exact recording identity,

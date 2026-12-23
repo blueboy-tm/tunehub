@@ -54,13 +54,18 @@ Keep local signing credentials outside Git.
 
 ## Playback
 
-Tap a playable track to open a single session; Mini Player persists while
-browsing. Now Playing offers seek, volume, eligible audio/video quality
-switching and explicit track details. Mobile background audio supports system
-play/pause/seek/stop and local artwork. Video-mode background audio continuity
-is a Goal 6 requirement, not verified current behavior. No queue or library
-yet. See [playback](../docs/architecture/PLAYBACK-V1.md) and
-[background audio](../docs/architecture/MOBILE-BACKGROUND-AUDIO.md).
+Tap a playable track to start a session; Mini Player persists while browsing.
+Now Playing offers seek, volume, source and eligible audio/video quality
+switching, and explicit track details. Mobile background audio supports system
+media controls and artwork. The local library, multi-quality offline
+attachments, download manager and contextual queue/radio are integrated.
+Individual discovery picks start radio; explicit collection queues remain
+closed. The complete current feature set is in [the project README](../README.md).
+See [playback](../docs/architecture/PLAYBACK-V1.md),
+[background audio](../docs/architecture/MOBILE-BACKGROUND-AUDIO.md),
+[Music Library](../docs/goals/07/README.md) and
+[Recommendation & Queue](../docs/goals/08/README.md). Full device and
+video-mode background continuity verification remains a release gate.
 
 Linux native quality smoke:
 ```sh
@@ -90,7 +95,7 @@ script/accessibility review before exposing it (6.1A.3).
 
 Owner deferred additional language files to the Goal 9 release gate; use
 English and Persian generated resources for every new UI string until then.
-The adaptive shell uses existing Search, Recently Viewed and Settings.
+The adaptive shell includes Home, Search, Library, History and Settings.
 The pinned flutter_svg renderer needs `flutter pub get` and the resolved
 `pubspec.lock` reviewed/committed before merging. Run
 `flutter test test/design_system_shell_test.dart test/widget_test.dart test/playback_test.dart`
