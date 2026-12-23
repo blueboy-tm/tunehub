@@ -4,6 +4,8 @@ Status: **pending** (2026-12-23). Goals 1–8 are integrated; the owner accepted
 the recommendation/home feature on macOS and exercised earlier iPhone
 library/offline builds. This document organizes the release gate; it does not
 claim release approval or that the following checks have already passed.
+The 1.0.0 source milestone (app build 2) identifies the integrated application;
+a Git tag is not a signed installer or production distribution approval.
 
 See the [original Goal 9 scope](../07-09.md#goal-9--production-release),
 [Build, update and release](../../BUILD-AND-UPDATE.md) and
@@ -21,7 +23,9 @@ See the [original Goal 9 scope](../07-09.md#goal-9--production-release),
 | Android and Linux | Historical native tests/builds for portions of playback and extraction | Current release revision, supported ABIs/OS versions, background and video |
 | Windows | Native source/build target exists | Native build, architecture and playback verification |
 
-These are historical observations, not a fresh release test run.
+The 1.0.0 version metadata change was checked on 2026-12-23: core 196 passed / 23 opt-in live skips; app 545 passed / 6 skips (four opt-in live extraction, two platform); extraction package 13 passed; all three analyzers clean. This is deterministic regression evidence, not a native release build or production approval.
+
+Other observations in the table are historical.
 See [web contract diagnostics](web-contracts.md) and
 [Goal 8 verification](../08/README.md#goal-8-final-verification-and-service-change-diagnostics-2026-12-23).
 

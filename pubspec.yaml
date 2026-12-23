@@ -1,5 +1,5 @@
 name: tunehub_core
-version: 0.5.5
+version: 1.0.0
 description: TuneHub core — native Dart music discovery and metadata aggregation.
 publish_to: none
 environment:

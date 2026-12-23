@@ -1119,14 +1119,14 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "0.5.5"
+    version: "1.0.0"
   tunehub_ytdlp:
     dependency: "direct main"
     description:
       path: "../packages/tunehub_ytdlp"
       relative: true
     source: path
-    version: "0.0.2"
+    version: "1.0.0"
   typed_data:
     dependency: transitive
     description:

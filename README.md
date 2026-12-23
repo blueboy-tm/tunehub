@@ -10,6 +10,7 @@
     <img alt="Flutter" src="https://img.shields.io/badge/Flutter-native-02569B?logo=flutter&logoColor=white">
     <img alt="Dart" src="https://img.shields.io/badge/Dart-core-0175C2?logo=dart&logoColor=white">
     <img alt="Platforms" src="https://img.shields.io/badge/platforms-mobile%20%7C%20desktop-5965E0">
+    <img alt="Version" src="https://img.shields.io/badge/version-1.0.0-brightgreen">
     <img alt="Status" src="https://img.shields.io/badge/status-pre--release-orange">
   </p>
 
@@ -18,7 +19,7 @@
 
 TuneHub brings music metadata, discovery, native playback and a personal library into one application. Explore artists and albums across providers, find alternate versions of a recording, listen to available sources, and keep your music organized on your own device. Personalized discovery and contextual radio help you find what to play next.
 
-There is no mandatory TuneHub account, hosted backend or personal API key. The project is currently in development; **features through Goal 8 have been integrated, and production release validation is still pending.**
+There is no mandatory TuneHub account, hosted backend or personal API key. The project is currently in development; **features through Goal 8 are integrated in the 1.0.0 application source milestone; production release validation is still pending.**
 
 ## Features
 

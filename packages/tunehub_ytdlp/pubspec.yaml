@@ -1,6 +1,6 @@
 name: tunehub_ytdlp
 description: Private bundled extraction runtime for TuneHub.
-version: 0.0.2
+version: 1.0.0
 publish_to: none
 environment:
   sdk: ^3.11.0
